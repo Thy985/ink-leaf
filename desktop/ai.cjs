@@ -470,6 +470,40 @@ async function clearProviderConfig() {
   return { configured: false };
 }
 
+// ---------------------------------------------------------------------------
+// Agent Harness 门面（v0.14 / H0）
+// 运行时是 ESM（desktop/ai/*.mjs），CommonJS 这边只用动态 import() 桥接。
+// 现有 AI 功能仍走上面的 callProvider，本切片不改变它们的行为。
+// ---------------------------------------------------------------------------
+
+// 工具层复用 folders.cjs 的只读检索；folderRoots 由主进程传入，模型无法扩展范围。
+async function askFolder(question, folderRoots, options = {}) {
+  if (!question || typeof question !== 'string' || !question.trim()) throw new Error('请输入问题');
+  const { createProvider } = await import('./ai/provider.mjs');
+  const { createToolRegistry } = await import('./ai/tools.mjs');
+  const { run } = await import('./ai/harness.mjs');
+
+  const config = await readProviderConfig();
+  if (!config.apiKey) throw new Error('尚未配置 AI 服务 API Key');
+  if (!config.baseUrl) throw new Error('尚未配置 AI 服务地址');
+
+  const folders = require('./folders.cjs');
+  const registry = createToolRegistry({
+    searchFolder: folders.searchFolder,
+    folderRoots,
+  });
+  const { model, maxTokens } = createProvider(config, { timeoutMs: options.timeoutMs });
+  return await run({
+    model,
+    prompt: question,
+    registry,
+    maxOutputTokens: config.maxTokens || maxTokens,
+    temperature: 0.2,
+    maxSteps: options.maxSteps,
+    abortSignal: options.abortSignal,
+  });
+}
+
 module.exports = {
   runSelectionAction,
   callProvider,
@@ -487,4 +521,4 @@ module.exports = {
   SYSTEM_PROMPT,
   ACTIONS,
   CONTEXT_LIMITS,
-};
+  askFolder,
