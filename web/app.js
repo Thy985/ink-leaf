@@ -727,11 +727,21 @@ function range() {
   const clamped = clampToInlineMarkers(sel);
   return { ...clamped, start: Math.min(clamped.a, clamped.f), end: Math.max(clamped.a, clamped.f) };
 }
+// 块 raw 在全文源坐标里的起点（前序块 raw.length + 分隔 \n）。与 locate() 同源：
+// 模型偏移按「块 raw + 换行」累加，块内 raw 区间必须加回这个基址才能与 sel 同系比较。
+function blockSourceStart(index) {
+  let n = 0;
+  for (let i = 0; i < index; i += 1) n += blocks[i].raw.length + 1;
+  return n;
+}
 // 选区两端点同块时才做整对扩展：标记对不跨块，跨块选区交给合并语义自己处理。
+// 返回的区间已换算为全文坐标——inlineMarkerRanges 是块内 raw 坐标，直接与 sel 比较
+// 会把非首块的选区起点拽回前序块，替换时销毁跨块文本（复审 C2）。
 function inlineMarkerRangesOf(sel) {
   const a = locate(sel.a), f = locate(sel.f);
   if (a.block.id !== f.block.id) return [];
-  return inlineMarkerRanges(blockElement(a.block.id));
+  const base = blockSourceStart(blocks.indexOf(a.block));
+  return inlineMarkerRanges(blockElement(a.block.id)).map((r) => ({ span: r.span, at: base + r.at, end: base + r.end }));
 }
 // [from, from+length) 是否被标记区间完全覆盖（区间有序不重叠）。用于 Delete 拦截：
 // 光标之后只剩标记字符时按块末合并，而不是让原生删除啃掉原子标记。
@@ -746,31 +756,10 @@ function coversOnlyMarkers(ranges, from, length) {
 }
 // I5 的「解包」：光标恰好贴着开标记终点（Backspace）或闭标记起点（Delete）时，
 // 按一次删除键 = 删掉整对标记、正文保留。找不到配对就返回 null，退回普通删除。
-const OPEN_KINDS = new Set(['strong', 'emphasis', 'strike', 'code', 'link-open', 'link-ref-open']);
-const CLOSE_KINDS = new Set(['strong', 'emphasis', 'strike', 'code', 'link-close', 'link-ref-close']);
-function linkKind(kind, side) { return kind.startsWith('link') ? kind.replace(side === 'open' ? '-open' : '-close', side === 'open' ? '-close' : '-open') : kind; }
-function pairForBackward(ranges, at) {
-  let open = null;
-  for (const r of ranges) if (OPEN_KINDS.has(r.span.dataset.mark) && (r.end === at || r.at === at)) { open = r; break; }
-  if (!open) return null;
-  const closeKind = linkKind(open.span.dataset.mark, 'open');
-  for (const r of ranges) if (r !== open && r.at > open.at && r.span.dataset.mark === closeKind) return { open, close: r };
-  return null;
-}
-function pairForForward(ranges, at) {
-  let close = null;
-  for (const r of ranges) if (CLOSE_KINDS.has(r.span.dataset.mark) && (r.at === at || r.end === at)) { close = r; break; }
-  if (!close) return null;
-  const openKind = linkKind(close.span.dataset.mark, 'close');
-  let open = null;
-  for (const r of ranges) if (r.at < close.at && r.span.dataset.mark === openKind) open = r;
-  if (!open) return null;
-  return { open, close };
-}
-// 选区碰到一对标记的任何一半但没盖住整对时，把端点扩到整对（strong/emphasis/strike/code
-// 按文档顺序两两交替配对，link-open/close 各自队列配对；fn-ref/escape 是单件不配对）。
-// 替换/格式化后标记要么整对进、要么整对出，不会留下 `甲** 后` 这种失衡残句（I5）。
-function extendToMarkPairs(sel, ranges) {
+// strong/emphasis/strike/code 的开、闭壳共用同一 data-mark，无法靠 kind 判定开/闭，
+// 必须按文档顺序配对（与 extendToMarkPairs 同一算法）；link 两种各自队列配对；
+// fn-ref/escape 是单件不配对。
+function pairShells(ranges) {
   const opens = new Map();
   const pairs = [];
   for (const r of ranges) {
@@ -782,17 +771,38 @@ function extendToMarkPairs(sel, ranges) {
     } else if (kind === 'link-close' || kind === 'link-ref-close') {
       const queue = opens.get(kind === 'link-close' ? 'link-open' : 'link-ref-open') || [];
       const open = queue.shift();
-      if (open) pairs.push([open.at, r.end, open, r]);
+      if (open) pairs.push([open, r]);
     } else {
       if (!opens.has(kind)) opens.set(kind, []);
       const queue = opens.get(kind);
       if (queue.length % 2 === 0) queue.push(r);
-      else { const open = queue.shift(); pairs.push([open.at, r.end, open, r]); }
+      else { const open = queue.shift(); pairs.push([open, r]); }
     }
   }
+  return pairs;
+}
+function pairForBackward(ranges, at) {
+  // Backspace 解包触点是开壳的起点或终点（光标在 `**` 之前或之后贴边）。
+  for (const [open, close] of pairShells(ranges)) {
+    if (open.end === at || open.at === at) return { open, close };
+  }
+  return null;
+}
+function pairForForward(ranges, at) {
+  // Delete 解包触点是闭壳的起点或终点。
+  for (const [open, close] of pairShells(ranges)) {
+    if (close.at === at || close.end === at) return { open, close };
+  }
+  return null;
+}
+// 选区碰到一对标记的任何一半但没盖住整对时，把端点扩到整对。替换/格式化后标记要么整对进、
+// 要么整对出，不会留下 `甲** 后` 这种失衡残句（I5）。区间已换算为全文坐标（见
+// inlineMarkerRangesOf），与 sel.a/sel.f 同系比较。
+function extendToMarkPairs(sel, ranges) {
   const low = Math.min(sel.a, sel.f), high = Math.max(sel.a, sel.f);
   let a = sel.a, f = sel.f;
-  for (const [pa, pe, open, close] of pairs) {
+  for (const [open, close] of pairShells(ranges)) {
+    const pa = open.at, pe = close.end;
     const touchesMark = (high > open.at && low < open.end) || (high > close.at && low < close.end);
     if (low < pe && high > pa && !(low <= pa && high >= pe) && touchesMark) {
       a = Math.min(a, pa); f = Math.max(f, pe);
@@ -996,8 +1006,10 @@ editor.addEventListener('beforeinput', (event) => {
   const shellRemnant = Boolean(domSel && !domSel.isCollapsed && s.start !== s.end && (inShell(domSel.anchorNode) || inShell(domSel.focusNode)));
   if (shellRemnant) {
     // 折叠到壳外端的吸附位置；输入直接在模型位置替换（否则会落进「非整篇」的
-    // 空分支，字符被丢掉）。
-    s = { a: inShell(domSel.anchorNode) ? s.f : s.a, f: inShell(domSel.anchorNode) ? s.f : s.a };
+    // 空分支，字符被丢掉）。start/end 必须保留：删除类输入（Backspace/Delete）
+    // 后续分支靠它们做删除守卫，丢掉会让原生删除直接落在壳内文本上（复审 H1）。
+    const folded = { a: inShell(domSel.anchorNode) ? s.f : s.a, f: inShell(domSel.anchorNode) ? s.f : s.a };
+    s = { ...folded, start: Math.min(folded.a, folded.f), end: Math.max(folded.a, folded.f) };
     if (event.inputType === 'insertText') {
       event.preventDefault();
       replace(s.start, s.end, event.data || '', undefined, 'typing');

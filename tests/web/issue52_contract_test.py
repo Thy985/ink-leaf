@@ -247,7 +247,7 @@ with sync_playwright() as playwright:
         page.keyboard.press("Delete")
         page.wait_for_timeout(150)
         assert md(page) == "**粗体**\n下一段\n", repr(md(page))
-        cases.append("边界：行内标记仍在文本流，末 Delete 合并下一块不啃标记")
+        cases.append("边界：行内标记是原子装饰，末 Delete 合并下一块不啃标记")
 
         assert not errors, errors
     finally:
