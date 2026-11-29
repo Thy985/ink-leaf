@@ -1,0 +1,47 @@
+{
+  "project": "D:\\Projects\\Active\\ink-leaf",
+  "language_primary": "typescript",
+  "framework": "node",
+  "package_files": [
+    "package.json"
+  ],
+  "entry_points": [],
+  "existing_agent_config": [
+    "./.agent/"
+  ],
+  "harness": "codex-or-claude",
+  "blast_radius_score": "low",
+  "production_repo": "yes",
+  "irreversible_resources": [],
+  "ci_surface": "github-actions",
+  "ci_workflows": [
+    ".github\\workflows\\ci.yml",
+    ".github\\workflows\\pages.yml",
+    ".github\\workflows\\release.yml",
+    ".github\\workflows\\web.yml"
+  ],
+  "pre_push_hook": "no",
+  "doc_files": [
+    "docs\\android.md",
+    "docs\\ime-checklist.md",
+    "docs\\windows.md",
+    "docs\\superpowers\\plans\\2026-10-24-ink-leaf-v0.4-render-markdown.md",
+    "docs\\superpowers\\plans\\2026-10-30-ink-leaf-v0.8-harden-v0.7.md",
+    "docs\\superpowers\\plans\\2026-11-10-ink-leaf-extension-roadmap.md",
+    "docs\\superpowers\\plans\\2026-11-26-agent-sdk-comparison.md",
+    "docs\\superpowers\\plans\\2026-11-26-ai-office-upgrade.md",
+    "docs\\superpowers\\plans\\2026-11-29-block-marker-kernel-contract.md",
+    "docs\\superpowers\\specs\\2026-10-24-ink-leaf-v0.4-render-markdown-design.md",
+    "docs\\superpowers\\specs\\2026-10-30-v0.7-design.md",
+    "docs\\superpowers\\specs\\2026-10-30-v0.8-design.md",
+    "docs\\superpowers\\specs\\2026-11-28-agent-product-design-research.md",
+    "docs\\superpowers\\specs\\2026-11-28-ai-dialog-ux-redesign.md",
+    "docs\\superpowers\\specs\\2026-11-28-dual-view-architecture.md",
+    "docs\\superpowers\\specs\\2026-11-28-dual-view-prototype.md",
+    "docs\\superpowers\\specs\\2026-11-29-block-marker-kernel-contract.md"
+  ],
+  "adr_count": 0,
+  "adr_latest": null,
+  "phase_contracts": 0,
+  "verification_reports": 0
+}

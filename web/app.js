@@ -67,6 +67,31 @@ function readBlock(node) {
   };
   return walk(node);
 }
+// 块 DOM（按 id 找）。#55 没有这个函数，#53 有；行内标记拦截需要它。
+function blockElement(id) {
+  return [...editor.children].find((node) => node.dataset.id === id) || null;
+}
+// 行内标记（`.syntax`）在块内可编辑文本里的位置区间。块级标记不在 `.block-content` 中，
+// 不进这份表。区间按 DOM 文本顺序累加，与 point() 的 DOM→源映射同一坐标系。
+function inlineMarkerRanges(blockEl) {
+  if (!blockEl || blockEl.classList.contains('rich-block')) return [];
+  const run = blockEl.querySelector('.block-content') || blockEl;
+  const walker = document.createTreeWalker(run, NodeFilter.SHOW_TEXT);
+  const ranges = [];
+  let at = 0;
+  let node;
+  while ((node = walker.nextNode())) {
+    const end = at + node.length;
+    const span = node.parentElement?.closest('.syntax');
+    if (span) {
+      const last = ranges[ranges.length - 1];
+      if (last && last.span === span) last.end = end;
+      else ranges.push({ span, at, end });
+    }
+    at = end;
+  }
+  return ranges;
+}
 // Marker text the editable content run does not own. It is put back around the DOM text so a
 // native InputEvent (`storeDOM` re-reads the DOM) still yields the exact Markdown source.
 const MARK_PREFIX_RE = { heading: /^ {0,3}#{1,6}(?:[ \t]+|$)/, list: /^[ \t]*(?:[-+*]|\d+[.)])[ \t]+/, quote: /^ {0,3}> ?/ };
@@ -133,12 +158,31 @@ function point(node, offset) {
     return prior + Math.min(Math.max(range.toString().length, bounds.start), bounds.end);
   }
   if (!content.contains(node)) return prior + (el.closest('.block-mark') ? bounds.end : bounds.start);
-  const range = document.createRange();
-  range.selectNodeContents(content);
-  try { range.setEnd(node, offset); } catch { return null; }
   // `storeDOM` calls this before the model is rebuilt, so the block may still hold its old raw.
   // Measure the marker live from the DOM rather than trusting possibly-stale bounds.
   const livePrefix = block.querySelector('.block-mark[data-mark]')?.textContent.length || 0;
+  // 光标落在隐藏的行内标记内部时，浏览器给的 DOM 位置在标记中间（实测点 URL 前，选区
+  // 落在闭合 `**` 的内部）。若直接按 DOM 长度计数，模型偏移会落到标记之后，用户按退格
+  // 时按错的源位置删除——这正是「`**加粗** https` 退格吞掉 `**`」的根因。
+  // 规则：光标在标记前半段 → 吸附到标记起点；后半段 → 标记终点；与用户点击的意图一致。
+  const host = node.nodeType === Node.ELEMENT_NODE
+    ? node.closest('.syntax')
+    : node.parentElement?.closest('.syntax');
+  if (host && content.contains(host)) {
+    const ranges = inlineMarkerRanges(block);
+    const hit = ranges.find((range) => range.span === host);
+    if (hit) {
+      const before = document.createRange();
+      before.selectNodeContents(content);
+      before.setEnd(node, offset);
+      const inside = Math.max(0, before.toString().length - hit.at);
+      const snapped = inside * 2 <= hit.end - hit.at ? hit.at : hit.end;
+      return prior + livePrefix + snapped;
+    }
+  }
+  const range = document.createRange();
+  range.selectNodeContents(content);
+  try { range.setEnd(node, offset); } catch { return null; }
   return prior + livePrefix + range.toString().length;
 }
 function selection() {
@@ -606,7 +650,33 @@ function replace(start, end, value, cursor = start + value.length, kind = 'comma
 }
 function range() {
   const sel = selection() || beforeSelection || { a: text().length, f: text().length };
-  return { ...sel, start: Math.min(sel.a, sel.f), end: Math.max(sel.a, sel.f) };
+  const clamped = clampToInlineMarkers(sel);
+  return { ...clamped, start: Math.min(clamped.a, clamped.f), end: Math.max(clamped.a, clamped.f) };
+}
+// 选区端点不落在行内标记内部，也不在「包含整个尾部标记」时把标记一并吞掉。拖选从可见
+// 文字拖到行尾，DOM 终点常停在闭合标记之后（实测 `**粗体**` 拖选得到选区「粗体**」，
+// 替换后留下 `**甲`）。端点按可见性收敛：终点碰到标记的任意一部分就收到标记起点，
+// 起点碰到标记就推到标记终点。富块不参与。
+function clampToInlineMarkers(sel) {
+  if (!sel || sel.a === sel.f) return sel;
+  // 整篇选区（Ctrl+A / 全选）必须能删掉包括标记在内的全部源文本，钳位会把它截短。
+  const low = Math.min(sel.a, sel.f), high = Math.max(sel.a, sel.f);
+  if (low === 0 && high >= text().length) return sel;
+  const forward = sel.f >= sel.a;
+  const clampSide = (position, isEnd) => {
+    const p = locate(position);
+    const el = blockElement(p.block.id);
+    if (!el || el.classList.contains('rich-block')) return position;
+    let at = p.offset;
+    for (const range of inlineMarkerRanges(el)) {
+      const touches = at >= range.at && at <= range.end;
+      if (!touches) continue;
+      // 终点向内收到标记起点；起点向外推到标记终点。两者都只在标记真的挡住了端点时生效。
+      at = isEnd ? range.at : range.end;
+    }
+    return position - p.offset + at;
+  };
+  return { a: clampSide(sel.a, !forward), f: clampSide(sel.f, forward) };
 }
 function undo(redo = false) {
   const from = redo ? future : history;
@@ -764,10 +834,30 @@ editor.addEventListener('beforeinput', (event) => {
     // `point()` clamps a marker-edge selection (select-all) to the content edge, so the source
     // range reads as collapsed while the DOM selection is not. Replace the whole source then.
     const dom = window.getSelection();
-    if (dom && !dom.isCollapsed && dom.toString()) { event.preventDefault(); replace(0, text().length, event.data || '', undefined, 'typing'); }
+    if (dom && !dom.isCollapsed && dom.toString()) { event.preventDefault(); replace(0, text().length, event.data || '', undefined, 'typing'); return; }
+    // 光标落在隐藏的行内标记内部（点开 .near 标记、或方向键停进标记）时，原生输入会把
+    // 字符写进标记里（`**粗体**` → `**粗体*甲*`）。接管为在吸附后的模型位置插入。
+    const anchor = dom?.anchorNode;
+    const host = anchor?.nodeType === Node.ELEMENT_NODE
+      ? anchor.closest('.syntax')
+      : anchor?.parentElement?.closest('.syntax');
+    if (host && editor.contains(host)) {
+      event.preventDefault();
+      replace(s.start, s.end, event.data || '', undefined, 'typing');
+    }
   } else if (event.inputType === 'deleteContentBackward' && s.start === s.end) {
     const p = locate(s.start);
     if (isBlockMarker(p.block) && p.offset === contentNode(p.block).start) { event.preventDefault(); stripBlockMark(p.block); return; }
+    // 块内有行内标记时，Chromium 原生退格会连同前一个隐藏标记字符一起删掉——实测
+    // `**加粗** https://…` 在 URL 前退格得到 `**加粗https://…`（闭合 ** 被吞）。
+    // 改走模型删除前一个「可见」字符，标记原样保留。
+    if (inlineMarkerRanges(blockElement(p.block.id)).length) {
+      let from = s.start - 1;
+      const ranges = inlineMarkerRanges(blockElement(p.block.id));
+      // 若退格点前紧贴隐藏标记，先跨过整段连续的隐藏标记，再删它前面的可见字符。
+      while (from >= 0 && ranges.some((range) => from >= range.at && from < range.end)) from -= 1;
+      if (from >= 0 && from < s.start) { event.preventDefault(); replace(from, from + 1, '', undefined, 'typing'); return; }
+    }
     // Only a block that has nothing left to strip can merge with the previous one.
     if (p.offset === 0 && s.start > 0) { event.preventDefault(); replace(s.start - 1, s.start, '', undefined, 'typing'); }
   } else if (event.inputType === 'deleteContentForward') {

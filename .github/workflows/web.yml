@@ -61,7 +61,7 @@ jobs:
             sleep 1
           done
           curl -sf -o /dev/null http://127.0.0.1:4173/
-          for test in smoke advanced controls v04 v05 v06 v07 v08 v09 issues_16_30 issue52 issue52_contract mobile; do
+          for test in smoke advanced controls v04 v05 v06 v07 v08 v09 issues_16_30 issue52 issue52_contract inline_marker_stage1 mobile; do
             echo "== tests/web/${test}_test.py =="
             python3 "tests/web/${test}_test.py"
           done
