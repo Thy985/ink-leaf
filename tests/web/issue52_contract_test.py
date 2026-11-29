@@ -237,11 +237,10 @@ with sync_playwright() as playwright:
         assert md(page) == "## H\n\n- [ ] t\n\npara!\n", repr(md(page))
         cases.append("任务/标题后段落的偏移往返一致")
 
-        # C10 — boundary pin: inline markers still live in the text flow. A
-        # caret at the visible end of `**粗体**` plus Delete merges the next
-        # block instead of corrupting the markers (verified against the merged
-        # PR54 baseline; this case would FAIL once inline markers are moved out
-        # of the flow, which is the point — it tracks the open boundary).
+        # C10 — boundary pin: inline markers are atomic decorations (stage 2). A caret at
+        # the visible end of `**粗体**` plus Delete merges the next block instead of eating
+        # the closing marker (the app intercepts deleteContentForward while the rest of the
+        # block is only trailing marks).
         load(page, "**粗体**\n\n下一段\n")
         assert caret_screen(page, "粗体")
         page.keyboard.press("End")

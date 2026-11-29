@@ -111,7 +111,7 @@ with sync_playwright() as playwright:
             "() => getComputedStyle(document.querySelector('#editor sup.fn-ref a'), '::after').content"
         ) == '"1"'
         assert page.locator("#editor sup.fn-ref a").bounding_box()["width"] > 0
-        assert page.locator("#editor .paragraph .syntax").first.is_hidden()
+        assert page.locator("#editor .paragraph .syntax-mark").first.is_visible()
         cases.append("脚注引用显示为角标数字")
         print("PASS", cases[-1], flush=True)
 
@@ -150,12 +150,12 @@ with sync_playwright() as playwright:
         assert [b["type"] for b in blocks(page)][4] == "footnoteDef"
         caret(page, 4)
         assert page.locator("#editor .footnote-def.active").count() == 1
-        assert page.locator("#editor .footnote-def .syntax").first.is_visible()
+        assert page.locator("#editor .footnote-def .syntax-mark").first.is_visible()
         assert "[^note]: " in page.locator("#editor .footnote-def").text_content()
         blur(page)
         # The definition prefix stays readable: its number is generated content, and hiding it
         # would hide the anchor the reader clicks.
-        assert page.locator("#editor .footnote-def .syntax").first.is_visible()
+        assert page.locator("#editor .footnote-def .syntax-mark").first.is_visible()
         assert markdown(page) == raw
         cases.append("点击脚注定义可编辑原文且无损")
         print("PASS", cases[-1], flush=True)

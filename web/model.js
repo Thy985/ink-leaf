@@ -258,7 +258,13 @@ export function buildDocContext(blocks){
   }
   return {footnotes,links,order,duplicateFootnotes,duplicateLinks,defNumbers,byNumber};
 }
-function syntax(marker){return `<span class="syntax">${escape(marker)}</span>`;}
+// 行内标记的装饰壳（阶段 2）：contenteditable=false 使标记字符不属于可编辑流——
+// 光标进不去、复制带不出、退格啃不掉半个。data-at/data-end 记录标记在**本次
+// renderInline 入参字符串**里的源区间：偏移映射由渲染期记录，不事后从 DOM 反推
+// （反推正是 B1「退格吞标记」的根因）。kind 供交互层区分开/闭标记。
+function syntax(marker, kind, at = 0, end = at + marker.length) {
+  return `<span class="syntax-mark" data-mark="${kind}" data-at="${at}" data-end="${end}" contenteditable="false" aria-hidden="true">${escape(marker)}</span>`;
+}
 function isSafeLinkTarget(url){return /^(?:https?:|mailto:)/i.test(url)||/^#[^\s]*$/.test(url);}
 
 function trimUrlTail(url) {
@@ -282,7 +288,7 @@ function startsUrl(text, pos) {
 
 export function renderInline(raw, doc = null){
   const input=String(raw??'');
-  const render=(text,allowCode=true,allowLinks=true)=>{let out='',pos=0;
+  const render=(text,base,allowCode=true,allowLinks=true)=>{let out='',pos=0;
     while(pos<text.length){
       if (allowLinks && startsUrl(text, pos)) {
         const match = text.slice(pos).match(/^(?:https?:\/\/|mailto:)[^\s<>"'`，。；：！？、（）【】「」『』《》〈〉“”‘’]+/i);
@@ -295,14 +301,14 @@ export function renderInline(raw, doc = null){
           }
         }
       }
-      if(text[pos]==='\\' && pos+1<text.length && /[\\`*_[\]~<>()[\]{}#+.!|_-]/.test(text[pos+1])) { out+=syntax('\\')+escape(text[pos+1]); pos+=2; continue; }
+      if(text[pos]==='\\' && pos+1<text.length && /[\\`*_[\]~<>()[\]{}#+.!|_-]/.test(text[pos+1])) { out+=syntax('\\','escape',base+pos)+escape(text[pos+1]); pos+=2; continue; }
       if (doc && text[pos] === '[' && text[pos + 1] === '^') {
         const ref = text.slice(pos).match(/^\[\^([^\]\s]{1,64})\]/);
         const entry = ref ? doc.footnotes.get(normalizeLabel(ref[1])) : null;
         if (entry && entry.number) {
           // The number is not in the Markdown source, so it ships as CSS-generated content: an
           // empty anchor keeps DOM text byte-equal to raw, which the caret mapping depends on.
-          out += syntax(ref[0]) + `<sup class="fn-ref"><a href="#ink-fn-${entry.number}" data-fn="${entry.number}" aria-label="脚注 ${entry.number}"></a></sup>`;
+          out += syntax(ref[0],'fn-ref',base+pos) + `<sup class="fn-ref"><a href="#ink-fn-${entry.number}" data-fn="${entry.number}" aria-label="脚注 ${entry.number}"></a></sup>`;
           pos += ref[0].length;
           continue;
         }
@@ -311,18 +317,18 @@ export function renderInline(raw, doc = null){
         const ref = text.slice(pos).match(/^\[([^\]\n]+)\]\[([^\]\s]{1,64})\]/);
         const entry = ref ? doc.links.get(normalizeLabel(ref[2])) : null;
         if (entry) {
-          const labelHtml = render(ref[1], allowCode, false);
+          const labelHtml = render(ref[1], base + pos + 1, allowCode, false);
           const title = entry.title ? ` title="${escape(entry.title)}"` : '';
-          out += syntax('[') + (isSafeLinkTarget(entry.url) ? `<a href="${escape(entry.url)}"${title} target="_blank" rel="noopener noreferrer">${labelHtml}</a>` : labelHtml) + syntax(`][${ref[2]}]`);
+          out += syntax('[','link-ref-open',base+pos) + (isSafeLinkTarget(entry.url) ? `<a href="${escape(entry.url)}"${title} target="_blank" rel="noopener noreferrer">${labelHtml}</a>` : labelHtml) + syntax(`][${ref[2]}]`,'link-ref-close',base+pos+1);
           pos += ref[0].length;
           continue;
         }
       }
-      if(allowCode&&text[pos]==='`'){let n=1;while(text[pos+n]==='`')n++;const marker='`'.repeat(n), end=text.indexOf(marker,pos+n);if(end!==-1){let content=text.slice(pos+n,end), padded=content.startsWith(' ')&&content.endsWith(' ')&&content.trim();if(padded)content=content.slice(1,-1);out+=syntax(marker)+(padded?' ':'')+`<code>${escape(content)}</code>`+(padded?' ':'')+syntax(marker);pos=end+n;continue;}}
-      const link=text.slice(pos).match(/^\[([^\]\n]+)\]\(([^)\s]+)\)/);if(link){const[,label,url]=link, labelHtml=render(label,allowCode,false), suffix=`](${url})`;out+=syntax('[')+(isSafeLinkTarget(url)?`<a href="${escape(url)}" target="_blank" rel="noopener noreferrer">${labelHtml}</a>`:labelHtml)+syntax(suffix);pos+=link[0].length;continue;}
-      const strong=text.slice(pos).match(/^(\*\*|__)(?=\S)([\s\S]+?)\1/);if(strong){out+=syntax(strong[1])+`<strong>${render(strong[2],false,allowLinks)}</strong>`+syntax(strong[1]);pos+=strong[0].length;continue;}
-      const emphasis=text.slice(pos).match(/^(\*|_)(?=\S)([\s\S]+?)\1/);if(emphasis){out+=syntax(emphasis[1])+`<em>${render(emphasis[2],false,allowLinks)}</em>`+syntax(emphasis[1]);pos+=emphasis[0].length;continue;}
-      const strike=text.slice(pos).match(/^~~(?=\S)([\s\S]+?)~~/);if(strike){out+=syntax('~~')+`<del>${render(strike[1],false,allowLinks)}</del>`+syntax('~~');pos+=strike[0].length;continue;}
+      if(allowCode&&text[pos]==='`'){let n=1;while(text[pos+n]==='`')n++;const marker='`'.repeat(n), end=text.indexOf(marker,pos+n);if(end!==-1){let content=text.slice(pos+n,end), padded=content.startsWith(' ')&&content.endsWith(' ')&&content.trim();if(padded)content=content.slice(1,-1);out+=syntax(marker,'code',base+pos)+(padded?' ':'')+`<code>${escape(content)}</code>`+(padded?' ':'')+syntax(marker,'code',base+end);pos=end+n;continue;}}
+      const link=text.slice(pos).match(/^\[([^\]\n]+)\]\(([^)\s]+)\)/);if(link){const[,label,url]=link, labelHtml=render(label,base+pos+1,allowCode,false), suffix=`](${url})`;out+=syntax('[','link-open',base+pos)+(isSafeLinkTarget(url)?`<a href="${escape(url)}" target="_blank" rel="noopener noreferrer">${labelHtml}</a>`:labelHtml)+syntax(suffix,'link-close',base+pos+1+label.length);pos+=link[0].length;continue;}
+      const strong=text.slice(pos).match(/^(\*\*|__)(?=\S)([\s\S]+?)\1/);if(strong){const closeAt=base+pos+strong[1].length+strong[2].length;out+=syntax(strong[1],'strong',base+pos)+`<strong>${render(strong[2],base+pos+strong[1].length,false,allowLinks)}</strong>`+syntax(strong[1],'strong',closeAt);pos+=strong[0].length;continue;}
+      const emphasis=text.slice(pos).match(/^(\*|_)(?=\S)([\s\S]+?)\1/);if(emphasis){const closeAt=base+pos+emphasis[1].length+emphasis[2].length;out+=syntax(emphasis[1],'emphasis',base+pos)+`<em>${render(emphasis[2],base+pos+emphasis[1].length,false,allowLinks)}</em>`+syntax(emphasis[1],'emphasis',closeAt);pos+=emphasis[0].length;continue;}
+      const strike=text.slice(pos).match(/^~~(?=\S)([\s\S]+?)~~/);if(strike){const closeAt=base+pos+2+strike[1].length;out+=syntax('~~','strike',base+pos)+`<del>${render(strike[1],base+pos+2,false,allowLinks)}</del>`+syntax('~~','strike',closeAt);pos+=strike[0].length;continue;}
       let end=pos+1;while(end<text.length&&! '`*_~[\\'.includes(text[end])&&!(allowLinks&&startsUrl(text,end)))end++;out+=escape(text.slice(pos,end));pos=end;
-    } return out;}; return render(input);
+    } return out;}; return render(input,0);
 }

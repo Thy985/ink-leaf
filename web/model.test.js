@@ -73,7 +73,8 @@ test('inline rendering preserves syntax markers and escapes HTML', () => {
   assert.match(html, /<code>a &lt; b<\/code>/);
   assert.match(html, /&lt;script&gt;/);
   assert.doesNotMatch(html, /<script>/);
-  assert.match(html, /class="syntax"/);
+  assert.match(html, /class="syntax-mark"/);
+  assert.match(html, /contenteditable="false"/);
   assert.equal(escape('<>&"\''), '&lt;&gt;&amp;&quot;&#39;');
 });
 
@@ -85,8 +86,8 @@ test('renders strike-through and safe links while preserving source text', () =>
   assert.match(html, /<a href="https:\/\/example\.com" target="_blank" rel="noopener noreferrer">/);
   assert.match(html, /<a href="mailto:team@example\.com" target="_blank" rel="noopener noreferrer">/);
   assert.match(html, /<a href="#intro" target="_blank" rel="noopener noreferrer">/);
-  assert.match(html, /class="syntax">~~<\/span>/);
-  assert.match(html, /class="syntax">\]\(https:\/\/example\.com\)<\/span>/);
+  assert.match(html, /class="syntax-mark"[^>]*>~~<\/span>/);
+  assert.match(html, /class="syntax-mark"[^>]*>\]\(https:\/\/example\.com\)<\/span>/);
   // The rendered DOM's textContent is the original Markdown source because
   // every syntax marker remains in a syntax span.
   assert.equal(html.replace(/<[^>]+>/g, ''), source);
@@ -440,7 +441,7 @@ test('renders a footnote reference as an anchor whose number is generated, keepi
   const blocks = parseBlocks('See [^note] here\n\n[^note]: Body\n');
   const html = renderInline(blocks[0].raw, buildDocContext(blocks));
   assert.match(html, /<sup class="fn-ref"><a href="#ink-fn-1" data-fn="1"[^>]*><\/a><\/sup>/);
-  assert.ok(html.includes('<span class="syntax">[^note]<\/span>'));
+  assert.ok(html.includes('<span class="syntax-mark" data-mark="fn-ref"'));
   assert.equal(html.replace(/<[^>]+>/g, ''), 'See [^note] here');
 });
 
@@ -463,7 +464,7 @@ test('resolves link references through the document context', () => {
   const blocks = parseBlocks('Read [the repo][repo] now\n\n[repo]: https://example.com "Repo title"\n');
   const html = renderInline(blocks[0].raw, buildDocContext(blocks));
   assert.match(html, /<a href="https:\/\/example\.com" title="Repo title" target="_blank" rel="noopener noreferrer">the repo<\/a>/);
-  assert.ok(html.includes('<span class="syntax">][repo]<\/span>'));
+  assert.ok(html.includes('<span class="syntax-mark" data-mark="link-ref-close"'));
   assert.equal(html.replace(/<\/?(?:span|a|sup)\b[^>]*>/g, ''), 'Read [the repo][repo] now');
 });
 

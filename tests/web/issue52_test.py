@@ -240,16 +240,32 @@ with sync_playwright() as playwright:
         cases.append("Setext 下划线同样不进入正文文本")
         print("PASS", cases[-1], flush=True)
 
-        # Inline markers stay hidden mid-block and only surface next to the caret.
+        # Inline markers are atomic decorations (stage 2): they sit outside the editable flow as
+        # contenteditable=false spans, so the caret can never enter one and a drag across a bold
+        # run selects the visible text only.
         load(page, "一段 **粗体** 与 *斜体* 和 [链接](https://example.com) 文字\n")
         blur(page)
         content_caret(page, 0, 0)
         page.wait_for_timeout(80)
-        visible_before = [page.locator("#editor .syntax").nth(i).is_visible()
-                          for i in range(page.locator("#editor .syntax").count())]
-        assert not any(visible_before[:2]), visible_before
-        assert "**" not in page.locator("#editor .paragraph .block-content").first.inner_text()
-        cases.append("行内标记不在块中间无端展开")
+        marks = page.locator("#editor .syntax-mark")
+        assert marks.count() == 6, marks.count()
+        assert page.evaluate(
+            "() => [...document.querySelectorAll('#editor .syntax-mark')]"
+            ".every(m => m.contentEditable === 'false' && m.hasAttribute('aria-hidden'))"
+        )
+        # Dragging across the bold run selects the visible line; the model selection maps to
+        # source coordinates, so replacing it rewrites the whole line and the marker pair goes
+        # together (I5: 端点吸附到标记外，替换后整对标记一起变化).
+        box = page.locator("#editor .paragraph .block-content").first.bounding_box()
+        page.mouse.move(box["x"] + 2, box["y"] + box["height"] / 2)
+        page.mouse.down()
+        page.mouse.move(box["x"] + box["width"] - 2, box["y"] + box["height"] / 2, steps=12)
+        page.mouse.up()
+        page.wait_for_timeout(120)
+        page.keyboard.type("甲")
+        page.wait_for_timeout(150)
+        assert markdown(page) == "甲\n", markdown(page)
+        cases.append("行内标记是原子装饰：整行拖选替换后标记整对消失")
         print("PASS", cases[-1], flush=True)
 
         assert not errors, errors
