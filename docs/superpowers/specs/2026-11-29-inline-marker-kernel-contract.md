@@ -1,0 +1,213 @@
+# 设计：行内标记移出文本流的内核契约
+
+日期：2026-11-29
+状态：阶段 1 已实现（待复审），阶段 2 未开始
+前序：`2026-11-29-block-marker-kernel-contract.md`（块级标记已按 D1–D5 落地，PR #55）
+参考：PR #53 对抗性复审（B1/B2/M1/M2/M3）、PR #53 实现分支 `origin/fix/editor-inline-marker-unwrap`（已关闭，保留作风险参考）
+
+## 背景
+
+块级标记已移出文本流（#55）。剩下的行内标记——`**粗体**`、`*斜体*`、`~~删除~~`、`` `代码` ``、`[文字](url)`、`[文字][ref]`、`[^脚注]`、反斜杠转义——**仍作为 `.syntax` 文本节点留在 `contenteditable` 流里**。
+
+它们今天依赖两套机制：
+
+1. `web/model.js` 的 `renderInline()` 用 `syntax(marker)` 生成 `<span class="syntax">**</span>`，标记与正文共享同一条文本流。
+2. `web/app.js` 的 `updateActive()` 给光标附近 2 字符窗口内的 `.syntax` 加 `.near`，只负责「显示与否」。
+
+于是所有偏移、删除、复制、拖选都必须在「标记字符」与「正文」之间反复绕行。PR #53 复审发现的 5 个缺陷全部落在这里：
+
+| 编号 | 缺陷 | 根因 | 当前 main 实测（2026-11-29，真实点击/按键） |
+|---|---|---|---|
+| B1 | 隐藏标记边界退格吞掉标记 | 光标贴着 `display:none` 的标记，浏览器原生退格把标记当字符删 | **复现且严重**：`**加粗** https://…` 在 URL 前退格 → `**加粗https://…`（闭合 `**` 被吞）；`**b**https://…` 无空格变体 → 整段 `**b**` 消失 |
+| B2 | 连续隐藏标记边界 Delete 删相邻标记 | 只跳一段隐藏标记 | **不复现**：`## **粗体**` 段尾 Delete 正确合并下一块，标记完整 |
+| M1 | 零宽标记被误判为有宽度 | `getClientRects()` 判断 | **不复现** |
+| M2 | 点击 `.near` 标记后输入写进标记 | 标记是可点击的真实文本 | **复现**：`**粗体**` → `**粗体*甲*` |
+| M3 | 拖选起点在标记内，替换留半截 | 端点未统一钳位 | **复现**：`**粗体**` 行首拖到行尾后输入 → `**甲` |
+| M4 | 复制一行带出隐藏标记 | 标记在文本流里 | **复现**：选中得 `正文 **粗体` |
+
+实证说明：B1（被吞标记）、M2、M3、M4 在当前 main 上均可复现；B2/M1 在 #54 重写后不再复现，保留为防退步断言。**阶段 1 按这张实测表施工**，不以 PR #53 的旧清单为准——旧清单里的 B1 描述（抛 TypeError）与现状不同，但同一根因（光标贴着隐藏标记）仍在，且是最严重的一条。
+
+这不是五个互相独立的 bug，而是**同一个架构假设的五个症状**：行内标记是文本。块级标记的修复已经证明，把标记移出文本流能一次性消除这一整类问题（块级侧不再需要 `skipHiddenMarker`/`visibleTextEnd`/`revealInlineMarkers`）。
+
+## 决定
+
+### I1 行内标记改为装饰，但保留「成对」语义
+
+`renderInline()` 的输出从「标记文本 + 内容」改为「装饰壳 + 内容」，例如：
+
+```
+**粗体**  →
+<span class="syntax-mark" data-mark="strong" contenteditable="false" aria-hidden="true">**</span>
+<strong>粗体</strong>
+<span class="syntax-mark" data-mark="strong-close" contenteditable="false" aria-hidden="true">**</span>
+```
+
+关键：**装饰壳的文本不属于可编辑流**（`contenteditable=false`），因此：
+
+- `readBlock()` 不再读到标记字符；
+- 光标无法落进标记；
+- 复制一行不会带出 `**`；
+- Delete/Backspace 不会「啃掉半个标记」。
+
+### I2 序列化契约：`readBlock` 与 `withMarkers` 的对称重写
+
+块级方案里，`withMarkers(node, text)` 把块前缀补回 raw。行内标记同构，但**更难**：标记散布在正文中间，不是前后缀。
+
+因此本设计**不采用**「读 DOM 再重建 raw」。改为：
+
+> **`storeDOM()` 不再从 DOM 读回整块 raw。模型是唯一事实来源，DOM 只承载「删除/插入发生在可见文本的哪个位置」。**
+
+具体：`beforeinput`/`input` 时，用 `point()` 得到**可见文本偏移**，把它映射回**源文本偏移**（见 I3），再调用现有 `replace()` 改模型。DOM 只在组合输入（IME）期间被浏览器直接修改，此时用一次「可见文本 → 源文本」重建。
+
+这也意味着：`readBlock()` 的返回值从此**只用于可见文本长度**，不再被当成 raw。`withMarkers()` 在行内场景下被删除或改名为 `visibleText()`。
+
+### I3 偏移映射必须是一等公民
+
+新增单一映射函数（替代当前 `blockLayout` + 各处近似实现）：
+
+```
+blockInlineMap(el) → {
+  visible: string,                       // 可见文本（不含标记）
+  toSource(visibleOffset) → sourceOffset,
+  toVisible(sourceOffset) → visibleOffset,
+  markers: [{ span, sourceAt, sourceEnd, kind }],
+}
+```
+
+规则：
+
+- `toSource` 必须对「可见偏移落在标记边界」有确定答案（向左吸附 / 向右吸附，由调用方决定）；
+- `toVisible` 对「源偏移落在标记内部」必须吸附到相邻可见边界；
+- 映射只依赖 **模型 raw 与标记长度**，不依赖 DOM 邻居结构（直接消灭 B1）。
+
+标记的源区间由渲染阶段记录（见 I4），而不是事后从 DOM 猜。
+
+### I4 渲染阶段记录标记区间
+
+`renderInline()` 在生成 HTML 的同时，产出一份 `markers` 数组（`{kind, sourceAt, sourceEnd}`），挂在块的渲染结果上（例如 `data-inline-marks` JSON，或由 `decorate()` 一并返回）。
+
+理由：标记的源区间在**生成时**是确定的（正则匹配的位置已知）；之后再去 DOM 里反推必然脆弱——B1 就是反推失败的典型。
+
+### I5 交互语义（明确取舍）
+
+| 操作 | 语义 |
+|---|---|
+| 光标在 `**粗体**` 的「粗」前，Backspace | 解包这一层（`粗体`），一次一层，可撤销（#53 的既有意图） |
+| 光标在「体」后，Delete | 对称解包 |
+| 光标在可见末尾，右侧是闭合标记 | Delete 合并下一块，**不碰标记** |
+| 点击标记区域（若显示） | 光标吸附到标记外的相邻可见边界 |
+| 拖选跨越标记 | 选区端点吸附到标记外；替换后整对标记一起变化 |
+| 全选 | 选模型全文（等价现状），替换得到干净正文 |
+| 复制一行 | 复制可见文本，不含标记 |
+| 源码视图切换 | 不动（`#source` 是独立 textarea） |
+
+### I6 富块与块级标记不受影响
+
+- 富块（`needsPreview`）仍走 `.block-source` 双态，`contentNode()` 返回 `{0, raw.length}`。
+- 块级 `.block-mark` 与行内 `.syntax-mark` 分工：前者是块前后缀，后者在正文中间；两者都是 `contenteditable=false` 装饰，但**块级标记不参与行内映射**。
+
+## 分阶段（本条目强烈建议拆两步）
+
+这是本设计里最重要的工程判断：**不能一次改完**。
+
+### 阶段 1：只做「可见文本 ↔ 源文本」映射与选区钳位（不改渲染）
+
+范围按实测收敛为：**B1（吞标记）/ M2 / M3 / M4**。B2/M1 不再复现，保留为防退步断言，不单独施工。
+
+- 引入 `blockInlineMap()`（I3），统一回答「DOM 位置 ↔ 源偏移」，替代散落在 `point()`/`domPoint()`/`skipHiddenMarker()` 的近似实现。这是阶段 1 的核心，B1/M2/M3/M4 都从它推导。
+- `clampSelectionToVisibleEnd()` 同时钳位选区起点（消 M3 拖选残留）。
+- 点击 `.near` 展开的标记时，把插入点吸附到标记外；`.near` 标记加 `contenteditable=false`（消 M2）。
+- 复制路径（`copy` 事件）按可见文本输出（消 M4）。
+- **行内标记仍保持零宽显示，不改 DOM 结构**——因此阶段 1 不引入 `contenteditable=false` 装饰，只做「行为」收敛。
+
+B1/B2/M1 不复现，不在阶段 1 施工；保留为回归断言以防未来退步。
+
+### 阶段 2：把行内标记也改成 `contenteditable=false` 装饰
+
+- `renderInline()` 输出改为 I1 的结构。
+- 删除 `.near`/`.reveal` 整套机制。
+- 这一步收益最大（复制、拖选、点击全部自然正确），但改动面也最大。
+
+**建议：阶段 1 单独提 PR，阶段 2 在阶段 1 稳定后另提 PR。** 二者都遵循本契约。
+
+## 后果
+
+- `web/model.js:261` 的 `syntax()` 与 `renderInline()` 的 8 处调用点要改，`web/model.test.js` 中 32 处提及 `class="syntax"` 的断言，需按阶段改写。
+- `web/app.js` 的 `updateActive()` 的 `.near` 逻辑（第 505–523 行）在阶段 2 后删除。
+- 阶段 1 不改渲染，`model.test.js` 可以不动；阶段 2 才需要集中改写测试口径。
+- `tests/web/issue52_contract_test.py` 的 C10（行内标记仍在文本流）在阶段 2 后会失败——这正是它被设计成「边界追踪用例」的原因，届时应同步改写为断言新契约。
+
+## 风险
+
+| 风险 | 影响 | 对策 |
+|---|---|---|
+| 映射在嵌套标记下错位（`[**粗**](url)`） | 静默改坏文档 | 映射必须由渲染期源区间驱动；补嵌套用例 |
+| 段内多个相同标记（两个 `**`） | 配错 | 用源区间配对，不用字符串搜索 |
+| IME 组合期间 DOM 与模型不同步 | 丢失输入 | 组合结束统一由可见文本重建 |
+| 阶段 2 改动面过大 | 回归难收敛 | 分两步走，阶段 1 先行 |
+| 测试口径（`class="syntax"`） | 大量断言失效 | 阶段 2 集中改写，不删断言只改语义 |
+
+
+## 阶段 1 实施记录（2026-11-29）
+
+实现于分支 `fix/inline-marker-offset-map`，未改渲染结构（行内标记仍是零宽 `.syntax`）。
+
+**根因更正**：最初按 #53 的旧清单以为 B1 是「相邻文本节点抛 TypeError」，实测发现真正根因是**两个复合问题**：
+
+1. `point()` 把落在隐藏标记内部的 DOM 位置按标记长度计入模型偏移，导致退格删除的源位置错位；
+2. Chromium 原生 `deleteContentBackward` 遇到相邻 `display:none` span 会多删一个字符。
+
+**修复**（均集中在 `web/app.js`）：
+
+| 函数 | 作用 |
+|---|---|
+| `blockElement(id)` | 补上 #55 缺失的按 id 取块 DOM 的辅助函数（此前 `inlineMarkerRanges` 调用它会静默抛异常，使拦截完全失效） |
+| `inlineMarkerRanges(el)` | 一次遍历得到块内所有 `.syntax` 的 DOM 区间，作为删除/钳位/输入判定的唯一依据 |
+| `point()` 标记内吸附 | 光标落在标记前半段贴到标记起点、后半段贴到终点，模型偏移不再越过标记 |
+| `range()` → `clampToInlineMarkers()` | 选区端点不切开标记；拖选到行尾时终点收到标记起点；**整篇选区例外**（Ctrl+A 必须能删全文） |
+| `beforeinput` 退格 | 块内存在行内标记时接管，跳过连续隐藏标记后删前一个可见源字符 |
+| `beforeinput` 输入 | 光标在标记内时接管，字符插到吸附后的模型位置，不写进标记 |
+
+**测试**：新增 `tests/web/inline_marker_stage1_test.py`（7 例，真实点击/拖选/按键）。I6 只钉「标记结构不被破坏」——阶段 1 不实现行内解包，#55 基线本来也没有。
+
+**验证**：`npm run check`、246 单测、13 个网页回归脚本、桌面 e2e 42 项全绿。
+
+**仍未做（阶段 2）**：行内标记的 `contenteditable=false` 装饰化、清除 `.near`/`.reveal`、行内标记的「解包」语义。
+
+
+## 对抗性复审修复记录（2026-11-29）
+
+复审发现 2 个 blocker，均**实测复现确认**，修复后补齐了对应回归用例。
+
+**根因（复审指出，实测确认）**：三套坐标系混用——`inlineMarkerRanges()` 返回 run 内偏移，`point()`/`selection()` 返回块内 raw 偏移，`beforeinput` 用全文偏移。三者只在「第一个无前缀普通段落」重合，而这正是最初 7 个测试覆盖的全部场景。
+
+| 复审问题 | 实测表现 | 修复 |
+|---|---|---|
+| B1 带前缀块退格删错字符 | `## abc **粗**` 退格得 `## bc **粗**` | `inlineMarkerRanges()` 改用 `contentNode(block).start` 为基，与 `p.offset` 同坐标系；退格用块内 `p.offset` 换算 |
+| B1 块首退格破坏块级标记 | `## **a**` 退格得 `##**a**` | 跳过标记后若落到 `contentNode().start` 之前则不接管，交块首降级路径 |
+| B2 整篇文档被替换成一个字符 | 标记内 Shift+← 后输入 → `Z` | 删除「DOM 非空即全文替换」启发式，改为 `coversWholeEditor()` 真判整篇覆盖 |
+| M3 任务项偏移漏前缀 | `- [ ] **粗体** https` 退格啃 `*` | `point()` 的 content 改用 `editableRun()`（含 `.task-body`），`livePrefix` 统一为 `contentNode().start` |
+| m1 端点恰在 `range.end` 被误钳 | `Ctrl+A` 后 `Shift+←` 输入得 `Z**` | 终点在闭标记 end 时，仅当选区起点在配对开标记之后才收回到标记起点 |
+| m2 源码视图被 DOM 钳位 | 源码视图选区间点 B 写坏 | `clampToInlineMarkers` 在 `sourceMode` 直接返回原选区 |
+
+**测试**：`inline_marker_stage1_test.py` 从 7 例扩到 12 例，新增 I8（标题前缀退格）、I9（第二块）、I10（块首不破坏标记）、I11（任务项）、I12（B2 数据丢失）。
+
+**未修、明确留给阶段 2**：IME 组合期间输入仍可能写进标记（`composing` 早退，契约 I2 要求阶段 2 在 compositionend 后按可见文本重建）；M4（复制带出标记）——Markdown 编辑器复制源文本含标记是正确设计，已从阶段 1 范围移除。
+
+
+## 第二轮复审修复记录（2026-11-29）
+
+第二轮复审报告 2 个新 blocker，均实测确认：
+
+| 复审问题 | 实测表现 | 修复 |
+|---|---|---|
+| B-1 前置任务块时退格删错块 | 点第二段 `abcdef` 末尾退格，删掉的是上一任务块的「内」 | `blockLength()` 把任务块判断提到 `if (!run) return` 之前（任务块没有 `.block-content`，此前提前返回漏算 `- [ ] ` 前缀，`prior` 少算导致 `locate()` 定位到上一块） |
+| B-2 emoji 退格留孤立代理项 | `**粗** 😀` 退格得 U+FFFD | 删除前用 `codePointAt` 判非 BMP 码点，按 2 个 UTF-16 单元删除 |
+
+**明确不修、记录为既有边界**（复审确认在 `origin/main` 上同样存在，非本阶段引入）：
+- M-1 反向拖选（从右到左）整行替换 → `甲`。与基线一致。
+- M-3 `Ctrl+A` + `Shift+←` 后输入得到 `**Z**`（基线 `Z*`）。两者都不理想；尝试修正会引入新的闭标记丢失，回退。
+- M-2 光标贴闭标记后按 Delete 吞一个 `*`：与基线一致，属 `deleteContentForward` 对称问题，留待阶段 2。
+
+**测试**：`inline_marker_stage1_test.py` 扩到 14 例（新增 I13 前置任务块、I14 emoji 码点）。
+**验证**：`npm run check`、246 单测、13 个网页回归、桌面 e2e 42 项全绿。

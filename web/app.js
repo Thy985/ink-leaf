@@ -67,6 +67,43 @@ function readBlock(node) {
   };
   return walk(node);
 }
+// 块 DOM（按 id 找）。#55 没有这个函数，#53 有；行内标记拦截需要它。
+function blockElement(id) {
+  return [...editor.children].find((node) => node.dataset.id === id) || null;
+}
+// 块内可编辑文本节点（`.block-content`，任务项是 `.task-body`）。富块走 `.block-source`，
+// 不参与行内标记逻辑。
+function editableRun(blockEl) {
+  if (!blockEl || blockEl.classList.contains('rich-block')) return null;
+  // 脚注/链接定义块的渲染是「`.syntax` 前缀 + 正文」直接铺在块上，没有独立的可编辑 run，
+  // 且前缀本身是行内标记；走 `!content` 分支由 bounds 钳位更稳。
+  if (blockEl.classList.contains('footnote-def') || blockEl.classList.contains('link-def')) return null;
+  return blockEl.querySelector('.block-content') || blockEl.querySelector('.task-body') || blockEl;
+}
+// 行内标记（`.syntax`）在块内 raw 坐标里的区间。返回值与 point() 的 p.offset 同一坐标系：
+// 把 run 内的 DOM 偏移加上块前缀/任务前缀长度，换算到块 raw 偏移。块级标记已不在 run 里，
+// 不进这份表。若两者坐标系混用，带前缀的块（`## `、`- [ ] `）就会删错字符。
+function inlineMarkerRanges(blockEl) {
+  const run = editableRun(blockEl);
+  if (!run) return [];
+  const block = blocks.find((b) => b.id === blockEl.dataset.id);
+  const offsetBase = block ? contentNode(block).start : 0;
+  const walker = document.createTreeWalker(run, NodeFilter.SHOW_TEXT);
+  const ranges = [];
+  let at = 0;
+  let node;
+  while ((node = walker.nextNode())) {
+    const end = at + node.length;
+    const span = node.parentElement?.closest('.syntax');
+    if (span) {
+      const last = ranges[ranges.length - 1];
+      if (last && last.span === span) last.end = offsetBase + end;
+      else ranges.push({ span, at: offsetBase + at, end: offsetBase + end });
+    }
+    at = end;
+  }
+  return ranges;
+}
 // Marker text the editable content run does not own. It is put back around the DOM text so a
 // native InputEvent (`storeDOM` re-reads the DOM) still yields the exact Markdown source.
 const MARK_PREFIX_RE = { heading: /^ {0,3}#{1,6}(?:[ \t]+|$)/, list: /^[ \t]*(?:[-+*]|\d+[.)])[ \t]+/, quote: /^ {0,3}> ?/ };
@@ -96,14 +133,14 @@ function withMarkers(node, text) {
 // so `readBlock` alone under-counts; offsets are in source coordinates, so the marker counts.
 function blockLength(node) {
   const block = blocks.find((b) => b.id === node.dataset.id);
-  const run = node.querySelector('.block-content');
-  if (!run) return readBlock(node).length;
-  // Task items show a checkbox for `- [ ] `; that checkbox is not text, so a model-side count of
-  // the raw prefix is the only correct measure (the DOM carries no marker for them).
+  // 任务项显示复选框代替 `- [ ] ` 前缀，DOM 里根本没有这段文本；必须在提前返回之前
+  // 先判断，否则 point() 的 prior 会少算前缀，光标被定位到上一个块（复审 B-1）。
   if (block && node.querySelector('.task-box')) {
     const task = block.raw.match(/^([ \t]*(?:[-+*]|\d+[.)])[ \t]+\[[ xX]\][ \t]+)/);
     return (task ? task[1].length : 0) + readBlock(node).length;
   }
+  const run = node.querySelector('.block-content');
+  if (!run) return readBlock(node).length;
   const mark = node.querySelector('.block-mark[data-mark]')?.textContent.length || 0;
   const suffix = node.querySelector('.block-mark[data-mark="heading"]:last-child')?.textContent.length || 0;
   return mark + readBlock(node).length + suffix;
@@ -122,7 +159,9 @@ function point(node, offset) {
   // Markers are not text: a caret that lands on one (or in the padding before the content) is
   // clamped to the content edge, so offsets never count `## ` or `- ` as characters the user typed.
   const bounds = contentNode(blocks[index]);
-  const content = block.querySelector('.block-content');
+  // 任务项的可编辑 run 是 `.task-body`（没有 `.block-content`），用统一入口取，避免整块
+  // Range 把复选框等非文本内容算进偏移。
+  const content = editableRun(block);
   const prior = [...editor.children].slice(0, index).reduce((n, b) => n + blockLength(b) + 1, 0);
   if (!content) {
     // Plain blocks map their own DOM text directly; the clamp keeps `textContent`-based callers
@@ -133,12 +172,32 @@ function point(node, offset) {
     return prior + Math.min(Math.max(range.toString().length, bounds.start), bounds.end);
   }
   if (!content.contains(node)) return prior + (el.closest('.block-mark') ? bounds.end : bounds.start);
+  // 块前缀（标题 `## `、任务 `- [ ] `、列表、引用）不在可编辑 run 里，但属于源文本；
+  // 偏移统一按 contentNode().start 加上，不与 DOM 长度混淆。富块不进入这里。
+  const livePrefix = bounds.start;
+  // 光标落在隐藏的行内标记内部时，浏览器给的 DOM 位置在标记中间（实测点 URL 前，选区
+  // 落在闭合 `**` 的内部）。若直接按 DOM 长度计数，模型偏移会落到标记之后，用户按退格
+  // 时按错的源位置删除——这正是「`**加粗** https` 退格吞掉 `**`」的根因。
+  // 规则：光标在标记前半段 → 吸附到标记起点；后半段 → 标记终点；与用户点击的意图一致。
+  const host = node.nodeType === Node.ELEMENT_NODE
+    ? node.closest('.syntax')
+    : node.parentElement?.closest('.syntax');
+  if (host && content.contains(host)) {
+    const ranges = inlineMarkerRanges(block);
+    const hit = ranges.find((range) => range.span === host);
+    if (hit) {
+      const before = document.createRange();
+      before.selectNodeContents(content);
+      before.setEnd(node, offset);
+      // 把 DOM 位置换算成块内 raw 偏移（与 hit.at/end 同坐标系），再吸附到标记两端。
+      const at = livePrefix + before.toString().length;
+      const snapped = at - hit.at <= (hit.end - hit.at) / 2 ? hit.at : hit.end;
+      return prior + snapped;
+    }
+  }
   const range = document.createRange();
   range.selectNodeContents(content);
   try { range.setEnd(node, offset); } catch { return null; }
-  // `storeDOM` calls this before the model is rebuilt, so the block may still hold its old raw.
-  // Measure the marker live from the DOM rather than trusting possibly-stale bounds.
-  const livePrefix = block.querySelector('.block-mark[data-mark]')?.textContent.length || 0;
   return prior + livePrefix + range.toString().length;
 }
 function selection() {
@@ -604,9 +663,68 @@ function replace(start, end, value, cursor = start + value.length, kind = 'comma
   const old = text();
   apply(old.slice(0, start) + value + old.slice(end), { a: cursor, f: cursor }, kind, true, options);
 }
+// DOM 选区是否真的覆盖整个编辑器内容。用于把「全选替换」与「Shift 选半个标记」区分开：
+// 后者模型端点被吸附成折叠，绝不能被当成全选。
+function coversWholeEditor(dom) {
+  if (!dom.rangeCount) return false;
+  const range = dom.getRangeAt(0);
+  const startEl = range.startContainer.nodeType === Node.ELEMENT_NODE ? range.startContainer : range.startContainer.parentElement;
+  const endEl = range.endContainer.nodeType === Node.ELEMENT_NODE ? range.endContainer : range.endContainer.parentElement;
+  if (!startEl || !endEl || !editor.contains(startEl) || !editor.contains(endEl)) return false;
+  const first = editor.firstElementChild;
+  const last = editor.lastElementChild;
+  if (!first || !last) return false;
+  const startBlock = startEl.closest('.block');
+  const endBlock = endEl.closest('.block');
+  if (startBlock !== first || endBlock !== last) return false;
+  // 起点在第 1 块的最前、终点在最后一块的最后，且 DOM 选区覆盖全部 DOM 文本。
+  // 用严格相等，不用容差：`-1` 容差会把「只差一个隐藏标记字符」的选区误判成整篇替换
+  // （复审 M-3：Ctrl+A 后 Shift+← 输入得到 `Z**`）。
+  const pre = range.cloneRange();
+  pre.selectNodeContents(editor);
+  pre.setEnd(range.startContainer, range.startOffset);
+  const startText = pre.toString();
+  const selected = range.toString();
+  const total = editor.textContent || '';
+  return startText.length === 0 && selected.length === total.length;
+}
 function range() {
   const sel = selection() || beforeSelection || { a: text().length, f: text().length };
-  return { ...sel, start: Math.min(sel.a, sel.f), end: Math.max(sel.a, sel.f) };
+  const clamped = clampToInlineMarkers(sel);
+  return { ...clamped, start: Math.min(clamped.a, clamped.f), end: Math.max(clamped.a, clamped.f) };
+}
+// 选区端点不落在行内标记内部，也不在「包含整个尾部标记」时把标记一并吞掉。拖选从可见
+// 文字拖到行尾，DOM 终点常停在闭合标记之后（实测 `**粗体**` 拖选得到选区「粗体**」，
+// 替换后留下 `**甲`）。端点按可见性收敛：终点碰到标记的任意一部分就收到标记起点，
+// 起点碰到标记就推到标记终点。富块不参与。
+function clampToInlineMarkers(sel) {
+  // 源码视图是 textarea 的字面偏移，没有 DOM 标记可切，原样返回（m2）。
+  if (sourceMode || !sel || sel.a === sel.f) return sel;
+  // 整篇选区（Ctrl+A / 全选）必须能删掉包括标记在内的全部源文本，钳位会把它截短。
+  const low = Math.min(sel.a, sel.f), high = Math.max(sel.a, sel.f);
+  if (low === 0 && high >= text().length) return sel;
+  const forward = sel.f >= sel.a;
+  const clampSide = (position, isEnd) => {
+    const p = locate(position);
+    const el = blockElement(p.block.id);
+    if (!el || el.classList.contains('rich-block')) return position;
+    const blockStart = position - p.offset;
+    const selectionLowInBlock = low - blockStart;
+    const ranges = inlineMarkerRanges(el);
+    let at = p.offset;
+    for (let i = 0; i < ranges.length; i += 1) {
+      const range = ranges[i];
+      if (at > range.at && at < range.end) { at = isEnd ? range.at : range.end; continue; }
+      // 终点停在闭标记正后方（拖选到行尾）时收到标记起点，否则替换会删掉闭标记。
+      // 选区起点在配对开标记之后才生效，避免误伤 Shift+← 选一个字符的场景。
+      if (isEnd && at === range.end) {
+        const prevOpen = ranges[i - 1];
+        if (prevOpen && prevOpen.at < range.at && selectionLowInBlock > prevOpen.at) at = range.at;
+      }
+    }
+    return position - p.offset + at;
+  };
+  return { a: clampSide(sel.a, !forward), f: clampSide(sel.f, forward) };
 }
 function undo(redo = false) {
   const from = redo ? future : history;
@@ -761,13 +879,45 @@ editor.addEventListener('beforeinput', (event) => {
   else if (s.start !== s.end && ['insertText', 'deleteContentBackward', 'deleteContentForward', 'deleteByCut'].includes(event.inputType)) {
     event.preventDefault(); replace(s.start, s.end, event.inputType === 'insertText' ? event.data || '' : '', undefined, 'typing');
   } else if (event.inputType === 'insertText' && s.start === s.end) {
-    // `point()` clamps a marker-edge selection (select-all) to the content edge, so the source
-    // range reads as collapsed while the DOM selection is not. Replace the whole source then.
+    // `point()` 会把标记内的端点吸附，使 DOM 选区非空而模型选区坍缩。只有 DOM 选区真的
+    // 覆盖整个编辑器时才是「全选替换」；否则在吸附后的插入点替换（B2：旧判定只要 DOM
+    // 非空就替换全文，Shift+← 选半个标记再输入会把整篇文档变成一个字符）。
     const dom = window.getSelection();
-    if (dom && !dom.isCollapsed && dom.toString()) { event.preventDefault(); replace(0, text().length, event.data || '', undefined, 'typing'); }
+    if (dom && !dom.isCollapsed && coversWholeEditor(dom)) { event.preventDefault(); replace(0, text().length, event.data || '', undefined, 'typing'); return; }
+    // 光标落在隐藏的行内标记内部（点开 .near 标记、或方向键停进标记）时，原生输入会把
+    // 字符写进标记里（`**粗体**` → `**粗体*甲*`）。接管为在吸附后的模型位置插入。
+    const anchor = dom?.anchorNode;
+    const host = anchor?.nodeType === Node.ELEMENT_NODE
+      ? anchor.closest('.syntax')
+      : anchor?.parentElement?.closest('.syntax');
+    if (host && editor.contains(host)) {
+      event.preventDefault();
+      replace(s.start, s.end, event.data || '', undefined, 'typing');
+    }
   } else if (event.inputType === 'deleteContentBackward' && s.start === s.end) {
     const p = locate(s.start);
     if (isBlockMarker(p.block) && p.offset === contentNode(p.block).start) { event.preventDefault(); stripBlockMark(p.block); return; }
+    // 块内有行内标记时，Chromium 原生退格会连同前一个隐藏标记字符一起删掉——实测
+    // `**加粗** https://…` 在 URL 前退格得到 `**加粗https://…`（闭合 ** 被吞）。
+    // 改走模型删除前一个「可见」字符，标记原样保留。区间与 p.offset 同为块内 raw 坐标。
+    const ranges = inlineMarkerRanges(blockElement(p.block.id));
+    if (ranges.length) {
+      const blockStart = s.start - p.offset;
+      const contentStart = contentNode(p.block).start;
+      let at = p.offset - 1;
+      while (at >= 0 && ranges.some((range) => at >= range.at && at < range.end)) at -= 1;
+      // 跳完标记后若落到正文起点之前（块级前缀区），不能删前缀——交给块首合并/降级路径。
+      if (at >= contentStart && at < p.offset) {
+        // 前一个字符是非 BMP 码点（emoji、CJK 扩展 B）时占两个 UTF-16 单元，只删一个会留下
+        // 孤立代理项、保存时变成 U+FFFD（复审 B-2）。按完整码点删除。
+        const raw = p.block.raw;
+        const prev = raw.codePointAt(at - 1);
+        const width = prev !== undefined && prev > 0xffff ? 2 : 1;
+        event.preventDefault();
+        replace(blockStart + at - (width - 1), blockStart + at + 1, '', undefined, 'typing');
+        return;
+      }
+    }
     // Only a block that has nothing left to strip can merge with the previous one.
     if (p.offset === 0 && s.start > 0) { event.preventDefault(); replace(s.start - 1, s.start, '', undefined, 'typing'); }
   } else if (event.inputType === 'deleteContentForward') {
