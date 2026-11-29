@@ -406,6 +406,7 @@ AI 时代值得重新思考的不是「Markdown 编辑器还缺什么功能」�
 **实施记录（2026-11-29）**：
 
 - **发版范围**：`feat/inline-mark-decoration` 分支（行内标记移出文本流阶段 1+2 + 对抗性复审修复）合入 main 后打 `v0.13.3`，包含 `v0.13.2..HEAD` 全部 32 个未发版提交（条目 15/16 + AI 层 H0–H2 + 修复）。
+- **发版已执行（2026-11-30）**：PR #59 merge（`67184ac`）→ `chore: release v0.13.3`（`8d75356`，README「未发布」迁入 `## v0.13.3`、package.json 0.13.3）→ annotated tag `v0.13.3` 已推送，release.yml 自动构建发布。发版前机器门复跑：`npm run check`、246 单测全绿。
 - **复审修复**（干净上下文代理 Playwright 复现，findings 已全部修复并回归）：
   - C1 `pairForBackward` 闭壳误配下一对开壳 → 抽 `pairShells` 按文档顺序配对，触点与旧语义对齐；回归用例 D13/D16
   - C2 `extendToMarkPairs` 块内坐标与全文选区混算 → `inlineMarkerRangesOf` 经 `blockSourceStart` 换算全文坐标；回归用例 D14
