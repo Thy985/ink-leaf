@@ -236,14 +236,44 @@ B1/B2/M1 不复现，不在阶段 1 施工；保留为回归断言以防未来�
 
 **CSS**：`.syntax`/`.near` 规则整体替换为 `.syntax-mark`（恒显示、淡色小号）。
 
+**与 I2 的口径说明**：I2 设想「storeDOM 不再从 DOM 读回整块 raw」，阶段 2 实际保留了
+DOM 读回，但壳文本计入块文本（`readBlock`）——模型 raw 由「可见文本 + 壳文本」重建，
+渲染期 `data-at/data-end` 区间仍是指针（选区/删除判定用它，不做反推）。这是刻意的工程
+折中：IME 组合期间 DOM 直接被浏览器改写，读回路径必须保留；代价是 DOM 出现两套口径
+（textContent 含标记、visibleBefore 跳过壳），已分别注释。
+
 **实测确认的行为决策**：
 
 - M4（复制带出标记）维持既有契约：剪贴板输出 Markdown 源切片（粘贴别处要保住格式），
   阶段 2 未改复制路径，只在 `inline_marker_decoration_test.py` D7 固化。
+- I5 的「解包」落地：Backspace 贴着开标记（起点或终点）/ Delete 贴着闭标记时删整对
+  标记、保留正文，一次一层可撤销；后面还有可合并的块时 Delete 优先块末合并（C10）。
 - I5 的「整对一起变化」收窄为：选区**碰到**标记一半但没盖住整对时扩到整对；完全在内容
   内部的替换保留标记（D6）。
 - 整行拖选现在连原子壳一起选（壳是可见行内盒），替换整行——与 I4 旧语义（`**甲**`）
   不同，已同步改写用例并注明。
+- Chromium 把点击/拖过壳后的光标留在壳文本里，在那里输入会被直接吞掉（不发
+  beforeinput）——`selectionchange` 里把塌陷的壳内光标立即吸附到最近可见边界；
+  拖选（非塌陷）不迁移，交给输入时的 shellRemnant 收敛。
+
+
+## 对抗性复审修复记录（2026-11-29，第二轮）
+
+复审（干净上下文代理）实测复现 2 个 blocker + 4 个 important，全部修复并补回归：
+
+| 复审问题 | 实测表现 | 修复 |
+|---|---|---|
+| link-ref 闭合标记源区间错位（blocker） | `][repo]` 的 data-at 记成 label 区间起点，选区替换吃掉闭合标记、嵌套链接偏移少 6 | `syntax(..., base+pos+1+ref[1].length)`；model.test.js 加区间断言（D10 回归） |
+| 开标记后 Backspace/Delete 吃壳（blocker） | 点「粗」前退格 → `粗体**`；行尾 Delete 啃 `*` | `pairForBackward/pairForForward` 解包语义：贴着标记按一次删除键 = 删整对、正文保留（D9/D12） |
+| coversOnlyMarkers 分支删的是标记字符而非换行 | `**粗体**` 行尾 Delete 得 `**粗体*` | 改删块末换行（块末合并），并加「后面确实有块」守卫 |
+| 拖选两端落进开壳内输入静默失效（important） | 拖到开 `*` 壳内输入，文档不变、无事件 | selectionchange 吸附塌陷壳内光标（D11） |
+| 残余选区只处理删除不处理输入（important） | 壳内端 + End 后输入替换奇怪区间 | shellRemnant 折叠扩展到所有输入类型 |
+| domPoint 任务块前缀（复审误报） | 实测点击任务正文开头模型偏移 6、插入位置正确 | 无需修复，记录复核结论 |
+| model.test.js 断言改弱（minor） | data-at/data-end 无单测 | link-ref 区间断言补上 |
+| issue52 注释机制不符（minor） | 注释描述了不存在的机制 | 改写注释 |
+
+**测试**：`inline_marker_decoration_test.py` 扩到 D1–D12；link-ref 区间进 model.test.js。
+**验证**：`npm run check`、246 单测、15 个网页回归全绿（同上）。
 
 **测试**：新增 `tests/web/inline_marker_decoration_test.py`（D1–D8，8 例真实点击/拖选/
 按键）；`model.test.js` 的 `class="syntax"` 断言集中改写为 `syntax-mark`（不删断言）；

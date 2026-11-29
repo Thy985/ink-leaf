@@ -55,16 +55,25 @@ def caret(page, index=0, offset=None):
           const el = editor.children[index];
           editor.focus();
           el.classList.add('active');
+          // Stage 2: the shell's text is part of textContent but not of the visible
+          // flow; walk only the real text nodes so the caret targets visible content.
           const walker = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
           const nodes = [];
           let node;
-          while ((node = walker.nextNode())) nodes.push(node);
-          let left = offset === null ? el.textContent.length : offset;
+          while ((node = walker.nextNode())) {
+            if (!node.parentElement?.closest('.syntax-mark')) nodes.push(node);
+          }
+          let left = offset === null ? nodes.reduce((n, x) => n + x.length, 0) : offset;
           let target = el;
           let off = 0;
           for (const candidate of nodes) {
             if (left <= candidate.length) { target = candidate; off = left; break; }
             left -= candidate.length;
+          }
+          if (target === el) {
+            // 偏移越过可见文本（落在尾部标记之后）：块级子边界是唯一能表达的位置。
+            const content = el.querySelector('.block-content') || el.querySelector('.task-body') || el;
+            off = [...el.children].indexOf(content) + 1;
           }
           const selection = getSelection();
           selection.setBaseAndExtent(target, off, target, off);
@@ -116,7 +125,10 @@ with sync_playwright() as playwright:
         print("PASS", cases[-1], flush=True)
 
         # --- the generated number must not shift caret mapping ---
-        caret(page, 0)
+        # Stage 2: the reference is an atomic decoration, so the caret is placed
+        # at the model offset right after it (9 = len('正文[^note]')) and typing
+        # must land there, not inside the shell.
+        caret(page, 0, 9)
         page.keyboard.type("补")
         page.wait_for_timeout(80)
         assert markdown(page) == "正文[^note]补\n\n段落二\n\n[^note]: 说明文字\n", markdown(page)
@@ -269,7 +281,9 @@ with sync_playwright() as playwright:
         assert page.locator('#editor .footnote-def a[href="#ink-ref-1"]').count() == 1
         assert page.locator('#editor sup a[href="#ink-fn-1"]').count() == 1
         assert markdown(page) == raw
-        caret(page, 0)
+        # Stage 2: place the caret after the atomic reference (offset 7), not at the
+        # visible end before it — typing must land behind the reference.
+        caret(page, 0, 7)
         page.keyboard.type("续")
         page.wait_for_timeout(80)
         assert markdown(page) == raw.replace("正文[^1]", "正文[^1]续", 1), markdown(page)

@@ -218,6 +218,57 @@ with sync_playwright() as playwright:
         assert after.count("**") == 2 and "https://x.com" in after, after
         cases.append("D8 嵌套标记处输入与退格不损坏结构")
 
+        # D9 — Backspace right after the opening mark unwraps that layer (I5):
+        # both marks disappear, the content survives, undoable in one step.
+        load(page, "**粗体**\n")
+        assert click_char(page, "粗", "start")
+        page.keyboard.press("Backspace")
+        page.wait_for_timeout(150)
+        assert md(page) == "粗体\n", repr(md(page))
+        cases.append("D9 开标记后 Backspace 解包该层")
+
+        # D10 — link references: the close mark's source interval sits after the
+        # label, so replacing the label never eats `][repo]` (review blocker).
+        load(page, "Read [the repo][repo] now\n\n[repo]: https://example.com\n")
+        assert click_char(page, "the", "end")
+        for _ in range(3):
+            page.keyboard.press("Shift+ArrowRight")
+        page.wait_for_timeout(80)
+        page.keyboard.type("X")
+        page.wait_for_timeout(150)
+        after = md(page)
+        assert after.startswith("Read [theXpo]"), after
+        assert "[repo]" in after and "https://example.com" in after, after
+        cases.append("D10 引用链接替换不吞闭合标记")
+
+        # D11 — dragging into the opening shell then typing must not be a silent
+        # no-op: the caret snaps out of the shell and the character lands.
+        load(page, "*斜体* and some more text here\n")
+        box = page.locator("#editor .paragraph .block-content").first.bounding_box()
+        page.mouse.move(box["x"] + 2, box["y"] + box["height"] / 2)
+        page.mouse.down()
+        page.mouse.move(box["x"] + 30, box["y"] + box["height"] / 2, steps=8)
+        page.mouse.up()
+        page.wait_for_timeout(150)
+        page.keyboard.type("X")
+        page.wait_for_timeout(150)
+        after = md(page)
+        assert after != "*斜体* and some more text here\n", after
+        assert "X" in after, after
+        cases.append("D11 拖进开壳后输入不静默失效")
+
+        # D12 — mixed marker pairs: Backspace after the second opening mark
+        # unwraps that pair, the earlier pair stays balanced.
+        load(page, "**a** **b**\n")
+        assert click_char(page, "b", "start")
+        page.keyboard.press("Home")
+        page.keyboard.press("Backspace")
+        page.wait_for_timeout(150)
+        after = md(page)
+        assert after.count("*") % 2 == 0, after
+        assert "a" in after and "b" in after, after
+        cases.append("D12 混合标记行解包不破坏配对")
+
         assert not errors, errors
     finally:
         RESULTS.write_text(

@@ -181,20 +181,18 @@ with sync_playwright() as playwright:
         assert md(page) == "正文 **粗体** 完\n", repr(md(page))
         cases.append("I5 跨标记选区不改变文档")
 
-        # I6 — nested markers: Backspace near a nested marker must not corrupt the marker pair
-        # or throw. Stage 1 does not implement inline *unwrapping* (neither did #55's baseline),
-        # so this pins structural integrity, not a specific unwrap result.
+        # I6 — nested markers: Backspace at the link-open mark unwraps that layer
+        # (stage 2 semantics): the link wrapper disappears, the label and its own
+        # markup survive balanced — never a lone `*` or a half-open bracket pair.
         load(page, "[**粗**](https://x.com)\n")
         assert click_char(page, "粗")
         page.keyboard.press("Home")
         page.keyboard.press("Backspace")
         page.wait_for_timeout(150)
         after = md(page)
-        # Whatever survives, the document must still carry balanced `**` around a non-empty
-        # link label — never a lone `*` or a half-open bracket pair.
         assert after.count("**") % 2 == 0, repr(after)
-        assert "https://x.com" in after, repr(after)
-        cases.append("I6 嵌套标记处退格不损坏标记结构")
+        assert "[" not in after and "]" not in after, repr(after)
+        cases.append("I6 嵌套标记处退格解包外层、不留半截括号")
 
         # I7 — point()/domPoint() round trip across inline marker boundaries.
         load(page, "前 **粗体** 后\n")

@@ -253,9 +253,10 @@ with sync_playwright() as playwright:
             "() => [...document.querySelectorAll('#editor .syntax-mark')]"
             ".every(m => m.contentEditable === 'false' && m.hasAttribute('aria-hidden'))"
         )
-        # Dragging across the bold run selects the visible line; the model selection maps to
-        # source coordinates, so replacing it rewrites the whole line and the marker pair goes
-        # together (I5: 端点吸附到标记外，替换后整对标记一起变化).
+        # Dragging across the whole visible line selects it together with the
+        # atomic decorations (they are visible inline boxes now); the model
+        # selection clamps to the block, so replacing rewrites the whole line
+        # and both marker pairs go together.
         box = page.locator("#editor .paragraph .block-content").first.bounding_box()
         page.mouse.move(box["x"] + 2, box["y"] + box["height"] / 2)
         page.mouse.down()

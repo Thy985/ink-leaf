@@ -464,7 +464,10 @@ test('resolves link references through the document context', () => {
   const blocks = parseBlocks('Read [the repo][repo] now\n\n[repo]: https://example.com "Repo title"\n');
   const html = renderInline(blocks[0].raw, buildDocContext(blocks));
   assert.match(html, /<a href="https:\/\/example\.com" title="Repo title" target="_blank" rel="noopener noreferrer">the repo<\/a>/);
-  assert.ok(html.includes('<span class="syntax-mark" data-mark="link-ref-close"'));
+  assert.ok(html.includes('<span class="syntax-mark" data-mark="link-ref-open"'));
+  // 闭合标记的源区间必须落在 label 之后（复审 blocker：曾记成 label 区间本身，
+  // 选区替换会吃掉 `][repo]`）。
+  assert.match(html, /<span class="syntax-mark" data-mark="link-ref-close" data-at="14" data-end="21"/);
   assert.equal(html.replace(/<\/?(?:span|a|sup)\b[^>]*>/g, ''), 'Read [the repo][repo] now');
 });
 

@@ -264,7 +264,7 @@ function domPoint(pos) {
   // 目标落在标记内部时吸附到较近的可见边界——光标进不去 contenteditable=false 的壳。
   let remaining = Math.max(0, offset - (hasRun ? bounds.start : 0));
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_ALL);
-  let node, acc = 0, lastText = null;
+  let node, acc = 0, lastText = null, lastShellIdx = -1;
   while ((node = walker.nextNode())) {
     if (node.nodeType === Node.TEXT_NODE) {
       // 壳内文本节点不算可见流长度（标记长度已由壳元素单独计入）。
@@ -278,14 +278,17 @@ function domPoint(pos) {
         // 落在标记前半段 → 光标停在标记前的文本末尾；后半段（含恰好在终点）→ 跳过标记继续走。
         if ((remaining - acc) * 2 <= span && lastText) return [lastText, lastText.data.length];
         acc += span;
+        lastShellIdx = [...root.childNodes].indexOf(node);
         continue;
       }
       acc += span;
+      lastShellIdx = [...root.childNodes].indexOf(node);
     }
   }
-  // 光标在可见内容末尾（文本走完后 remaining 恰好归零，或之后只剩标记已跳过）：停在
-  // 最后一个文本节点末尾。空块才退回 filler BR 之前。
-  if (lastText) return [lastText, lastText.data.length];
+  // 光标在可见内容末尾：文本走完后停在最后一个文本节点末尾；内容以标记收尾时停在
+  // 壳之后的块级子边界（root, index+1）——「引用之后」的位置只有这里能表达。
+  if (lastText && lastShellIdx < 0) return [lastText, lastText.data.length];
+  if (lastShellIdx >= 0) return [root, lastShellIdx + 1];
   return [root, 0];
 }
 // `reveal` pins the block the caret was just placed in: its marker stays visible for that
@@ -741,6 +744,29 @@ function coversOnlyMarkers(ranges, from, length) {
   }
   return cursor >= from + length;
 }
+// I5 的「解包」：光标恰好贴着开标记终点（Backspace）或闭标记起点（Delete）时，
+// 按一次删除键 = 删掉整对标记、正文保留。找不到配对就返回 null，退回普通删除。
+const OPEN_KINDS = new Set(['strong', 'emphasis', 'strike', 'code', 'link-open', 'link-ref-open']);
+const CLOSE_KINDS = new Set(['strong', 'emphasis', 'strike', 'code', 'link-close', 'link-ref-close']);
+function linkKind(kind, side) { return kind.startsWith('link') ? kind.replace(side === 'open' ? '-open' : '-close', side === 'open' ? '-close' : '-open') : kind; }
+function pairForBackward(ranges, at) {
+  let open = null;
+  for (const r of ranges) if (OPEN_KINDS.has(r.span.dataset.mark) && (r.end === at || r.at === at)) { open = r; break; }
+  if (!open) return null;
+  const closeKind = linkKind(open.span.dataset.mark, 'open');
+  for (const r of ranges) if (r !== open && r.at > open.at && r.span.dataset.mark === closeKind) return { open, close: r };
+  return null;
+}
+function pairForForward(ranges, at) {
+  let close = null;
+  for (const r of ranges) if (CLOSE_KINDS.has(r.span.dataset.mark) && (r.at === at || r.end === at)) { close = r; break; }
+  if (!close) return null;
+  const openKind = linkKind(close.span.dataset.mark, 'close');
+  let open = null;
+  for (const r of ranges) if (r.at < close.at && r.span.dataset.mark === openKind) open = r;
+  if (!open) return null;
+  return { open, close };
+}
 // 选区碰到一对标记的任何一半但没盖住整对时，把端点扩到整对（strong/emphasis/strike/code
 // 按文档顺序两两交替配对，link-open/close 各自队列配对；fn-ref/escape 是单件不配对）。
 // 替换/格式化后标记要么整对进、要么整对出，不会留下 `甲** 后` 这种失衡残句（I5）。
@@ -965,12 +991,19 @@ editor.addEventListener('beforeinput', (event) => {
     : n.parentElement?.classList?.contains('syntax-mark')));
   const domSel = window.getSelection();
   const shellCaret = Boolean(domSel && s.start === s.end && (inShell(domSel.anchorNode) || inShell(domSel.focusNode)));
-  // 点击壳内 + End/方向键会留下「一端在壳内、一端在正文」的残余 DOM 选区，point() 把
-  // 壳内端吸附后模型选区变成「闭标记起..止」，Backspace 会把整对标记删掉。收敛为
-  // 塌陷光标：按壳外的另一端当作光标位置，走正常的删除分支。
-  const shellRemnant = Boolean(domSel && !domSel.isCollapsed && s.start !== s.end && (inShell(domSel.anchorNode) || inShell(domSel.focusNode))
-    && (event.inputType === 'deleteContentBackward' || event.inputType === 'deleteContentForward'));
-  if (shellRemnant) s = { a: inShell(domSel.anchorNode) ? s.f : s.a, f: inShell(domSel.anchorNode) ? s.f : s.a };
+  // 点击壳内 + End/方向键/拖选会留下「一端（或两端）在壳内」的残余 DOM 选区，point() 把壳内端
+  // 吸附后模型选区变成奇怪区间（整对标记、半个字符）。统一折叠到壳外端的吸附位置，走塌陷分支。
+  const shellRemnant = Boolean(domSel && !domSel.isCollapsed && s.start !== s.end && (inShell(domSel.anchorNode) || inShell(domSel.focusNode)));
+  if (shellRemnant) {
+    // 折叠到壳外端的吸附位置；输入直接在模型位置替换（否则会落进「非整篇」的
+    // 空分支，字符被丢掉）。
+    s = { a: inShell(domSel.anchorNode) ? s.f : s.a, f: inShell(domSel.anchorNode) ? s.f : s.a };
+    if (event.inputType === 'insertText') {
+      event.preventDefault();
+      replace(s.start, s.end, event.data || '', undefined, 'typing');
+      return;
+    }
+  }
   if (shellCaret && event.inputType === 'insertText') {
     event.preventDefault();
     replace(s.start, s.end, event.data || '', undefined, 'typing');
@@ -1000,6 +1033,14 @@ editor.addEventListener('beforeinput', (event) => {
     const ranges = inlineMarkerRanges(blockElement(p.block.id));
     if (ranges.length) {
       const blockStart = s.start - p.offset;
+      const unwrap = pairForBackward(ranges, p.offset);
+      if (unwrap) {
+        // 光标贴着开标记终点：解包这一层——只删两个标记，正文保留（I5），一次一层可撤销。
+        event.preventDefault();
+        const body = p.block.raw.slice(unwrap.open.end, unwrap.close.at);
+        replace(blockStart + unwrap.open.at, blockStart + unwrap.close.end, body, blockStart + unwrap.open.at + body.length, 'typing');
+        return;
+      }
       const contentStart = contentNode(p.block).start;
       let at = p.offset - 1;
       while (at >= 0 && ranges.some((range) => at >= range.at && at < range.end)) at -= 1;
@@ -1021,22 +1062,31 @@ editor.addEventListener('beforeinput', (event) => {
     const p = locate(s.start);
     if (p.offset === p.block.raw.length && s.start < text().length) { event.preventDefault(); replace(s.start, s.start + 1, '', undefined, 'typing'); }
     // 阶段 2：光标停在块内可见末尾、其后只剩行内标记时，原生 Delete 会先啃掉原子标记。
-    // 按块末合并处理，标记原样保留（C10：`**粗体**` 行尾 Delete 合并下一块）。
+    // 按块末合并处理（删块后的换行），标记原样保留（C10：`**粗体**` 行尾 Delete 合并下一块）。
     else {
       const ranges = inlineMarkerRanges(blockElement(p.block.id));
       const rest = p.block.raw.slice(p.offset);
-      if (rest.length > 0 && ranges.length && coversOnlyMarkers(ranges, p.offset, rest.length)) {
-        event.preventDefault(); replace(s.start, s.start + 1, '', undefined, 'typing');
-      }
-      // 壳内光标的前向删除：跳过标记删下一个可见字符（含非 BMP 码点宽度）。
-      else if (shellCaret) {
-        let at = p.offset;
-        while (at < p.block.raw.length && ranges.some((range) => at >= range.at && at < range.end)) at += 1;
-        if (at < p.block.raw.length) {
-          const cp = p.block.raw.codePointAt(at);
-          const width = cp > 0xffff ? 2 : 1;
+      const blockEnd = s.start - p.offset + p.block.raw.length;
+      if (rest.length > 0 && ranges.length && coversOnlyMarkers(ranges, p.offset, rest.length) && blockEnd < text().length) {
+        event.preventDefault(); replace(blockEnd, blockEnd + 1, '', undefined, 'typing');
+      } else if (ranges.length) {
+        // 后面没有可合并的块（或后面还有正文）：光标贴着闭标记 → 解包这一层。
+        const pair = pairForForward(ranges, p.offset);
+        if (pair) {
           event.preventDefault();
-          replace(s.start, s.start + width, '', undefined, 'typing');
+          const body = p.block.raw.slice(pair.open.end, pair.close.at);
+          replace(s.start - p.offset + pair.open.at, s.start - p.offset + pair.close.end, body, s.start - p.offset + pair.open.at + body.length, 'typing');
+        }
+        // 壳内光标的前向删除：跳过标记删下一个可见字符（含非 BMP 码点宽度）。
+        else if (shellCaret) {
+          let at = p.offset;
+          while (at < p.block.raw.length && ranges.some((range) => at >= range.at && at < range.end)) at += 1;
+          if (at < p.block.raw.length) {
+            const cp = p.block.raw.codePointAt(at);
+            const width = cp > 0xffff ? 2 : 1;
+            event.preventDefault();
+            replace(s.start, s.start + width, '', undefined, 'typing');
+          }
         }
       }
     }
@@ -1225,6 +1275,21 @@ document.addEventListener('selectionchange', () => {
   // selectionchange。不拦住的话，blur 刚清掉的高亮会立刻长回来，段落会一直停在
   // 源码视图（.block-preview 被 display:none），图片、表格等渲染结果都看不到。
   if (composing || sourceMode || document.activeElement !== editor) return;
+  // Chromium 把点击/方向键后的光标留在原子壳的文本节点里，在那里输入会被浏览器直接
+  // 吞掉（实测不发 beforeinput/input，任何拦截都来不及）。塌陷光标一落进壳内就立刻
+  // 吸附到最近的可见边界——拖选（非塌陷）不在此列，交给 shellRemnant 在输入时收敛。
+  const dom0 = window.getSelection();
+  const inShell0 = (n) => Boolean(n && (n.nodeType === Node.ELEMENT_NODE
+    ? n.classList?.contains('syntax-mark')
+    : n.parentElement?.classList?.contains('syntax-mark')));
+  if (dom0 && ((dom0.isCollapsed && inShell0(dom0.anchorNode)) || (!dom0.isCollapsed && (inShell0(dom0.anchorNode) || inShell0(dom0.focusNode))))) {
+    // Chromium 把点击/拖过壳后的光标或选区端点留在壳文本里，在那里输入会被浏览器直接
+    // 吞掉（不发 beforeinput）。塌陷光标吸附到最近可见边界；非塌陷选区把壳内端迁移到
+    // 相邻可见边界——「选不进标记」是原子装饰的语义，迁移后拖选/输入都落在可见流里。
+    const s = selection();
+    if (s) restore({ a: s.a, f: s.f }, { focus: false });
+    return;
+  }
   const s = selection();
   if (!s) return;
   beforeSelection = s;

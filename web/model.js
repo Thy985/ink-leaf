@@ -319,7 +319,7 @@ export function renderInline(raw, doc = null){
         if (entry) {
           const labelHtml = render(ref[1], base + pos + 1, allowCode, false);
           const title = entry.title ? ` title="${escape(entry.title)}"` : '';
-          out += syntax('[','link-ref-open',base+pos) + (isSafeLinkTarget(entry.url) ? `<a href="${escape(entry.url)}"${title} target="_blank" rel="noopener noreferrer">${labelHtml}</a>` : labelHtml) + syntax(`][${ref[2]}]`,'link-ref-close',base+pos+1);
+          out += syntax('[','link-ref-open',base+pos) + (isSafeLinkTarget(entry.url) ? `<a href="${escape(entry.url)}"${title} target="_blank" rel="noopener noreferrer">${labelHtml}</a>` : labelHtml) + syntax(`][${ref[2]}]`,'link-ref-close',base+pos+1+ref[1].length);
           pos += ref[0].length;
           continue;
         }
