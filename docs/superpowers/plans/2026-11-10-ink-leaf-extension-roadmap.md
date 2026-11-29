@@ -403,6 +403,19 @@ AI 时代值得重新思考的不是「Markdown 编辑器还缺什么功能」�
 
 **风险**：补 tag 指向错误提交会污染版本历史，宁可少补也不要补错；stash 与当前 H0 实现可能冲突，`pop` 前先比对。
 
+**实施记录（2026-11-29）**：
+
+- **发版范围**：`feat/inline-mark-decoration` 分支（行内标记移出文本流阶段 1+2 + 对抗性复审修复）合入 main 后打 `v0.13.3`，包含 `v0.13.2..HEAD` 全部 32 个未发版提交（条目 15/16 + AI 层 H0–H2 + 修复）。
+- **复审修复**（干净上下文代理 Playwright 复现，findings 已全部修复并回归）：
+  - C1 `pairForBackward` 闭壳误配下一对开壳 → 抽 `pairShells` 按文档顺序配对，触点与旧语义对齐；回归用例 D13/D16
+  - C2 `extendToMarkPairs` 块内坐标与全文选区混算 → `inlineMarkerRangesOf` 经 `blockSourceStart` 换算全文坐标；回归用例 D14
+  - H1 `shellRemnant` 折叠丢 `start`/`end` 致删除守卫失效 → 折叠保留（防御性修复；合成选区场景在 Chromium 不可达，无回归用例）
+  - M1 契约套件 `inline_marker_decoration` 进 web.yml CI + AGENTS.md 登记；L1 issue52 C10 标签口径修正
+  - 验证：`npm run check`、246 单测、13 套网页回归（含契约 15+11+14 例）全绿
+- **发版说明**：随分支的 README「未发布」段在合并后改为 `## v0.13.3`（发布时迁移，不提前改标题）。
+- **缺失 tag 结论（待维护者拍板）**：v0.4–v0.8 与 v0.11 的 release 提交均可唯一定位（`6ac9037` v0.8.0、`05a3728` v0.11 等），但补 tag 属不可逆动作；路线图风险条款倾向「不补、留档说明」，由维护者确认后写入本节。
+- **stash 处置（待维护者拍板）**：`stash@{0}` 为 H0 早期 `askFolder` 切片（`desktop/ai.cjs`），其能力已由 `19778ba`（Agent 运行时 Harness 地基）正式实现取代，建议确认后 `git stash drop`（drop 前可先打备份 tag）。
+
 **阶段归属**：发布治理（v0.13.x 之后）。
 
 ### 条目 24：AI Office / Agent 范围决策（P0，决策）
