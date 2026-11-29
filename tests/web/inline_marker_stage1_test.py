@@ -219,6 +219,59 @@ with sync_playwright() as playwright:
         assert md(page) == "前 **粗体** 后\n", repr(md(page))
         cases.append("I7 光标偏移随可见位置单调且不改文档")
 
+        # I8 — prefixed block: Backspace mid-word deletes the right visible char, not one
+        # earlier. (Regression caught by adversarial review: the offset bases differed between
+        # the run and the block raw, so every prefixed block was off by its prefix length.)
+        load(page, "## abc **粗**\n")
+        assert click_char(page, "abc", "end")
+        page.keyboard.press("Backspace")
+        page.wait_for_timeout(150)
+        assert md(page) == "## ab **粗**\n", repr(md(page))
+        cases.append("I8 带标题前缀的块退格删对字符")
+
+        # I9 — same for a non-first block (the first-block-only offset accident).
+        load(page, "第一段\n\nabc **粗**\n")
+        assert click_char(page, "abc", "end")
+        page.keyboard.press("Backspace")
+        page.wait_for_timeout(150)
+        assert md(page) == "第一段\n\nab **粗**\n", repr(md(page))
+        cases.append("I9 第二个块的退格同样删对字符")
+
+        # I10 — Backspace at a decorated block start must keep the block marker and its inline
+        # markers intact (never eat `## ` or a half `*`).
+        load(page, "## **a**\n")
+        assert click_char(page, "a")
+        page.keyboard.press("Home")
+        page.keyboard.press("Backspace")
+        page.wait_for_timeout(150)
+        assert md(page) == "## **a**\n", repr(md(page))
+        cases.append("I10 块首退格不破坏块级与行内标记")
+
+        # I11 — task item: Backspace before a URL deletes only the visible space, prefix and
+        # inline markers survive.
+        load(page, "- [ ] **粗体** https://x.com\n")
+        assert click_char(page, "https")
+        page.keyboard.press("Backspace")
+        page.wait_for_timeout(150)
+        assert md(page) == "- [ ] **粗体**https://x.com\n", repr(md(page))
+        cases.append("I11 任务项退格不啃前缀与标记")
+
+        # I12 (B2) — Shift+ArrowLeft across a revealed marker then typing must NOT replace the
+        # whole document. This was the worst review finding: a one-keystroke data loss.
+        load(page, "前 **粗体** 后\n")
+        assert click_char(page, "体", "end")
+        page.wait_for_timeout(120)
+        page.keyboard.press("ArrowRight")
+        page.wait_for_timeout(60)
+        page.keyboard.press("Shift+ArrowLeft")
+        page.wait_for_timeout(60)
+        page.keyboard.type("Z")
+        page.wait_for_timeout(150)
+        after = md(page)
+        assert "前" in after and "后" in after, repr(after)
+        assert after != "Z", repr(after)
+        cases.append("I12 标记内选区输入不触发整篇替换")
+
         assert not errors, errors
     finally:
         RESULTS.write_text(

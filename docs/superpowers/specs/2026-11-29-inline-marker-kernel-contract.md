@@ -173,3 +173,23 @@ B1/B2/M1 不复现，不在阶段 1 施工；保留为回归断言以防未来�
 **验证**：`npm run check`、246 单测、13 个网页回归脚本、桌面 e2e 42 项全绿。
 
 **仍未做（阶段 2）**：行内标记的 `contenteditable=false` 装饰化、清除 `.near`/`.reveal`、行内标记的「解包」语义。
+
+
+## 对抗性复审修复记录（2026-11-29）
+
+复审发现 2 个 blocker，均**实测复现确认**，修复后补齐了对应回归用例。
+
+**根因（复审指出，实测确认）**：三套坐标系混用——`inlineMarkerRanges()` 返回 run 内偏移，`point()`/`selection()` 返回块内 raw 偏移，`beforeinput` 用全文偏移。三者只在「第一个无前缀普通段落」重合，而这正是最初 7 个测试覆盖的全部场景。
+
+| 复审问题 | 实测表现 | 修复 |
+|---|---|---|
+| B1 带前缀块退格删错字符 | `## abc **粗**` 退格得 `## bc **粗**` | `inlineMarkerRanges()` 改用 `contentNode(block).start` 为基，与 `p.offset` 同坐标系；退格用块内 `p.offset` 换算 |
+| B1 块首退格破坏块级标记 | `## **a**` 退格得 `##**a**` | 跳过标记后若落到 `contentNode().start` 之前则不接管，交块首降级路径 |
+| B2 整篇文档被替换成一个字符 | 标记内 Shift+← 后输入 → `Z` | 删除「DOM 非空即全文替换」启发式，改为 `coversWholeEditor()` 真判整篇覆盖 |
+| M3 任务项偏移漏前缀 | `- [ ] **粗体** https` 退格啃 `*` | `point()` 的 content 改用 `editableRun()`（含 `.task-body`），`livePrefix` 统一为 `contentNode().start` |
+| m1 端点恰在 `range.end` 被误钳 | `Ctrl+A` 后 `Shift+←` 输入得 `Z**` | 终点在闭标记 end 时，仅当选区起点在配对开标记之后才收回到标记起点 |
+| m2 源码视图被 DOM 钳位 | 源码视图选区间点 B 写坏 | `clampToInlineMarkers` 在 `sourceMode` 直接返回原选区 |
+
+**测试**：`inline_marker_stage1_test.py` 从 7 例扩到 12 例，新增 I8（标题前缀退格）、I9（第二块）、I10（块首不破坏标记）、I11（任务项）、I12（B2 数据丢失）。
+
+**未修、明确留给阶段 2**：IME 组合期间输入仍可能写进标记（`composing` 早退，契约 I2 要求阶段 2 在 compositionend 后按可见文本重建）；M4（复制带出标记）——Markdown 编辑器复制源文本含标记是正确设计，已从阶段 1 范围移除。
