@@ -1,7 +1,7 @@
 # 设计：行内标记移出文本流的内核契约
 
 日期：2026-11-29
-状态：阶段 1 已实现（待复审），阶段 2 未开始
+状态：阶段 1 与阶段 2 均已实现（阶段 2 待复审）
 前序：`2026-11-29-block-marker-kernel-contract.md`（块级标记已按 D1–D5 落地，PR #55）
 参考：PR #53 对抗性复审（B1/B2/M1/M2/M3）、PR #53 实现分支 `origin/fix/editor-inline-marker-unwrap`（已关闭，保留作风险参考）
 
@@ -211,3 +211,77 @@ B1/B2/M1 不复现，不在阶段 1 施工；保留为回归断言以防未来�
 
 **测试**：`inline_marker_stage1_test.py` 扩到 14 例（新增 I13 前置任务块、I14 emoji 码点）。
 **验证**：`npm run check`、246 单测、13 个网页回归、桌面 e2e 42 项全绿。
+
+
+## 阶段 2 实施记录（2026-11-29）
+
+分支：`feat/inline-mark-decoration`。`renderInline()` 输出 I1 结构（`contenteditable=false`
+的 `.syntax-mark` 装饰壳，`data-at/data-end` 记录渲染期源区间，递归渲染传 base 保证嵌套
+标记区间对得上块 raw）。
+
+**app.js 侧配套**：
+
+| 函数 | 作用 |
+|---|---|
+| `syntaxMark()` | 块级前缀（脚注/链接定义）的装饰壳，与 model.js 的 `syntax()` 同构 |
+| `readBlock()` | `.syntax-mark` 的文本计入块文本（storeDOM 靠它重建 raw，标记不再从 DOM 文本流来） |
+| `inlineMarkerRanges()` | 改读 `data-at/data-end`（渲染期记录），不再从 DOM 反推 |
+| `visibleBefore()` | 可见文本长度测量：跳过壳内文本节点，`Range.toString()` 会把壳文本计入 |
+| `point()` | 模型偏移 = 前缀 + 可见偏移 + 标记源长度（`comparePoint(mark, 终点)`）；壳内合成端点按前半/后半吸附 |
+| `domPoint()` | 源偏移 → DOM：文本记可见、壳记源长；落壳内前半段吸附到前文本末尾，含终点向后走；末文本兜底 |
+| `extendToMarkPairs()` | 选区碰到标记一半就扩到整对（I5），按文档顺序配对，link-ref 与 emphasis 各自队列 |
+| `beforeinput` 壳守卫 | Chromium 把点击壳后的光标留在壳文本里：insertText 接管到吸附位置；退格/Delete 防原生啃原子标记；残余选区（壳内端 + End）收敛为塌陷光标 |
+| `deleteContentForward` | 块内光标之后只剩标记时按块末合并（C10），不啃原子标记 |
+| `updateActive()` | 删除 `.near` 展开逻辑（装饰壳恒显示） |
+
+**CSS**：`.syntax`/`.near` 规则整体替换为 `.syntax-mark`（恒显示、淡色小号）。
+
+**与 I2 的口径说明**：I2 设想「storeDOM 不再从 DOM 读回整块 raw」，阶段 2 实际保留了
+DOM 读回，但壳文本计入块文本（`readBlock`）——模型 raw 由「可见文本 + 壳文本」重建，
+渲染期 `data-at/data-end` 区间仍是指针（选区/删除判定用它，不做反推）。这是刻意的工程
+折中：IME 组合期间 DOM 直接被浏览器改写，读回路径必须保留；代价是 DOM 出现两套口径
+（textContent 含标记、visibleBefore 跳过壳），已分别注释。
+
+**实测确认的行为决策**：
+
+- M4（复制带出标记）维持既有契约：剪贴板输出 Markdown 源切片（粘贴别处要保住格式），
+  阶段 2 未改复制路径，只在 `inline_marker_decoration_test.py` D7 固化。
+- I5 的「解包」落地：Backspace 贴着开标记（起点或终点）/ Delete 贴着闭标记时删整对
+  标记、保留正文，一次一层可撤销；后面还有可合并的块时 Delete 优先块末合并（C10）。
+- I5 的「整对一起变化」收窄为：选区**碰到**标记一半但没盖住整对时扩到整对；完全在内容
+  内部的替换保留标记（D6）。
+- 整行拖选现在连原子壳一起选（壳是可见行内盒），替换整行——与 I4 旧语义（`**甲**`）
+  不同，已同步改写用例并注明。
+- Chromium 把点击/拖过壳后的光标留在壳文本里，在那里输入会被直接吞掉（不发
+  beforeinput）——`selectionchange` 里把塌陷的壳内光标立即吸附到最近可见边界；
+  拖选（非塌陷）不迁移，交给输入时的 shellRemnant 收敛。
+
+
+## 对抗性复审修复记录（2026-11-29，第二轮）
+
+复审（干净上下文代理）实测复现 2 个 blocker + 4 个 important，全部修复并补回归：
+
+| 复审问题 | 实测表现 | 修复 |
+|---|---|---|
+| link-ref 闭合标记源区间错位（blocker） | `][repo]` 的 data-at 记成 label 区间起点，选区替换吃掉闭合标记、嵌套链接偏移少 6 | `syntax(..., base+pos+1+ref[1].length)`；model.test.js 加区间断言（D10 回归） |
+| 开标记后 Backspace/Delete 吃壳（blocker） | 点「粗」前退格 → `粗体**`；行尾 Delete 啃 `*` | `pairForBackward/pairForForward` 解包语义：贴着标记按一次删除键 = 删整对、正文保留（D9/D12） |
+| coversOnlyMarkers 分支删的是标记字符而非换行 | `**粗体**` 行尾 Delete 得 `**粗体*` | 改删块末换行（块末合并），并加「后面确实有块」守卫 |
+| 拖选两端落进开壳内输入静默失效（important） | 拖到开 `*` 壳内输入，文档不变、无事件 | selectionchange 吸附塌陷壳内光标（D11） |
+| 残余选区只处理删除不处理输入（important） | 壳内端 + End 后输入替换奇怪区间 | shellRemnant 折叠扩展到所有输入类型，insertText 显式接管 |
+| 拖选两端落进开壳内输入静默失效（important） | 拖到开 `*` 壳内输入，文档不变、无事件 | selectionchange 迁移塌陷壳内光标 + 非塌陷选区的壳内端到可见边界（D11） |
+| domPoint 尾部壳后位置不可表达（important） | `正文[^note]` 之后的位置只能落在块级子边界 | domPoint 记录最后消费的壳，返回 `[root, index+1]`；v05 caret 辅助同步修正 |
+| domPoint 任务块前缀（复审误报） | 实测点击任务正文开头模型偏移 6、插入位置正确 | 无需修复，记录复核结论 |
+| model.test.js 断言改弱（minor） | data-at/data-end 无单测 | link-ref 区间断言补上 |
+| issue52 注释机制不符（minor） | 注释描述了不存在的机制 | 改写注释 |
+
+**测试**：`inline_marker_decoration_test.py` 扩到 D1–D12；link-ref 区间进 model.test.js。
+**验证**：`npm run check`、246 单测、15 个网页回归全绿（同上）。
+
+**测试**：新增 `tests/web/inline_marker_decoration_test.py`（D1–D8，8 例真实点击/拖选/
+按键）；`model.test.js` 的 `class="syntax"` 断言集中改写为 `syntax-mark`（不删断言）；
+`v05_test.py`、`issue52_test.py`、`issue52_contract_test.py` C10、`inline_marker_stage1_test.py`
+同步到新契约（I3 点击壳、I4 整行、I10 降级语义按条目 16 更新）。
+
+**验证**：`npm run check`、246 单测、15 个网页回归全绿。桌面 e2e 本机无法运行——
+Playwright 的 Electron 启动器在此环境启动失败（未改动的仓库同样失败，`npx electron .`
+手动启动正常），属环境问题，待 CI（Ubuntu）验证。

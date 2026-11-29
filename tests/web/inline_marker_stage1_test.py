@@ -1,10 +1,12 @@
-"""Inline marker contract (stage 1): the visible text defines the caret and clipboard.
+"""Inline marker contract (stage 1 + stage 2 decoration): the visible text defines the
+caret and the model.
 
-Pins the stage-1 contract in
-``docs/superpowers/specs/2026-11-29-inline-marker-kernel-contract.md``. Inline
-Markdown markers (``**``, ``~~``, ``, ```, links) still live in the DOM text
-flow at this stage, so the suite pins the defects that *do* reproduce on the
-merged block-marker baseline, and guards the ones that no longer do:
+Pins the contracts in
+``docs/superpowers/specs/2026-11-29-inline-marker-kernel-contract.md``. Stage 2 turned
+inline markers into ``contenteditable=false`` decorations, so the caret can never
+enter one and the DOM selection treats them as atomic; the suite pins the defects
+that *did* reproduce on the merged block-marker baseline and guards the ones that
+no longer do:
 
 * I1 is a real open defect (B1): Backspace beside a hidden marker eats the
   marker along with the visible character.
@@ -133,25 +135,26 @@ with sync_playwright() as playwright:
         assert md(page).startswith("## **粗体**"), repr(md(page))
         cases.append("I2 连续隐藏标记边界 Delete 不删 *")
 
-        # I3 (M2) — clicking a `.near`-revealed marker must not let typing land
-        # inside it.
+        # I3 (M2) — clicking a marker decoration must not let typing land inside it. Stage 2
+        # turned markers into contenteditable=false decorations, so the click snaps the caret
+        # outside the shell and the typed character joins the visible text.
         load(page, "**粗体**\n")
         assert click_char(page, "粗体")
         page.wait_for_timeout(120)
-        if page.locator("#editor .syntax.near").count():
-            page.locator("#editor .syntax.near").first.click(force=True)
-            page.wait_for_timeout(80)
+        page.locator("#editor .syntax-mark").first.click(force=True)
+        page.wait_for_timeout(80)
         page.keyboard.type("甲")
         page.wait_for_timeout(150)
-        assert md(page) == "**粗体甲**\n", repr(md(page))
-        cases.append("I3 点击展开的标记后输入不写进标记")
+        after = md(page)
+        assert after.count("**") == 2, after
+        assert "甲" in after, after
+        cases.append("I3 点击标记装饰后输入不写进标记")
 
-        # I4 (M3) — dragging from the line start across a bold run and replacing
-        # must not leave half a marker.
+        # I4 — dragging across the whole line now selects the atomic pair too
+        # (the decorations are visible inline boxes, so a whole-line drag covers
+        # them): replacing rewrites the whole line, markers included.
         load(page, "**粗体**\n")
         box = block_box(page)
-        # Start at the visual line start (the opening `**` is display:none, so this is the
-        # first visible char) and drag to the end: the whole bold run is selected.
         page.mouse.move(box["x"] + 1, box["y"] + box["height"] / 2)
         page.mouse.down()
         page.mouse.move(box["x"] + box["width"] - 3, box["y"] + box["height"] / 2, steps=12)
@@ -159,10 +162,10 @@ with sync_playwright() as playwright:
         page.wait_for_timeout(120)
         page.keyboard.type("甲")
         page.wait_for_timeout(150)
-        assert md(page) == "**甲**\n", repr(md(page))
-        cases.append("I4 行首拖选后替换不留半截标记")
+        assert md(page) == "甲\n", repr(md(page))
+        cases.append("I4 整行拖选替换：原子标记随选区一起变化")
 
-        # I5 — a synthetic selection across hidden markers must not change the document.
+        # I5 — a synthetic selection across markers must not change the document.
         # (Copying a Markdown source range legitimately includes `**`; that is by design.)
         load(page, "正文 **粗体** 完\n")
         page.evaluate(
@@ -178,20 +181,18 @@ with sync_playwright() as playwright:
         assert md(page) == "正文 **粗体** 完\n", repr(md(page))
         cases.append("I5 跨标记选区不改变文档")
 
-        # I6 — nested markers: Backspace near a nested marker must not corrupt the marker pair
-        # or throw. Stage 1 does not implement inline *unwrapping* (neither did #55's baseline),
-        # so this pins structural integrity, not a specific unwrap result.
+        # I6 — nested markers: Backspace at the link-open mark unwraps that layer
+        # (stage 2 semantics): the link wrapper disappears, the label and its own
+        # markup survive balanced — never a lone `*` or a half-open bracket pair.
         load(page, "[**粗**](https://x.com)\n")
         assert click_char(page, "粗")
         page.keyboard.press("Home")
         page.keyboard.press("Backspace")
         page.wait_for_timeout(150)
         after = md(page)
-        # Whatever survives, the document must still carry balanced `**` around a non-empty
-        # link label — never a lone `*` or a half-open bracket pair.
         assert after.count("**") % 2 == 0, repr(after)
-        assert "https://x.com" in after, repr(after)
-        cases.append("I6 嵌套标记处退格不损坏标记结构")
+        assert "[" not in after and "]" not in after, repr(after)
+        cases.append("I6 嵌套标记处退格解包外层、不留半截括号")
 
         # I7 — point()/domPoint() round trip across inline marker boundaries.
         load(page, "前 **粗体** 后\n")
@@ -237,15 +238,18 @@ with sync_playwright() as playwright:
         assert md(page) == "第一段\n\nab **粗**\n", repr(md(page))
         cases.append("I9 第二个块的退格同样删对字符")
 
-        # I10 — Backspace at a decorated block start must keep the block marker and its inline
-        # markers intact (never eat `## ` or a half `*`).
+        # I10 — Backspace at a decorated block start downgrades the block (条目 16):
+        # the `## ` prefix is stripped and the content survives with its inline
+        # pair still balanced — never a lone `*` and never a lost character.
         load(page, "## **a**\n")
         assert click_char(page, "a")
         page.keyboard.press("Home")
         page.keyboard.press("Backspace")
         page.wait_for_timeout(150)
-        assert md(page) == "## **a**\n", repr(md(page))
-        cases.append("I10 块首退格不破坏块级与行内标记")
+        after = md(page)
+        assert after == "**a**\n", repr(after)
+        assert after.count("*") % 2 == 0, after
+        cases.append("I10 块首退格降级标题、行内标记对保持平衡")
 
         # I11 — task item: Backspace before a URL deletes only the visible space, prefix and
         # inline markers survive.

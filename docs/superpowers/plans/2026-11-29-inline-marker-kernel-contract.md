@@ -1,7 +1,7 @@
 # 计划：行内标记移出文本流的集成与回归
 
 日期：2026-11-29
-状态：阶段 1 已实现待复审；阶段 2 待阶段 1 合并后启动
+状态：阶段 1 与阶段 2 均已实现（阶段 2 待复审）
 关联设计：`docs/superpowers/specs/2026-11-29-inline-marker-kernel-contract.md`
 前序：PR #55（块级标记移出文本流）、PR #53（已关闭，风险参考）
 
@@ -76,10 +76,15 @@
 | 阶段 2 `model.test.js` 断言大改 | 集中改写，不删断言；按源区间逐项核对 |
 
 
-## 阶段 1 执行记录（2026-11-29）
+## 阶段 2 执行记录（2026-11-29）
 
-- 分支：`fix/inline-marker-offset-map`
-- 新增测试：`tests/web/inline_marker_stage1_test.py`（7 例）
-- 实现：`point()` 标记内吸附、`clampToInlineMarkers()`、退格/输入接管、`blockElement()`/`inlineMarkerRanges()`
-- 机器门：`npm run check`、`npm test` 246、13 个网页回归、桌面 e2e 42 全绿
-- 下一步：对抗性复审 → 维护者合并 → 启动阶段 2
+- 分支：`feat/inline-mark-decoration`（从合并后的 main 切出）
+- 实现：`renderInline()` I1 化（装饰壳 + `data-at/data-end` 源区间 + 递归 base 传参）；
+  `readBlock` 计入壳文本；`point()`/`domPoint()` 改可见/源双坐标；`extendToMarkPairs()`
+  实现 I5 整对扩展；`beforeinput` 壳守卫接管壳内光标的输入/删除；删除 `.near`/`.reveal`
+- 测试：新增 `tests/web/inline_marker_decoration_test.py`（D1–D8）；`model.test.js`
+  断言集中改写；`v05`/`issue52`/`issue52_contract` C10/`inline_marker_stage1` 同步到新契约
+- 机器门：`npm run check`、`npm test` 246、15 个网页回归全绿
+- 桌面 e2e：本机 Playwright Electron 启动器失败（环境问题，未改动仓库同样失败），待 CI 验证
+- 下一步：对抗性复审 → 维护者合并
+
