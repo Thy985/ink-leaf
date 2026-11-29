@@ -272,6 +272,27 @@ with sync_playwright() as playwright:
         assert after != "Z", repr(after)
         cases.append("I12 标记内选区输入不触发整篇替换")
 
+        # I13 (B-1) — a task block with an inline marker before the caret's block must not
+        # shift the offset base. Backspace in the later paragraph deletes its own char only.
+        load(page, "- [ ] **任务** 内容\n\nabcdef\n")
+        assert click_char(page, "abcdef", "end")
+        page.keyboard.press("Backspace")
+        page.wait_for_timeout(150)
+        assert md(page) == "- [ ] **任务** 内容\n\nabcde\n", repr(md(page))
+        cases.append("I13 前置任务块的偏移不影响后续段落")
+
+        # I14 (B-2) — Backspace after a non-BMP char deletes the whole code point, never
+        # leaving a lone surrogate (which serialises to U+FFFD on save).
+        load(page, "**粗** 😀\n")
+        assert click_char(page, "😀")
+        page.keyboard.press("End")
+        page.keyboard.press("Backspace")
+        page.wait_for_timeout(150)
+        after = md(page)
+        assert after == "**粗** \n", repr(after)
+        assert "\ud83d" not in after and "\udc00" not in after, repr(after)
+        cases.append("I14 emoji 退格删除完整码点")
+
         assert not errors, errors
     finally:
         RESULTS.write_text(

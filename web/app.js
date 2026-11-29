@@ -133,14 +133,14 @@ function withMarkers(node, text) {
 // so `readBlock` alone under-counts; offsets are in source coordinates, so the marker counts.
 function blockLength(node) {
   const block = blocks.find((b) => b.id === node.dataset.id);
-  const run = node.querySelector('.block-content');
-  if (!run) return readBlock(node).length;
-  // Task items show a checkbox for `- [ ] `; that checkbox is not text, so a model-side count of
-  // the raw prefix is the only correct measure (the DOM carries no marker for them).
+  // 任务项显示复选框代替 `- [ ] ` 前缀，DOM 里根本没有这段文本；必须在提前返回之前
+  // 先判断，否则 point() 的 prior 会少算前缀，光标被定位到上一个块（复审 B-1）。
   if (block && node.querySelector('.task-box')) {
     const task = block.raw.match(/^([ \t]*(?:[-+*]|\d+[.)])[ \t]+\[[ xX]\][ \t]+)/);
     return (task ? task[1].length : 0) + readBlock(node).length;
   }
+  const run = node.querySelector('.block-content');
+  if (!run) return readBlock(node).length;
   const mark = node.querySelector('.block-mark[data-mark]')?.textContent.length || 0;
   const suffix = node.querySelector('.block-mark[data-mark="heading"]:last-child')?.textContent.length || 0;
   return mark + readBlock(node).length + suffix;
@@ -677,16 +677,19 @@ function coversWholeEditor(dom) {
   const startBlock = startEl.closest('.block');
   const endBlock = endEl.closest('.block');
   if (startBlock !== first || endBlock !== last) return false;
-  // 起点在第 1 块的最前、终点在最后一块的最后。
+  // 起点在第 1 块的最前、终点在最后一块的最后，且 DOM 选区覆盖全部 DOM 文本。
+  // 用严格相等，不用容差：`-1` 容差会把「只差一个隐藏标记字符」的选区误判成整篇替换
+  // （复审 M-3：Ctrl+A 后 Shift+← 输入得到 `Z**`）。
   const pre = range.cloneRange();
   pre.selectNodeContents(editor);
   pre.setEnd(range.startContainer, range.startOffset);
   const startText = pre.toString();
   const selected = range.toString();
   const total = editor.textContent || '';
-  return startText.length === 0 && selected.length >= total.length - 1;
+  return startText.length === 0 && selected.length === total.length;
 }
-function range() {  const sel = selection() || beforeSelection || { a: text().length, f: text().length };
+function range() {
+  const sel = selection() || beforeSelection || { a: text().length, f: text().length };
   const clamped = clampToInlineMarkers(sel);
   return { ...clamped, start: Math.min(clamped.a, clamped.f), end: Math.max(clamped.a, clamped.f) };
 }
@@ -707,20 +710,16 @@ function clampToInlineMarkers(sel) {
     if (!el || el.classList.contains('rich-block')) return position;
     const blockStart = position - p.offset;
     const selectionLowInBlock = low - blockStart;
-    let at = p.offset;
     const ranges = inlineMarkerRanges(el);
+    let at = p.offset;
     for (let i = 0; i < ranges.length; i += 1) {
       const range = ranges[i];
-      // 端点「切开」标记：严格落在内部。
       if (at > range.at && at < range.end) { at = isEnd ? range.at : range.end; continue; }
-      // 终点停在闭标记正后方（拖选到行尾，DOM 终点把整段闭标记带进来）：收到标记起点，
-      // 否则替换会删掉闭标记留下半截。前提是这次选区确实从可见正文里开始（起点不早于
-      // 配对的开标记），这样 Shift+← 只选一个字符、Ctrl+A 全选都不会被误伤。
+      // 终点停在闭标记正后方（拖选到行尾）时收到标记起点，否则替换会删掉闭标记。
+      // 选区起点在配对开标记之后才生效，避免误伤 Shift+← 选一个字符的场景。
       if (isEnd && at === range.end) {
         const prevOpen = ranges[i - 1];
-        const isClosing = prevOpen && prevOpen.at < range.at;
-        const selectionStartsInside = selectionLowInBlock > (prevOpen ? prevOpen.at : 0);
-        if (isClosing && selectionStartsInside) at = range.at;
+        if (prevOpen && prevOpen.at < range.at && selectionLowInBlock > prevOpen.at) at = range.at;
       }
     }
     return position - p.offset + at;
@@ -908,7 +907,16 @@ editor.addEventListener('beforeinput', (event) => {
       let at = p.offset - 1;
       while (at >= 0 && ranges.some((range) => at >= range.at && at < range.end)) at -= 1;
       // 跳完标记后若落到正文起点之前（块级前缀区），不能删前缀——交给块首合并/降级路径。
-      if (at >= contentStart && at < p.offset) { event.preventDefault(); replace(blockStart + at, blockStart + at + 1, '', undefined, 'typing'); return; }
+      if (at >= contentStart && at < p.offset) {
+        // 前一个字符是非 BMP 码点（emoji、CJK 扩展 B）时占两个 UTF-16 单元，只删一个会留下
+        // 孤立代理项、保存时变成 U+FFFD（复审 B-2）。按完整码点删除。
+        const raw = p.block.raw;
+        const prev = raw.codePointAt(at - 1);
+        const width = prev !== undefined && prev > 0xffff ? 2 : 1;
+        event.preventDefault();
+        replace(blockStart + at - (width - 1), blockStart + at + 1, '', undefined, 'typing');
+        return;
+      }
     }
     // Only a block that has nothing left to strip can merge with the previous one.
     if (p.offset === 0 && s.start > 0) { event.preventDefault(); replace(s.start - 1, s.start, '', undefined, 'typing'); }
