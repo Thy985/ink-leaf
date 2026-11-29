@@ -269,6 +269,66 @@ with sync_playwright() as playwright:
         assert "a" in after and "b" in after, after
         cases.append("D12 混合标记行解包不破坏配对")
 
+        # D13 — Backspace with the caret right AFTER the opening mark (open shell's
+        # end) must unwrap THAT pair only, never pair the open shell with the next
+        # pair's open and swallow the text between them (review C1).
+        # `**a** and **b**` → `a and **b**` (one layer per press).
+        for marker, text in (("**", "**a** and **b**\n"), ("*", "*a* and *b*\n"),
+                             ("~~", "~~a~~ and ~~b~~\n"), ("`", "`a` and `b`\n")):
+            load(page, text)
+            assert click_char(page, "a", "start"), text
+            page.keyboard.press("Backspace")
+            page.wait_for_timeout(150)
+            after = md(page)
+            # 一次退包只解本对：开标记消失、正文保留、中间文本与后续对不受影响。
+            assert after == text.replace(f"{marker}a{marker}", "a"), after
+            assert after.count(marker) == 2, after
+        cases.append("D13 开标记后 Backspace 只解本对、不跨对吞正文")
+
+        # D16 — Backspace with the caret right after the content (before the close
+        # shell, offset 3 in `**a** and **b**`) must delete one visible character
+        # (`a`), never pair the close shell with the next pair's open and swallow
+        # the middle text (review C1's original reproduction gave `**a and b**`).
+        load(page, "**a** and **b**\n")
+        assert click_char(page, "a", "end")
+        page.keyboard.press("Backspace")
+        page.wait_for_timeout(150)
+        after = md(page)
+        assert after == "**** and **b**\n", repr(after)
+        cases.append("D16 闭壳前退包删一个可见字符、不跨对吞正文")
+
+        # D14 — dragging into a NON-first block and typing must not rewrite the
+        # selection start into the previous block (review C2: block-internal
+        # marker ranges were compared against full-text selection coordinates).
+        load(page, "para one\n\nxx **bold** yy\n")
+        box = page.locator("#editor .paragraph").nth(1).bounding_box()
+        target = page.evaluate(
+            """() => {
+              const walker = document.createTreeWalker(document.getElementById('editor'), NodeFilter.SHOW_TEXT);
+              let node;
+              while ((node = walker.nextNode())) {
+                const i = node.data.indexOf('bold');
+                if (i !== -1) {
+                  const r = document.createRange();
+                  r.setStart(node, i); r.setEnd(node, i + 4);
+                  const rect = r.getBoundingClientRect();
+                  return { x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+                }
+              }
+              return null;
+            }"""
+        )
+        page.mouse.move(box["x"] + 2, box["y"] + box["height"] / 2)
+        page.mouse.down()
+        page.mouse.move(target["x"], target["y"], steps=12)
+        page.mouse.up()
+        page.wait_for_timeout(200)
+        page.keyboard.type("Q")
+        page.wait_for_timeout(150)
+        after = md(page)
+        assert after == "para one\n\nQ yy\n", repr(after)
+        cases.append("D14 非首块拖选后替换不销毁前块文本")
+
         assert not errors, errors
     finally:
         RESULTS.write_text(
