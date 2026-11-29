@@ -267,7 +267,9 @@ DOM 读回，但壳文本计入块文本（`readBlock`）——模型 raw 由「
 | 开标记后 Backspace/Delete 吃壳（blocker） | 点「粗」前退格 → `粗体**`；行尾 Delete 啃 `*` | `pairForBackward/pairForForward` 解包语义：贴着标记按一次删除键 = 删整对、正文保留（D9/D12） |
 | coversOnlyMarkers 分支删的是标记字符而非换行 | `**粗体**` 行尾 Delete 得 `**粗体*` | 改删块末换行（块末合并），并加「后面确实有块」守卫 |
 | 拖选两端落进开壳内输入静默失效（important） | 拖到开 `*` 壳内输入，文档不变、无事件 | selectionchange 吸附塌陷壳内光标（D11） |
-| 残余选区只处理删除不处理输入（important） | 壳内端 + End 后输入替换奇怪区间 | shellRemnant 折叠扩展到所有输入类型 |
+| 残余选区只处理删除不处理输入（important） | 壳内端 + End 后输入替换奇怪区间 | shellRemnant 折叠扩展到所有输入类型，insertText 显式接管 |
+| 拖选两端落进开壳内输入静默失效（important） | 拖到开 `*` 壳内输入，文档不变、无事件 | selectionchange 迁移塌陷壳内光标 + 非塌陷选区的壳内端到可见边界（D11） |
+| domPoint 尾部壳后位置不可表达（important） | `正文[^note]` 之后的位置只能落在块级子边界 | domPoint 记录最后消费的壳，返回 `[root, index+1]`；v05 caret 辅助同步修正 |
 | domPoint 任务块前缀（复审误报） | 实测点击任务正文开头模型偏移 6、插入位置正确 | 无需修复，记录复核结论 |
 | model.test.js 断言改弱（minor） | data-at/data-end 无单测 | link-ref 区间断言补上 |
 | issue52 注释机制不符（minor） | 注释描述了不存在的机制 | 改写注释 |
