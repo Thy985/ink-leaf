@@ -314,3 +314,14 @@ body.ai-open{padding-right:340px}
 #update-progress-text{font-size:11px;color:var(--muted);margin-top:6px;text-align:right;font-variant-numeric:tabular-nums}
 #update-message{word-break:break-word}
 #update-dialog .dialog-actions{flex-wrap:wrap}
+
+/* 条目 18：严格沉浸态 = focus-mode 的子态（合并而非第二套模式）。桌面专注模式保留
+   工具栏与左缘大纲把手，沉浸态按需收起两者。body 上 focus-mode 与 immersive 并列，
+   权重 (0,2,1) 高于既有 .focus-mode 规则，同 !important 时高权重者胜。 */
+body.focus-mode.immersive .toolbar,
+body.focus-mode.immersive .sidebar,
+body.focus-mode.immersive .find-panel,
+body.focus-mode.immersive .help,
+body.focus-mode.immersive #outline-peek,
+body.focus-mode.immersive .paper-label{display:none!important}
+body.focus-mode.immersive #exit-focus{display:block!important}

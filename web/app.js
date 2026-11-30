@@ -458,7 +458,29 @@ function decorate(block) {
   }
   return `<span class="block-content">${renderInline(raw, doc)}</span>`;
 }
+// 渲染层订阅者（条目 18）：render 是文档视图的唯一重建点，文档变更经此广播；
+// 声明必须在 render() 启动调用之前——const 有 TDZ，晚声明会在启动时抛 ReferenceError。
+const renderListeners = new Set();
+let lastPushedSelection = null;
+let renderDirty = false;
+const notifyRender = () => {
+  const sel = selection();
+  const selKey = sel ? `${sel.a}:${sel.f}` : 'none';
+  // 文档变更（render 路径）总是推送；选区变更路径在选区与上次推送相同时去重，
+  // 避免 restore() 引发的 selectionchange 与 render 末尾推送构成双份事件。
+  if (selKey === lastPushedSelection && !renderDirty) return;
+  lastPushedSelection = selKey;
+  for (const listener of renderListeners) {
+    // 单个订阅者抛错不得中断其余订阅者，更不得穿出 render/apply 打断 persist。
+    try {
+      listener({ selection: sel ? { ...sel } : null, blocks: blocks.map((b) => ({ ...b })) });
+    } catch (error) {
+      console.error('渲染层订阅者抛错（已隔离）', error);
+    }
+  }
+};
 function render(sel = null, options = {}) {
+  renderDirty = true;
   doc = buildDocContext(blocks);
   const existing = new Map([...editor.children].map((n) => [n.dataset.id, n]));
   const kept = new Set();
@@ -488,6 +510,9 @@ function render(sel = null, options = {}) {
   enhanceImages();
   updateUI();
   if (sel) restore(sel, { reveal: options.reveal });
+  // 渲染层订阅者（条目 18）：render 是文档视图的唯一重建点，文档变更经此广播；
+  // 选区变更由 selectionchange 单独通知，避免每次渲染都重复推送同一选区。
+  notifyRender();
 }
 let lastActiveId = null;
 
@@ -1283,10 +1308,18 @@ editor.addEventListener('keydown', (event) => {
   }
 });
 document.addEventListener('selectionchange', () => {
+  // 源码视图：富文本高亮逻辑不适用，但选区变更仍要广播给订阅者（H2 契约覆盖两种视图）。
+  if (sourceMode) {
+    if (composing) return;
+    const s = selection();
+    if (!s) return;
+    notifyRender();
+    return;
+  }
   // 失焦后 Chromium 仍会把选区留在已失焦的 contenteditable 里，并再次派发
   // selectionchange。不拦住的话，blur 刚清掉的高亮会立刻长回来，段落会一直停在
   // 源码视图（.block-preview 被 display:none），图片、表格等渲染结果都看不到。
-  if (composing || sourceMode || document.activeElement !== editor) return;
+  if (composing || document.activeElement !== editor) return;
   // Chromium 把点击/方向键后的光标留在原子壳的文本节点里，在那里输入会被浏览器直接
   // 吞掉（实测不发 beforeinput/input，任何拦截都来不及）。塌陷光标一落进壳内就立刻
   // 吸附到最近的可见边界——拖选（非塌陷）不在此列，交给 shellRemnant 在输入时收敛。
@@ -1309,6 +1342,8 @@ document.addEventListener('selectionchange', () => {
   // 光标真的动了（方向键跳过标记、点击别处）就收回 Backspace 临时显示的标记。
   if (revealedId) revealedId = null;
   updateActive();
+  // 渲染层订阅者：选区变更单独广播（条目 18），与文档变更（render 内）分开推送。
+  notifyRender();
 });
 editor.addEventListener('blur', () => {
   revealedId = null;
@@ -1345,6 +1380,10 @@ source.addEventListener('input', () => {
   remember(beforeSelection, 'typing');
   blocks = parseBlocks(source.value, blocks); currentText = text(); doc = buildDocContext(blocks); resizeSource(); updateUI(); persist();
   markAIDocumentChanged(currentText);
+  // 源码视图不重建富文本 DOM（render 不走），订阅者收不到 render 广播——
+  // 这里显式补一次文档变更通知（H2：subscribe 契约覆盖两种视图）。
+  renderDirty = true;
+  notifyRender();
 });
 source.addEventListener('beforeinput', () => { beforeSelection = selection(); });
 source.addEventListener('compositionstart', () => { clearTimeout(compositionTimer); beforeSelection = selection(); composing = true; });
@@ -1702,9 +1741,17 @@ try { const theme = localStorage.getItem('inkstone.theme'); setTheme(theme ? the
 let outlinePinned = false;
 const sidebarEl = document.querySelector('.sidebar');
 const outlinePeek = $('outline-peek');
+// 沉浸态 = focus-mode 的严格子态（条目 18）：桌面专注模式保留工具栏与左缘大纲把手，
+// 沉浸态按需收起侧栏/工具栏、Esc 退出。与 focus-mode 合并而不是新增第二套模式——
+// 原型壳（.superpowers/prototypes/dual-view/shell.html）此前靠 !important 覆写
+// styles.css 才能分栏，接口化后它应改为消费这些入口。
 function focusMode(on) {
   document.body.classList.toggle('focus-mode', on);
-  $('exit-focus').hidden = !on;
+  // 退出 focus-mode 时清理 immersive 子态：桌面 F8/「视图→专注」等只切 focus-mode 的
+  // 入口不能让 immersive 类残留（按钮 aria-pressed 与可见状态不一致，复审 M3）。
+  if (!on) document.body.classList.remove('immersive');
+  $('immersive-toggle').setAttribute('aria-pressed', String(document.body.classList.contains('immersive')));
+  $('exit-focus').hidden = !on && !document.body.classList.contains('immersive');
   $('focus-toggle').setAttribute('aria-pressed', String(on));
   outlinePinned = false;
   document.body.classList.remove('outline-peek', 'outline-pinned');
@@ -1723,8 +1770,25 @@ function focusMode(on) {
     (sourceMode ? source : editor).focus({ preventScroll: true });
   }
 }
+// 严格沉浸态：sidebars/toolbar 收起，Esc 退出；只在 focus-mode 之上叠加，不改焦点态语义。
+function immersive(on) {
+  if (on && !document.body.classList.contains('focus-mode')) focusMode(true);
+  document.body.classList.toggle('immersive', on);
+  $('immersive-toggle').setAttribute('aria-pressed', String(on));
+  $('exit-focus').hidden = !on;
+  if (on) {
+    $('sidebar-toggle').setAttribute('aria-expanded', 'false');
+    $('find-panel').hidden = true; $('help').hidden = true;
+  } else if (document.body.classList.contains('focus-mode')) {
+    $('sidebar-toggle').setAttribute('aria-expanded', String(!matchMedia(compactViewport).matches && !document.body.classList.contains('no-sidebar')));
+  }
+  if (document.activeElement === $('immersive-toggle') && on) {
+    (sourceMode ? source : editor).focus({ preventScroll: true });
+  }
+}
 $('focus-toggle').onclick = () => focusMode(!document.body.classList.contains('focus-mode'));
-$('exit-focus').onclick = () => focusMode(false);
+$('immersive-toggle').onclick = () => immersive(!document.body.classList.contains('immersive'));
+$('exit-focus').onclick = () => { immersive(false); focusMode(false); };
 $('syntax-toggle').onclick = () => { if (!composing) $('syntax-dialog').showModal(); };
 // Focus-mode outline handle: hover reveals, leaving hides, click pins.
 outlinePeek.onmouseenter = () => { if (!outlinePinned) document.body.classList.add('outline-peek'); };
@@ -1923,6 +1987,8 @@ document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape' || event.isComposing) return;
   if (document.querySelector('dialog[open]')) return; // the dialog closes itself
   if (!$('find-panel').hidden) { closeFind(); event.preventDefault(); }
+  // 沉浸态 Esc 退出（条目 18）：子态退父态——只退 immersive，focus-mode 保留。
+  if (document.body.classList.contains('immersive')) { immersive(false); event.preventDefault(); return; }
   focusMode(false);
   document.body.classList.remove('mobile-outline');
 });
@@ -1939,8 +2005,40 @@ render();
 if (!draftAvailable) $('status').textContent = '浏览器草稿不可用，请保存 .md';
 // Public, read-only diagnostics for regression tests; no document content leaves this origin.
 window.inkstone = { getMarkdown: text, getBlocks: () => blocks.map((b) => ({ ...b })), get isComposing() { return composing; } };
+// 渲染层公开入口（条目 18，供双视图等外部视图消费，不新建第二份编辑器实例）。
+// 独立命名空间 window.inkstoneView：window.inkstone 保持纯只读诊断（M2），
+// 读写入口不污染诊断契约。
+//   whenReady(cb)          文档视图已挂载、块模型就绪后回调一次（仅一个回调槽）
+//   subscribe(listener)    选区与文档变更订阅；listener({ selection, blocks })，
+//                          返回取消订阅函数；blocks 是浅只读快照（块字段均为基元）
+//   applyPatch(patch)      应用外部 patch：{ start, end, value } 走既有 replace 流水
+//                          （快照 + undo + 渲染），越界/非法入参报错，不静默失败
+window.inkstoneView = { ready: false };
+window.inkstoneView.whenReady = (cb) => {
+  if (typeof cb !== 'function') throw new Error('whenReady 需要一个函数回调');
+  if (window.inkstoneView.ready) cb();
+  else window.inkstoneView.readyCallback = cb;
+};
+window.inkstoneView.subscribe = (listener) => {
+  if (typeof listener !== 'function') throw new Error('subscribe 需要一个监听函数');
+  renderListeners.add(listener);
+  notifyRender();
+  return () => renderListeners.delete(listener);
+};
+window.inkstoneView.applyPatch = (patch) => {
+  if (!patch || typeof patch !== 'object') throw new Error('applyPatch 需要 { start, end, value }');
+  const { start, end, value } = patch;
+  if (!Number.isInteger(start) || !Number.isInteger(end) || start < 0 || end < start) throw new Error('applyPatch 区间非法');
+  if (typeof value !== 'string') throw new Error('applyPatch 的 value 必须是字符串');
+  const total = text().length;
+  if (end > total) throw new Error(`applyPatch 区间越界（文档长度 ${total}）`);
+  replace(start, end, value, start + value.length, 'command');
+};
 // CSP-free readiness marker for automated tests: the app never needs unsafe-eval to wait for it.
 document.body.classList.add('ink-app-ready');
+// whenReady 挂载点：文档视图已渲染、块模型就绪后触发一次（外部视图挂载的钩子）。
+window.inkstoneView.ready = true;
+if (window.inkstoneView.readyCallback) { const cb = window.inkstoneView.readyCallback; window.inkstoneView.readyCallback = null; cb(); }
 
 
 // Minimal, allowlisted native bridge. No filesystem API is exposed to document HTML.
