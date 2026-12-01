@@ -59,7 +59,7 @@ function saveDocState(key = docKey()) {
   // 只存栈/光标/选区/滚动——正文由加载路径（磁盘或分键草稿）决定，不重复存；
   // text 只是状态的身份凭据，用来判断再按同一键加载进来的是不是同一份文档。
   documentStates.set(key, {
-    history: history.slice(-100), future, activeId, beforeSelection,
+    history: history.slice(-100), future: future.slice(), activeId, beforeSelection,
     text: currentText,
     scrollTop: $('paper-scroll')?.scrollTop || 0,
   });
@@ -732,6 +732,17 @@ function remember(sel, kind = 'command') {
   lastEdit = now;
   future = [];
 }
+// 条目 21：Web 草稿按文档分键（文件名），切文档不互相覆盖；旧单键 inkstone.draft.v03
+// 只在首次迁移时读取，之后不再写入。所有草稿写入路径（防抖 persist、后台 flush、
+// 离开页面）必须经过这里：曾经 flush 仍写旧单键，而启动时分键存在就不读旧单键，
+// 防抖窗口内的最后一次编辑会在切后台/关闭页面时丢失。
+function writeWebDraft(value) {
+  const key = `web:${filename || '(untitled)'}`;
+  localStorage.setItem(`${STORAGE}.${key}`, JSON.stringify({ text: value, filename, savedText }));
+  // 指针键：重启后 filename 是默认值，无法直接定位分键草稿——
+  // 记「最后打开的文档」，启动时先读指针再恢复对应草稿。
+  localStorage.setItem(`${STORAGE}.lastDoc`, key);
+}
 function persist() {
   if (desktop) {
     if (desktopReady) desktop.syncState(desktopSnapshot());
@@ -741,13 +752,7 @@ function persist() {
   clearTimeout(persistTimer);
   persistTimer = setTimeout(() => {
     try {
-      // 条目 21：Web 草稿按文档分键（路径或文件名），切文档不互相覆盖；
-      // 旧单键 inkstone.draft.v03 已迁移为分键后不再写入。
-      const key = desktop ? 'desktop' : `web:${filename || '(untitled)'}`;
-      localStorage.setItem(`${STORAGE}.${key}`, JSON.stringify({ text: text(), filename, savedText }));
-      // 指针键：重启后 filename 是默认值，无法直接定位分键草稿——
-      // 记「最后打开的文档」，启动时先读指针再恢复对应草稿。
-      if (!desktop) localStorage.setItem(`${STORAGE}.lastDoc`, key);
+      writeWebDraft(text());
       $('status').textContent = isAndroid ? '草稿已保存在此设备' : '草稿已存于此浏览器';
     } catch { draftAvailable = false; $('status').textContent = '浏览器草稿不可用，请保存 .md'; }
   }, 250);
@@ -1760,7 +1765,7 @@ function flushDraft() {
   if (desktop) return;
   clearTimeout(persistTimer);
   const value = composing ? (sourceMode ? source.value : [...editor.children].map((node) => withMarkers(node, readBlock(node))).join('\n')) : text();
-  try { localStorage.setItem(STORAGE, JSON.stringify({ text: value, filename, savedText })); }
+  try { writeWebDraft(value); }
   catch { $('status').textContent = '草稿保存失败，请导出 .md'; }
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushDraft(); });
@@ -1795,7 +1800,7 @@ document.addEventListener('keydown', (event) => {
 window.addEventListener('beforeunload', (event) => {
   if (desktop) return; // Main process owns Save / Discard / Cancel.
   if (text() !== savedText) {
-    try { localStorage.setItem(STORAGE, JSON.stringify({ text: text(), filename, savedText })); } catch { /* beforeunload warns below */ }
+    try { writeWebDraft(text()); } catch { /* beforeunload warns below */ }
     event.preventDefault(); event.returnValue = '';
   }
 });

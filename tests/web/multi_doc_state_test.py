@@ -316,6 +316,58 @@ with sync_playwright() as playwright:
         assert md(page) == aEditedW, md(page)
         cases.append("M10 切回后撤销真的撤掉本档编辑、重做恢复（撤销栈非空）")
 
+        # M11 — every draft writer uses the per-document key (review F1 of PR
+        # #61). The debounced persist moved to keyed drafts, but the lifecycle
+        # flush (backgrounded / pagehide) and beforeunload still wrote the legacy
+        # single key, which boot ignores once a keyed draft exists: an edit made
+        # inside the 250 ms window was lost on restart. Assert on localStorage
+        # right after the synthetic dispatch — the reload below fires the real
+        # pagehide/beforeunload and would otherwise mask a non-firing listener.
+        def draft_text(page, key):
+            raw = page.evaluate("(k) => localStorage.getItem(k)", key)
+            return json.loads(raw)["text"] if raw else None
+
+        def edit_within_debounce(page, ch):
+            # After a reload the editor has no caret: without focusing it first,
+            # Ctrl+End and the typed text go nowhere.
+            page.locator("#editor").click()
+            page.keyboard.press("Control+End")
+            page.keyboard.type(ch)
+            page.wait_for_timeout(60)  # < 250 ms: the debounced write has not run
+            edited = md(page)
+            assert ch in edited, edited
+            return edited
+
+        legacy = draft_text(page, "inkstone.draft.v03")
+        for label, dispatch in (
+            ("pagehide", "() => window.dispatchEvent(new PageTransitionEvent('pagehide'))"),
+            (
+                "hidden",
+                """() => {
+                  Object.defineProperty(document, 'visibilityState', { value: 'hidden', configurable: true });
+                  document.dispatchEvent(new Event('visibilitychange'));
+                }""",
+            ),
+            (
+                "beforeunload",
+                # BeforeUnloadEvent cannot be constructed from script; the listener
+                # only needs a cancelable event to call preventDefault() on.
+                "() => window.dispatchEvent(new Event('beforeunload', { cancelable: true }))",
+            ),
+        ):
+            edited = edit_within_debounce(page, label)
+            page.evaluate(dispatch)
+            keyed = draft_text(page, "inkstone.draft.v03.web:" + DOC_A)
+            assert keyed == edited, (label, keyed, edited)
+            page.wait_for_timeout(400)
+            page.reload()
+            app_ready(page)
+            page.wait_for_timeout(200)
+            assert md(page) == edited, (label, md(page), edited)
+        # The lifecycle paths must not resurrect the legacy single key either.
+        assert draft_text(page, "inkstone.draft.v03") == legacy
+        cases.append("M11 后台/关闭/卸载时的草稿写入与防抖同键，防抖窗口内的编辑重启不丢")
+
         assert not errors, errors
     finally:
         RESULTS.write_text(
