@@ -236,6 +236,21 @@ with sync_playwright() as playwright:
         assert handled is False
         cases.append("V5 返回键先关抽屉态面板；紧凑布局隐藏工具栏那份控件")
 
+        # V5b — strict immersion hides the drawer panel (CSS only, placement
+        # unchanged). Back must then leave immersion, not be eaten by a panel
+        # the user cannot see (review M3).
+        # Compact layout offers no visible control while the panel is closed
+        # (phones only ever get the empty shell); reopen at a non-compact
+        # drawer width where the toolbar copy is visible.
+        resize(page, 800, "drawer")
+        click_switch(page, "right", "toolbar")
+        page.evaluate("() => document.getElementById('immersive-toggle').click()")
+        assert state(page)["panelVisible"] is False and not state(page)["panelHidden"]
+        handled = page.evaluate("() => { const e = new Event('inkleaf-back', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; }")
+        after = page.evaluate("() => ({ focus: document.body.classList.contains('focus-mode'), panelHidden: document.getElementById('ai-panel').hidden })")
+        assert handled is True and after == {"focus": False, "panelHidden": False}, (handled, after)
+        cases.append("V5b 严格沉浸下返回键退出沉浸，不被不可见的抽屉面板截走")
+
         assert not errors, errors
     finally:
         RESULTS.write_text(
