@@ -1,7 +1,8 @@
 // AI 交互层：选区工具栏、AI 面板、Provider 设置
 // 渲染层组件，通过 desktop.ai 调用主进程 AI 能力层。
 
-let aiPanelOpen = false;
+import { getAgentPanel, setAgentPanel, toggleAgentPanel, rememberedAgentPanel } from './agent-panel-state.js';
+
 let aiProviderConfigured = false;
 // 最近一次读取到的 Provider 配置（不含 API Key），用于设置面板回填。
 let aiProviderStatus = { name: '', baseUrl: '', model: '', configured: false };
@@ -166,6 +167,7 @@ function createAIPanel() {
       </div>
     </div>`;
   document.body.appendChild(panel);
+  mountAgentSwitch(panel.querySelector('.ai-panel-header'));
 
   panel.querySelector('.ai-panel-close').onclick = () => toggleAIPanel(false);
   panel.querySelector('[data-tab="chat"]').onclick = () => switchAITab('chat');
@@ -181,6 +183,54 @@ function createAIPanel() {
     if (aiAnalysisMode === 'summary') summarizeDocument();
     else analyzeDocument();
   };
+  // 启动时 restoreAgentPanel 已先于面板建好，这里对齐一次可见性；不抢编辑器焦点。
+  syncPanelVisibility();
+}
+
+// 三态控件只在这里定义一次，挂两处：工具栏末端（面板关着时用）与面板头部（面板开着时用）。
+// 悬浮 / 抽屉形态下面板会盖住工具栏右端，只挂工具栏的话窄窗口里就关不掉了。
+const AGENT_SWITCH_HTML = `<div class="agent-switch" role="group" aria-label="Agent 面板位置">
+  <button type="button" data-agent-value="hidden" title="仅显示文档，收起 Agent 面板" aria-pressed="true">仅文档</button>
+  <button type="button" data-agent-value="right" title="Agent 面板在右侧与文档并排；窗口较窄时自动退为浮层或抽屉" aria-pressed="false">并排</button>
+  <button type="button" data-agent-value="left" title="Agent 面板在左侧为主位，文档在右" aria-pressed="false">仅 Agent</button>
+</div>`;
+export function mountAgentSwitch(container) {
+  container.insertAdjacentHTML('afterbegin', AGENT_SWITCH_HTML);
+  // 面板可能晚于 restoreAgentPanel 建好，挂载时就按当前位置对齐，不等下一次切换。
+  for (const button of container.querySelectorAll('.agent-switch [data-agent-value]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.agentValue === getAgentPanel()));
+  }
+}
+
+// 面板可见性只在这里与 body[data-agent] 对齐；其他地方不再直接写 panel.hidden。
+export function syncPanelVisibility(focusInput = false) {
+  const panel = document.getElementById('ai-panel');
+  if (!panel) return;
+  const hidden = getAgentPanel() === 'hidden';
+  panel.hidden = hidden;
+  const input = panel.querySelector('#ai-question');
+  if (!hidden && focusInput && input) input.focus({ preventScroll: true });
+}
+
+// Web / Android 没有 desktop.ai，initAI 不会运行，面板 DOM 也就不存在。
+// 这里建一个只含空态的壳，让「仅文档 / 并排 / 仅 Agent」入口在三端行为一致。
+export function ensureAgentPanelShell() {
+  if (document.getElementById('ai-panel')) return;
+  const panel = document.createElement('aside');
+  panel.id = 'ai-panel';
+  panel.className = 'ai-panel ai-unavailable';
+  panel.hidden = true;
+  panel.setAttribute('aria-label', 'AI 助手面板');
+  panel.innerHTML = `
+    <div class="ai-panel-header">
+      <span class="ai-panel-title">AI 助手</span>
+      <button type="button" class="ai-panel-close" aria-label="关闭 AI 面板">×</button>
+    </div>
+    <p class="ai-unavailable-text">AI 助手仅在桌面版可用。桌面版可就当前文档问答、逐条审阅修改建议；文档内容只在发送时经你配置的服务处理。</p>`;
+  panel.querySelector('.ai-panel-close').onclick = () => toggleAIPanel(false);
+  mountAgentSwitch(panel.querySelector('.ai-panel-header'));
+  document.body.appendChild(panel);
+  syncPanelVisibility();
 }
 
 function createSelectionToolbar() {
@@ -283,17 +333,12 @@ function updateAIUI() {
   refreshContextNotice();
 }
 
+// force 为真时打开到上次记住的位置（首次为并排）；面板位置本身在 agent-panel-state.js 里管。
 export function toggleAIPanel(force) {
-  const panel = document.getElementById('ai-panel');
-  if (!panel) return;
-  aiPanelOpen = force !== undefined ? force : !aiPanelOpen;
-  panel.hidden = !aiPanelOpen;
-  // 面板打开时给内容区让出宽度，避免遮住顶栏与工具栏右侧按钮。
-  document.body.classList.toggle('ai-open', aiPanelOpen);
-  if (aiPanelOpen) {
-    const input = panel.querySelector('#ai-question');
-    if (input) input.focus();
-  }
+  if (!document.getElementById('ai-panel')) return;
+  if (force === undefined) toggleAgentPanel();
+  else setAgentPanel(force ? (rememberedAgentPanel() || 'right') : 'hidden');
+  syncPanelVisibility(true);
 }
 
 function switchAITab(tab) {

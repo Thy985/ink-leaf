@@ -54,9 +54,12 @@ export function installMobileUI() {
   new ResizeObserver(resize).observe(document.querySelector('.topbar'));
   resize();
   window.addEventListener('inkleaf-back', event => {
-    const handled = document.body.classList.contains('mobile-outline') || document.querySelector('dialog[open]') || !document.getElementById('find-panel').hidden || document.body.classList.contains('focus-mode');
+    // 抽屉态的 Agent 面板盖住整个视口，返回键第一件事是关它；复用面板自己的关闭按钮，不另写一条开关路径。
+    const agentDrawerOpen = document.body.dataset.agent && document.body.dataset.agent !== 'hidden' && document.body.dataset.dock === 'drawer';
+    const handled = agentDrawerOpen || document.body.classList.contains('mobile-outline') || document.querySelector('dialog[open]') || !document.getElementById('find-panel').hidden || document.body.classList.contains('focus-mode');
     if (handled) event.preventDefault();
-    if (document.body.classList.contains('mobile-outline')) closeOutline();
+    if (agentDrawerOpen) document.querySelector('#ai-panel .ai-panel-close')?.click();
+    else if (document.body.classList.contains('mobile-outline')) closeOutline();
     else if (document.querySelector('dialog[open]')) document.querySelector('dialog[open]').close('cancel');
     else if (!document.getElementById('find-panel').hidden) document.getElementById('find-close').click();
     else if (document.body.classList.contains('focus-mode')) document.getElementById('exit-focus').click();

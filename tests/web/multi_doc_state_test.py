@@ -192,7 +192,16 @@ with sync_playwright() as playwright:
 
         # M6 — AI context binds per document: switching documents resets the
         # AI panel (resetAIContext clears the chat DOM) — no cross-doc bleed.
-        page.keyboard.press("Control+Space")
+        # That DOM only exists with desktop.ai. On the Web the panel is the
+        # unavailable shell (item 17A), so this case can pin only that the panel
+        # survives a document switch. The chat-clearing half has no automated
+        # coverage yet (desktop e2e runs without a provider) — stated, not faked.
+        # Before 17A this block passed vacuously: no panel existed, so
+        # `!undefined?.hidden` was always true.
+        if page.evaluate("() => !!window.desktop?.ai"):
+            page.keyboard.press("Control+Space")
+        else:
+            page.locator('.toolbar-end .agent-switch [data-agent-value="right"]').click()
         page.wait_for_timeout(200)
         openA = page.evaluate(
             """() => ({
@@ -218,7 +227,7 @@ with sync_playwright() as playwright:
         assert switched["md"] == "文档乙第一段\n\n文档乙第二段\n", switched
         assert switched["visible"], switched
         assert "旧文档的问答残迹" not in switched["chat"], switched
-        cases.append("M6 AI 面板切文档清空旧上下文（不串台）")
+        cases.append("M6 AI 面板随文档切换保持打开、不串台（Web 端为空态壳；问答清空无自动化覆盖）")
 
         # M7 — switch-back undo reverts THIS document's edit, never injects the
         # other document's text (MEDIUM-2: undo-to-bottom must land on the doc's

@@ -363,7 +363,10 @@ const releaseServer=http.createServer((req,res)=>{
   await cmd('aiPanel');await cmd('aiPanel');assert.ok(!(await page.locator('#ai-panel').isVisible()),'AI 面板可再次切换');
   // 文档分析结果过期标记：内容变化后提示，并支持一键重新分析。
   await cmd('aiPanel');
-  assert.ok(await page.evaluate(()=>document.body.classList.contains('ai-open')),'面板打开时为内容区让位');
+  // 让位由 body[data-agent]/[data-dock] 决定（条目 17A）；窗口 1200 ≥ 阈值 1180，必须是 docked 并让出 padding。
+  assert.equal(await page.evaluate(()=>document.body.dataset.agent),'right','面板打开到右侧');
+  assert.equal(await page.evaluate(()=>document.body.dataset.dock),'docked','默认窗宽下为 docked');
+  assert.equal(await page.evaluate(()=>getComputedStyle(document.body).paddingRight),'340px','面板打开时为内容区让位');
   const aiPanelBox = await page.locator('#ai-panel').boundingBox();
   const mainBox = await page.locator('.main').boundingBox();
   assert.ok(mainBox.x + mainBox.width <= aiPanelBox.x + 1,'编辑区不被 AI 面板覆盖');
@@ -385,7 +388,7 @@ const releaseServer=http.createServer((req,res)=>{
   await page.waitForSelector('#ai-analysis-content .ai-stat');
   assert.ok(!(await page.locator('#ai-analysis-stale').isVisible()),'重新分析后清除过期提示');
   await page.locator('#ai-panel .ai-panel-close').click();
-  assert.ok(!(await page.evaluate(()=>document.body.classList.contains('ai-open'))),'关闭面板后恢复布局');
+  assert.equal(await page.evaluate(()=>getComputedStyle(document.body).paddingRight),'0px','关闭面板后恢复布局');
   ok('文档修改后分析结果标记过期并支持重新分析');
   await page.locator('#panel-outline').click();ok('AI 面板、服务设置与文件夹页签均可正常使用');
   await edit('关闭前先改一笔，让关闭确认弹窗出现');

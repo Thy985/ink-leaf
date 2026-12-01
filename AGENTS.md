@@ -31,7 +31,7 @@
 
 **合并前必须通过**：`npm run check && npm test`；凡触及 Electron 行为的改动再加 `npm run test:desktop`（Windows 真机）。
 
-Python 网页回归（`tests/web/*.py`）：先 `python3 -m pip install -r tests/web/requirements.txt`、`python3 -m playwright install chromium`，保持 `npm run start:web` 运行，再逐个执行 `smoke_test.py`、`advanced_test.py`、`controls_test.py`、`v04_test.py` … `v09_test.py`、`issues_16_30_test.py`、`issue52_test.py`、`issue52_contract_test.py`、`inline_marker_stage1_test.py`、`inline_marker_decoration_test.py`、`immersive_api_test.py`、`multi_doc_state_test.py`、`mobile_test.py`。可用 `CHROMIUM_PATH` / `INKSTONE_WEB_URL` 指定浏览器与地址；输出只写忽略目录 `test-results/`。模拟事件不等于真实中文输入法走查（见 `docs/ime-checklist.md`）。
+Python 网页回归（`tests/web/*.py`）：先 `python3 -m pip install -r tests/web/requirements.txt`、`python3 -m playwright install chromium`，保持 `npm run start:web` 运行，再逐个执行 `smoke_test.py`、`advanced_test.py`、`controls_test.py`、`v04_test.py` … `v09_test.py`、`issues_16_30_test.py`、`issue52_test.py`、`issue52_contract_test.py`、`inline_marker_stage1_test.py`、`inline_marker_decoration_test.py`、`immersive_api_test.py`、`multi_doc_state_test.py`、`dual_view_test.py`、`mobile_test.py`。可用 `CHROMIUM_PATH` / `INKSTONE_WEB_URL` 指定浏览器与地址；输出只写忽略目录 `test-results/`。模拟事件不等于真实中文输入法走查（见 `docs/ime-checklist.md`）。
 
 ## 仓库布局
 

@@ -3,7 +3,8 @@ import { parseBlocks, serialize, renderInline, buildDocContext } from './model.j
 import { shouldOpenExternalLink } from './link-activation.js';
 import { previewMarkdown, needsPreview, renderDocumentHTML } from './vendor/renderer.js';
 import { beginFolderScan } from './folder-panel-state.js';
-import { initAI, isAIAvailable, toggleAIPanel, handleAICommand, setupSelectionToolbar, openAISettings, resetAIContext, markAIDocumentChanged } from './ai.js';
+import { getAgentPanel, restoreAgentPanel, setAgentPanel, syncAgentDock } from './agent-panel-state.js';
+import { initAI, isAIAvailable, toggleAIPanel, handleAICommand, setupSelectionToolbar, openAISettings, resetAIContext, markAIDocumentChanged, syncPanelVisibility, ensureAgentPanelShell, mountAgentSwitch } from './ai.js';
 import { initSearch, isSearchAvailable, toggleSearchPanel } from './search.js';
 
 const $ = (id) => document.getElementById(id);
@@ -2734,6 +2735,27 @@ $('folder-new').onclick = () => promptFolderName('create', null, '未命名.md')
 $('folder-filter').oninput = () => renderTree();
 
 installMobileUI();
+// Agent 面板：视图态先于面板 DOM 就位，createAIPanel / 空态壳建好后再对齐可见性。
+restoreAgentPanel();
+syncAgentDock({ onDrawer: () => toast('窗口较窄，Agent 已切换为抽屉') });
+// Web / Android 没有 desktop.ai，initAI 不运行；补一个只含空态的壳，三态入口三端一致。
+if (!isAIAvailable()) ensureAgentPanelShell();
+// 工具栏末端那份控件在面板关着时可见；面板头部那份（ai.js 挂的）在面板开着时可见。
+mountAgentSwitch(document.querySelector('.toolbar-end'));
+const syncAgentSwitch = (value) => {
+  for (const button of document.querySelectorAll('.agent-switch [data-agent-value]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.agentValue === value));
+  }
+};
+document.addEventListener('inkleaf:agent-panel', ({ detail }) => syncAgentSwitch(detail.value));
+syncAgentSwitch(getAgentPanel());
+// 委托到 document：两处控件（工具栏 / 面板头部）走同一个处理，不各自绑定。
+document.addEventListener('click', (event) => {
+  const button = event.target.closest('.agent-switch [data-agent-value]');
+  if (!button) return;
+  setAgentPanel(button.dataset.agentValue);
+  syncPanelVisibility(true);
+});
 if (isAndroid) {
   document.querySelector('#name-dialog p').textContent = '名称用于导出新文件，不会覆盖导入的原文件。';
   $('help').innerHTML = '<strong>墨页 Android · 文字留在此设备。</strong> 点按段落编辑，横向滑动工具栏使用格式；点左上角「墨」打开大纲。导入 UTF-8 的 .md / .markdown / .txt（不超过 2 MB），导出通过系统文件选择器保存新文件，不覆盖导入原件；工具栏「导出 HTML」生成离线单文件。<br><small>草稿自动保存在应用内，切到后台时立即保留；清除应用数据或卸载会删除草稿，请定期导出。中文输入法选词期间不重排编辑区，完成选词后可格式化、导入导出。真实设备的不同输入法仍需验证。截图粘贴会以 data URL 内嵌进文档（单张不超过 2 MB）；网络图片（仅 https）点击后加载。内容不上传云端。<a href="vendor/licenses.txt" target="_blank" rel="noopener">开源组件许可</a></small>';

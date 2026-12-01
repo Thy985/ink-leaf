@@ -1,0 +1,250 @@
+"""Dual-view panel model contract (item 17A).
+
+Pins the item-17A contract: the Agent panel is placed by ``body[data-agent]``
+(hidden / right / left) and docked by ``body[data-dock]`` (docked / floating /
+drawer, derived from the viewport width). The user's choice is remembered per
+session; strict immersion hides the panel without changing the placement;
+switching documents never changes it. On the Web (no ``desktop.ai``) the panel
+is an empty-state shell, so the three-state entry behaves the same everywhere.
+
+Geometric assertions (bounding boxes, computed padding) back every state: PR #61
+showed that reading a class name alone lets a broken layout pass.
+"""
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+from inktest import app_ready, load as ink_load
+
+ROOT = Path(__file__).resolve().parents[2]
+URL = os.environ.get("INKSTONE_WEB_URL", "http://127.0.0.1:4173/")
+RESULTS = ROOT / "test-results" / "web" / "dual-view-results.json"
+RESULTS.parent.mkdir(parents=True, exist_ok=True)
+
+DOC_A = "双视图甲.md"
+DOC_B = "双视图乙.md"
+WIDE = {"width": 1440, "height": 900}
+
+STATE = """() => {
+  const body = document.body;
+  const panel = document.getElementById('ai-panel');
+  const main = document.querySelector('.main');
+  const style = getComputedStyle(body);
+  const rect = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, width: r.width }; };
+  return {
+    agent: body.dataset.agent, dock: body.dataset.dock,
+    padRight: style.paddingRight, padLeft: style.paddingLeft,
+    panelHidden: panel ? panel.hidden : null,
+    panelVisible: panel ? !panel.hidden && getComputedStyle(panel).display !== 'none' : false,
+    panel: panel ? rect(panel) : null, main: rect(main),
+    viewport: window.innerWidth,
+    pressed: Array.from(document.querySelectorAll('.toolbar-end .agent-switch [data-agent-value]'))
+      .map((b) => [b.dataset.agentValue, b.getAttribute('aria-pressed')]),
+    pressedHeader: Array.from(document.querySelectorAll('#ai-panel .agent-switch [data-agent-value]'))
+      .map((b) => [b.dataset.agentValue, b.getAttribute('aria-pressed')]),
+    toast: document.getElementById('toast').classList.contains('show') ? document.getElementById('toast').textContent : null,
+  };
+}"""
+
+
+def wait_server():
+    try:
+        import urllib.request
+        urllib.request.urlopen(URL, timeout=1).read(32)
+        return None
+    except Exception:
+        return subprocess.Popen(
+            [sys.executable, "-m", "http.server", "4173", "--bind", "127.0.0.1", "--directory", "web"],
+            cwd=ROOT,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
+
+def state(page):
+    return page.evaluate(STATE)
+
+
+def boot(page, clear=True):
+    page.goto(URL)
+    app_ready(page)
+    if clear:
+        # Drafts live in localStorage, the panel placement in sessionStorage:
+        # a fresh context must not inherit either.
+        page.evaluate("() => { localStorage.clear(); sessionStorage.clear(); }")
+        page.reload()
+        app_ready(page)
+
+
+def click_switch(page, value, where="toolbar"):
+    """Click the visible copy of the control: toolbar when the panel is closed, panel header when open."""
+    scope = ".toolbar-end .agent-switch" if where == "toolbar" else "#ai-panel .agent-switch"
+    page.locator(f'{scope} [data-agent-value="{value}"]:visible').click()
+
+
+def resize(page, width, dock):
+    """Resize and wait until the dock attribute catches up (matchMedia is async)."""
+    page.set_viewport_size({"width": width, "height": 900})
+    for _ in range(100):
+        if page.evaluate("() => document.body.dataset.dock") == dock:
+            return
+        page.wait_for_timeout(50)
+    raise AssertionError(f"width {width}: dock is {page.evaluate('() => document.body.dataset.dock')}, expected {dock}")
+
+
+cases = []
+server = wait_server()
+with sync_playwright() as playwright:
+    browser = playwright.chromium.launch(
+        headless=True,
+        executable_path=os.environ.get("CHROMIUM_PATH"),
+        args=["--no-sandbox"],
+    )
+    context = browser.new_context(viewport=WIDE)
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("dialog", lambda dialog: dialog.accept())
+    boot(page)
+    try:
+        # V1 — explicit three-state switching, entry always present, aria-pressed in sync.
+        s = state(page)
+        assert s["agent"] == "hidden" and s["dock"] == "docked", s
+        assert s["panelHidden"] is True and s["padRight"] == "0px", s
+        assert s["pressed"] == [["hidden", "true"], ["right", "false"], ["left", "false"]], s
+        assert s["pressedHeader"] == s["pressed"], s
+        click_switch(page, "right")
+        s = state(page)
+        assert s["agent"] == "right" and s["panelVisible"], s
+        assert s["pressed"] == [["hidden", "false"], ["right", "true"], ["left", "false"]], s
+        assert s["pressedHeader"] == s["pressed"], s
+        assert s["padRight"] == "340px" and s["padLeft"] == "0px", s
+        # Geometry: docked right means the editor yields, the panel never covers it.
+        assert s["main"]["right"] <= s["panel"]["left"] + 1, s
+        assert abs(s["panel"]["right"] - s["viewport"]) <= 1, s
+        # The panel carries its own copy of the control: the entry stays reachable
+        # whenever the panel is open, whatever the dock form.
+        assert page.locator('#ai-panel .agent-switch [data-agent-value="left"]').is_visible()
+        click_switch(page, "left", where="header")
+        s = state(page)
+        assert s["agent"] == "left" and s["panelVisible"], s
+        assert s["padLeft"] == "340px" and s["padRight"] == "0px", s
+        assert s["main"]["left"] >= s["panel"]["right"] - 1, s
+        assert abs(s["panel"]["left"]) <= 1, s
+        click_switch(page, "hidden", where="header")
+        s = state(page)
+        assert s["agent"] == "hidden" and s["panelHidden"] and s["padRight"] == "0px" and s["padLeft"] == "0px", s
+        cases.append("V1 三态显式切换、入口常驻、aria-pressed 同步、docked 两侧均让位")
+
+        # V2a — dock follows the viewport width; breakpoints live in one place.
+        click_switch(page, "right")
+        resize(page, 1180, "docked")
+        s = state(page)
+        assert s["padRight"] == "340px" and s["main"]["right"] <= s["panel"]["left"] + 1, s
+        resize(page, 1100, "floating")
+        s = state(page)
+        assert s["padRight"] == "0px" and s["panelVisible"] and abs(s["panel"]["width"] - 340) <= 1, s
+        resize(page, 900, "floating")
+        assert state(page)["dock"] == "floating" and state(page)["padRight"] == "0px"
+        resize(page, 899, "drawer")
+        s = state(page)
+        assert s["panelVisible"] and abs(s["panel"]["width"] - 899) <= 1, s
+        cases.append("V2a 1440/1180 docked 让位，1100/900 floating 不让位，899 drawer 全宽")
+
+        # V2b — the drawer hint fires once per session, only while the panel is visible.
+        assert s["toast"] == "窗口较窄，Agent 已切换为抽屉", s
+        page.wait_for_timeout(2800)
+        assert state(page)["toast"] is None
+        # Hidden panel in a drawer viewport: no hint (nothing changed for the user).
+        page.evaluate("() => sessionStorage.removeItem('inkstone.drawerHint')")
+        # Drawer covers the toolbar: closing must work from the panel header.
+        click_switch(page, "hidden", where="header")
+        resize(page, 1200, "docked")
+        resize(page, 899, "drawer")
+        page.wait_for_timeout(300)
+        assert state(page)["toast"] is None, state(page)
+        # Opening the panel while already in a drawer: the hint fires now.
+        click_switch(page, "right")
+        page.wait_for_timeout(100)
+        assert state(page)["toast"] == "窗口较窄，Agent 已切换为抽屉", state(page)
+        page.wait_for_timeout(2800)
+        # Same session (sessionStorage survives reload): no second hint even though
+        # the restored placement is visible in a drawer viewport.
+        page.reload()
+        app_ready(page)
+        assert state(page)["agent"] == "right" and state(page)["dock"] == "drawer", state(page)
+        assert state(page)["toast"] is None, state(page)
+        cases.append("V2b 抽屉提示每会话一次，仅在面板可见时出，刷新后不重复")
+
+        # V3a — strict immersion hides the panel without changing the placement,
+        # leaves no empty strip, and Esc restores the panel where it was.
+        resize(page, 1440, "docked")
+        page.locator("#immersive-toggle").click()
+        s = state(page)
+        assert s["agent"] == "right" and not s["panelVisible"], s
+        assert s["padRight"] == "0px" and abs(s["main"]["right"] - s["viewport"]) <= 1, s
+        page.locator("#editor").click(position={"x": 5, "y": 5})
+        page.keyboard.press("Escape")
+        s = state(page)
+        assert s["panelVisible"] and s["padRight"] == "340px" and s["main"]["right"] <= s["panel"]["left"] + 1, s
+        # Desktop focus-mode keeps the toolbar and hides #exit-focus; leave via the toggle.
+        page.evaluate("() => document.getElementById('focus-toggle').click()")
+        cases.append("V3a 严格沉浸隐藏面板且不留空条，Esc 后按原位置恢复")
+
+        # V3b — switching documents never touches the placement.
+        ink_load(page, "文档甲第一段\n\n文档甲第二段\n", name=DOC_A)
+        ink_load(page, "文档乙第一段\n", name=DOC_B)
+        s = state(page)
+        assert s["agent"] == "right" and s["panelVisible"] and s["padRight"] == "340px", s
+        cases.append("V3b 切换文档不改变面板位置")
+
+        # V3c — the placement is restored on startup (session scope).
+        click_switch(page, "left")
+        page.reload()
+        app_ready(page)
+        s = state(page)
+        assert s["agent"] == "left" and s["panelVisible"] and s["padLeft"] == "340px", s
+        assert s["pressed"] == [["hidden", "false"], ["right", "false"], ["left", "true"]], s
+        cases.append("V3c 面板位置按会话恢复")
+
+        # V4 — Web (no desktop.ai): the panel is an empty-state shell.
+        assert page.evaluate("() => typeof window.desktop?.ai === 'object'") is False
+        page.locator("#ai-panel .ai-panel-close").click()
+        assert state(page)["panelHidden"] is True
+        click_switch(page, "right")
+        s = state(page)
+        assert s["panelVisible"], s
+        assert page.locator("#ai-panel.ai-unavailable").count() == 1
+        assert page.locator("#ai-panel .ai-unavailable-text").is_visible()
+        assert page.locator("#ai-question").count() == 0 and page.locator("#ai-panel .ai-tab").count() == 0
+        cases.append("V4 Web 端面板为「仅桌面版可用」空态，关闭与重开可用")
+
+        # V5 — the Android back key closes the drawer first. On the compact layout
+        # (phones) the toolbar copy of the control is hidden: the panel is always
+        # the unavailable shell there and must not cost the action row 132px.
+        resize(page, 600, "drawer")
+        assert page.locator('.toolbar-end .agent-switch').is_hidden()
+        assert page.locator('#ai-panel .agent-switch [data-agent-value="hidden"]').is_visible()
+        handled = page.evaluate("() => { const e = new Event('inkleaf-back', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; }")
+        assert handled is True and state(page)["panelHidden"] is True, state(page)
+        # With the panel closed the same key is not consumed by the panel path.
+        handled = page.evaluate("() => { const e = new Event('inkleaf-back', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; }")
+        assert handled is False
+        cases.append("V5 返回键先关抽屉态面板；紧凑布局隐藏工具栏那份控件")
+
+        assert not errors, errors
+    finally:
+        RESULTS.write_text(
+            json.dumps({"passed": len(cases), "cases": cases, "pageErrors": errors}, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        browser.close()
+        if server:
+            server.terminate()
+            server.wait(timeout=5)
+
+print("ALL PASS", len(cases), flush=True)
