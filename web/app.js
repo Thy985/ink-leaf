@@ -49,10 +49,18 @@ const docKey = () => desktopPath || filename || '(untitled)';
 // 切换文档时 documentStates 用切换前的旧键保存：桌面路径在 installNativeDocument
 // 里先于 apply 写入新值，必须在改动前捕获旧键，否则旧状态会存到新键下。
 let pendingSwitchKey = null;
+// 各加载路径在重置撤销栈/选区之前调用：先把旧文档状态按当前键存好，再捕获旧键。
+// 保存必须早于重置——否则存进 documentStates 的撤销栈恒为空。
+function leaveDocState() {
+  saveDocState();
+  pendingSwitchKey = docKey();
+}
 function saveDocState(key = docKey()) {
-  // 只存栈/光标/选区/滚动——文本由加载路径（磁盘或分键草稿）决定，不重复存。
+  // 只存栈/光标/选区/滚动——正文由加载路径（磁盘或分键草稿）决定，不重复存；
+  // text 只是状态的身份凭据，用来判断再按同一键加载进来的是不是同一份文档。
   documentStates.set(key, {
     history: history.slice(-100), future, activeId, beforeSelection,
+    text: currentText,
     scrollTop: $('paper-scroll')?.scrollTop || 0,
   });
   while (documentStates.size > DOC_STATE_LIMIT) {
@@ -63,7 +71,13 @@ function saveDocState(key = docKey()) {
 }
 function restoreDocState(key, value) {
   const saved = documentStates.get(key);
-  if (saved) {
+  // 状态只属于它被保存时的那份内容：加载进来的正文必须是本文档曾出现过的文本
+  // （当前正文或撤销栈里的快照）才算「切回」。Web 端按文件名分键，同名的不同文件
+  // 共用一个键——若照常恢复，旧选区会落到新正文的任意结构上（例：落进公式内部，
+  // 一打开就进入源码态），旧撤销栈还能把另一份文档的文本撤回来。
+  const sameDoc = !!saved && (saved.text === value || (saved.history || []).some((h) => h.text === value));
+  if (saved && !sameDoc) documentStates.delete(key);
+  if (sameDoc) {
     [history, future, activeId, beforeSelection] =
       [saved.history || [], saved.future || [], saved.activeId || null, saved.beforeSelection || null];
     // 栈底补基线：undo 到底时回到「文档打开那一刻」的文本，而不是空串或
@@ -751,8 +765,8 @@ function apply(value, sel, kind = 'command', addHistory = true, options = {}) {
   let restoredScroll = 0;
   if (switched) {
     // 条目 21：切换文档时保存旧文档状态（撤销栈/光标/选区/滚动），新文档恢复。
-    const oldKey = pendingSwitchKey || docKey();
-    saveDocState(oldKey);
+    // 状态已由加载路径的 leaveDocState 在重置前保存；未经加载路径的切换在这里兜底。
+    if (pendingSwitchKey === null) saveDocState();
     pendingSwitchKey = null;
     restoredScroll = restoreDocState(docKey(), value);
     syncAIContext(kind);
@@ -1465,7 +1479,7 @@ async function openWebFile() {
     const file = await handle.getFile();
     if (file.size > 2 * 1024 * 1024) { toast('暂只支持 2 MB 以内的文本文件。'); return; }
     const value = decodeUtf8(await file.arrayBuffer());
-    pendingSwitchKey = docKey();
+    leaveDocState();
     filename = file.name; savedText = value; webHandle = handle;
     history = []; future = []; lastKind = ''; activeId = null;
     imageCache.clear();
@@ -1484,7 +1498,7 @@ $('file-input').onchange = async (event) => {
   if (text() !== savedText && !window.confirm('当前文档有未导出修改。打开文件会替换浏览器草稿，是否继续？')) return;
   try {
     const value = decodeUtf8(await file.arrayBuffer());
-    pendingSwitchKey = docKey();
+    leaveDocState();
     filename = file.name; savedText = value; forgetWebHandle();
     history = []; future = []; lastKind = ''; imageCache.clear();
     apply(value, { a: 0, f: 0 }, 'open', false);
@@ -1568,7 +1582,7 @@ async function runMobileFile(action, exportName = null, exportText = null) {
       toast('已导出到所选位置');
     } else if (typeof result.text === 'string') {
       const value = result.text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
-      pendingSwitchKey = docKey();
+      leaveDocState();
       filename = result.filename || '导入文档.md'; savedText = value;
       history = []; future = []; lastKind = ''; activeId = null;
       imageCache.clear();
@@ -1889,7 +1903,7 @@ $('name-dialog').addEventListener('close', () => {
   if ($('name-dialog').returnValue !== 'confirm') return;
   let name = $('name-input').value.trim().replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-');
   if (!name) return;
-  pendingSwitchKey = docKey();
+  leaveDocState();
   filename = /\.(md|markdown)$/i.test(name) ? name : name + '.md';
   if (namingNew) {
     savedText = ''; history = []; future = []; lastKind = ''; beforeSelection = { a: 0, f: 0 };
@@ -2123,7 +2137,7 @@ function desktopSnapshot() {
 function installNativeDocument(result, action) {
   if (!result || result.canceled) return;
   // 条目 21：桌面路径/文件名在下面被改写前捕获旧键（saveDocState 用旧键）。
-  if (result.filename || ('filepath' in result)) pendingSwitchKey = docKey();
+  if (result.filename || ('filepath' in result)) leaveDocState();
   if (result.filename) filename = result.filename;
   if ('filepath' in result) {
     const pathChanged = desktopPath !== result.filepath;

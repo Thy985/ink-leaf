@@ -4,6 +4,10 @@ Pins the item-21 contract: switching documents must not lose the undo stack,
 caret, selection or scroll position; each document keeps its own history and
 AI context. Drafts are keyed per document (Web: `${STORAGE}.web:<name>`),
 the legacy single-key draft still reads once as a migration fallback.
+
+Saved state carries an identity (the text it was saved with): it is restored only
+when the key is reloaded with text this document instance actually had. The same
+key with different content is another document (M9), not a switch-back.
 """
 import json
 import os
@@ -22,6 +26,7 @@ RESULTS.parent.mkdir(parents=True, exist_ok=True)
 
 DOC_A = "多文档甲.md"
 DOC_B = "多文档乙.md"
+DOC_SAME = "同名.md"
 
 
 def wait_server():
@@ -248,6 +253,68 @@ with sync_playwright() as playwright:
         )
         assert caretAfter and caretAfter["a"] == caretBefore["a"], (caretBefore, caretAfter)
         cases.append("M8 切回甲恢复光标位置")
+
+        # M9 — reopening a DIFFERENT document under the same key (Web keys drafts
+        # by file name, so two README.md collide) is a fresh document: it inherits
+        # no undo stack, caret or active block from the previous one. Before the
+        # fix the saved caret landed on whatever the new content had at that
+        # offset (inside a formula → source-editing state) and Ctrl+Z resurrected
+        # the other document's text.
+        ink_load(page, "同名开头\n\n第一份正文\n", name=DOC_SAME)
+        type_text(page, "Q")
+        page.wait_for_timeout(400)
+        assert "Q" in md(page), md(page)
+        ink_load(page, "另一篇\n\n正文 $a^2$。\n", name=DOC_SAME)
+        page.wait_for_timeout(300)
+        fresh = page.evaluate(
+            """() => ({
+              // The formula paragraph must not be active: an active rich block is
+              // the source-editing state the stale caret used to trigger on open.
+              richActive: document.querySelectorAll('#editor > .rich-block.active').length,
+              activeText: [...document.querySelectorAll('#editor > .active')].map((e) => e.textContent),
+              sel: window.inkstoneGetSelection(),
+            })"""
+        )
+        assert fresh["richActive"] == 0, fresh
+        assert not any("第一份正文" in t or "$a^2$" in t for t in fresh["activeText"]), fresh
+        assert fresh["sel"] and fresh["sel"]["a"] == 0 and fresh["sel"]["f"] == 0, fresh
+        assert md(page) == "另一篇\n\n正文 $a^2$。\n", md(page)
+        # type_text clicks the last text node, which inside this document is the
+        # formula's rendered output; move the caret to the end of the doc instead.
+        page.keyboard.press("Control+End")
+        page.keyboard.type("R")
+        page.wait_for_timeout(400)
+        assert "R" in md(page) and md(page).startswith("另一篇"), md(page)
+        for _ in range(4):
+            page.keyboard.press("Control+z")
+            page.wait_for_timeout(200)
+            after = md(page)
+            assert "第一份正文" not in after and "Q" not in after, after
+            assert after.startswith("另一篇"), after
+        assert md(page) == "另一篇\n\n正文 $a^2$。\n", md(page)
+        cases.append("M9 同名不同内容再打开视为新文档，不继承撤销栈/光标/激活块")
+
+        # M10 — the undo stack really survives a switch. The state must be saved
+        # BEFORE the load path resets it; an empty saved stack still passed M7
+        # (undo was a no-op that left the open-time text in place), so this case
+        # comes back to the EDITED text and requires undo to revert the edit.
+        ink_load(page, "文档甲第一段\n\n文档甲第二段\n", name=DOC_A)
+        page.keyboard.press("Control+End")
+        page.keyboard.type("W")
+        page.wait_for_timeout(400)
+        aEditedW = md(page)
+        assert "W" in aEditedW, aEditedW
+        ink_load(page, "文档乙第一段\n\n文档乙第二段\n", name=DOC_B)
+        ink_load(page, aEditedW, name=DOC_A)
+        page.wait_for_timeout(300)
+        assert md(page) == aEditedW, md(page)
+        page.keyboard.press("Control+z")
+        page.wait_for_timeout(200)
+        assert md(page) == "文档甲第一段\n\n文档甲第二段\n", md(page)
+        page.keyboard.press("Control+y")
+        page.wait_for_timeout(200)
+        assert md(page) == aEditedW, md(page)
+        cases.append("M10 切回后撤销真的撤掉本档编辑、重做恢复（撤销栈非空）")
 
         assert not errors, errors
     finally:
