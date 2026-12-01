@@ -363,7 +363,12 @@ const releaseServer=http.createServer((req,res)=>{
   await cmd('aiPanel');await cmd('aiPanel');assert.ok(!(await page.locator('#ai-panel').isVisible()),'AI 面板可再次切换');
   // 文档分析结果过期标记：内容变化后提示，并支持一键重新分析。
   await cmd('aiPanel');
-  // 让位由 body[data-agent]/[data-dock] 决定（条目 17A）；窗口 1200 ≥ 阈值 1180，必须是 docked 并让出 padding。
+  // 让位由 body[data-agent]/[data-dock] 决定（条目 17A）。停靠阈值按 innerWidth 判定，而默认窗口
+  // width:1200 是外框宽：内容区随平台边框与 DPI 浮动（windows CI 上会掉到 1180 以下落到 floating）。
+  // 这里显式钉死内容区 1200×820，断言才与平台无关。
+  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(1200,820));await delay(300);
+  const innerWidth=await page.evaluate(()=>window.innerWidth);
+  assert.ok(innerWidth>=1180,`内容区宽 ${innerWidth} 未达到停靠阈值 1180`);
   assert.equal(await page.evaluate(()=>document.body.dataset.agent),'right','面板打开到右侧');
   assert.equal(await page.evaluate(()=>document.body.dataset.dock),'docked','默认窗宽下为 docked');
   assert.equal(await page.evaluate(()=>getComputedStyle(document.body).paddingRight),'340px','面板打开时为内容区让位');
