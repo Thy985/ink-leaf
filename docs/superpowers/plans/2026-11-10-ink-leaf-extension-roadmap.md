@@ -275,7 +275,7 @@ AI 时代值得重新思考的不是「Markdown 编辑器还缺什么功能」�
 
 本节把 2026-11-28 编辑器排查与双视图设计评审确认的积压项并入路线图，编号接着功能 14。每条末尾标注**阶段归属**（v0.13.x 修补 / v0.14 视图层 / 发布治理），不改变上面各版本的既有范围。
 
-**建议顺序**：条目 15 ✅ → 16 ✅ → 23（发版）✅ → 24（决策）✅ → 18 ✅ → 21（已实现，PR 待合并）→ 17 → 19/20 → 22。
+**建议顺序**：条目 15 ✅ → 16 ✅ → 23（发版）✅ → 24（决策）✅ → 18 ✅ → 21 ✅ → 17（进行中）→ 19/20 → 22。
 
 ### 条目 15：编辑器块级标记移出文本流（P0，已实现，见 #55）
 
@@ -318,6 +318,10 @@ AI 时代值得重新思考的不是「Markdown 编辑器还缺什么功能」�
 **风险**：唯一会改动 `web/app.js` 编排结构的项目，必须排在编辑器修补之后；原型是假数据状态机，提案协议需另写 spec。
 
 **阶段归属**：v0.14 视图层。
+
+**设计（2026-12-01）**：`docs/superpowers/specs/2026-12-01-dual-view-landing.md`。盘点结论：本条目不是纯视图层工作——验收 4 依赖尚不存在的任务 IPC、事件流与中断通道（`runAgent` 只在长文档问答内部使用，`harness.mjs` 无 abort），属 `desktop/` 红线区。拆为三个独立 PR：17A 面板模型（`body[data-agent]` 三值 + `DOCK_BREAKPOINTS` 常量，仅 `web/`）、17B 提案同源（提案仓库唯一来源，预留 `applyMode`）、17C 任务运行时桥接（IPC + 事件流 + abort）。维护者拍板：三段拆分；`floating` 形态本期做；`@` chip / 删分析 tab 另立条目；成果形态改为权限模式而非禁令，本期仅提案制，AGENTS.md 原则 3 同步改写。路线图硬度分级：守死「默认确认、可回退、本地优先、不做多 Agent」，放开「权限模式、dock 阈值、面板位置」，留白「面板结构、chip、跨会话记忆」。
+
+**17A 面板模型（2026-12-01，计划 `2026-12-01-dual-view-17a-panel-model.md`）**：新建 `web/agent-panel-state.js`（`body[data-agent]` 三值、`sessionStorage` 记忆、`DOCK_BREAKPOINTS = { docked: 1180, drawer: 900 }` 阈值只在 JS 定义一次，CSS 全按属性选择器写）；删除 `body.ai-open`；严格沉浸隐藏面板并清零 body padding，`data-agent` 不变；Web / Android 由 `ensureAgentPanelShell()` 建只含空态的壳。实施中由契约套件抓到并修复两个问题：① 悬浮 / 抽屉形态下面板盖住工具栏右端，三态控件被压在底下关不掉——控件改为 `ai.js` 单一定义，同时挂到工具栏末端与面板头部；② 紧凑布局 `.toolbar-end` 在 320px 下本就向左溢出，换行会让工具栏高度越过 `mobile_test` 的 190px 上限——不放宽该契约，改为紧凑布局隐藏工具栏那份控件（手机上面板永远是空态）。另：`multi_doc_state` 的 M6 此前在 Web 上是空断言（面板不存在、`!undefined?.hidden` 恒真），已如实改写并在用例名里注明「问答清空无自动化覆盖」。③ 对抗性复审（PR #62）后修复：悬浮态面板从顶栏下方开始（此前盖住「保存」）；严格沉浸下返回键不再被 CSS 隐藏的抽屉面板截走（按实际可见性判断）；抽屉态清掉 `left` 镜像残留的右边框；`sync-android.mjs` 改为扫描 `web/*.js`——手写清单在 main 上就已漏掉 `link-activation / folder-panel-state / ai / search` 四个被 `app.js` 静态 import 的模块。`build-site.mjs` 的 `RUNTIME_FILES` 与 `package.json` 的 `check` 同步登记新模块（显式清单类脚本漏登记会让线上预览在 import 处挂掉）。契约套件 `tests/web/dual_view_test.py`（V1–V5，含几何断言与返回键关抽屉），桌面 e2e 的让位断言改读 `data-agent` / `data-dock` / 计算 padding。已知取舍：面板并排后文档区变窄，1440 下工具栏折成两行（与今天 ≤1100 不开面板时一致），条目 19 处理。
 
 ### 条目 18：严格沉浸态与渲染层公开接口（P1）
 

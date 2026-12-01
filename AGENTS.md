@@ -8,7 +8,7 @@
 
 1. **单一事实来源**：编辑器、Markdown 解析与渲染只有一份实现（`web/`）。任何"为某端再写一份"的解析器/编辑器都是错误抽象。
 2. **本地优先**：文档不上传服务器。远程 AI 调用只在用户显式配置并确认后发生；发送前必须让用户知道本次发送的上下文范围。
-3. **人保留最终控制权**：AI 只产出修改提案，用户逐条确认后才写入；AI 永不直接改写文件或磁盘。
+3. **人保留最终控制权**：默认提案制——AI 只产出修改提案，用户逐条确认后才进入文档；任何自动应用都必须可撤销、默认关闭、由维护者显式开启。AI 永不绕过编辑器流水线写盘：写盘只经保存入口。
 4. **最小改动**：只做被要求、可验证的最小变更。不为"以后可能用到"提前抽象；相关改动若开始不断膨胀同一设计，停下来合并根因，而不是叠加特例。
 
 ## 常用命令
@@ -31,7 +31,7 @@
 
 **合并前必须通过**：`npm run check && npm test`；凡触及 Electron 行为的改动再加 `npm run test:desktop`（Windows 真机）。
 
-Python 网页回归（`tests/web/*.py`）：先 `python3 -m pip install -r tests/web/requirements.txt`、`python3 -m playwright install chromium`，保持 `npm run start:web` 运行，再逐个执行 `smoke_test.py`、`advanced_test.py`、`controls_test.py`、`v04_test.py` … `v09_test.py`、`issues_16_30_test.py`、`issue52_test.py`、`issue52_contract_test.py`、`inline_marker_stage1_test.py`、`inline_marker_decoration_test.py`、`immersive_api_test.py`、`multi_doc_state_test.py`、`mobile_test.py`。可用 `CHROMIUM_PATH` / `INKSTONE_WEB_URL` 指定浏览器与地址；输出只写忽略目录 `test-results/`。模拟事件不等于真实中文输入法走查（见 `docs/ime-checklist.md`）。
+Python 网页回归（`tests/web/*.py`）：先 `python3 -m pip install -r tests/web/requirements.txt`、`python3 -m playwright install chromium`，保持 `npm run start:web` 运行，再逐个执行 `smoke_test.py`、`advanced_test.py`、`controls_test.py`、`v04_test.py` … `v09_test.py`、`issues_16_30_test.py`、`issue52_test.py`、`issue52_contract_test.py`、`inline_marker_stage1_test.py`、`inline_marker_decoration_test.py`、`immersive_api_test.py`、`multi_doc_state_test.py`、`dual_view_test.py`、`mobile_test.py`。可用 `CHROMIUM_PATH` / `INKSTONE_WEB_URL` 指定浏览器与地址；输出只写忽略目录 `test-results/`。模拟事件不等于真实中文输入法走查（见 `docs/ime-checklist.md`）。
 
 ## 仓库布局
 
