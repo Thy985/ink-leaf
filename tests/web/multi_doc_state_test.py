@@ -163,17 +163,31 @@ with sync_playwright() as playwright:
         assert "Y" not in aDraftAfter, aDraftAfter
         cases.append("M4 乙的编辑不进入甲的分键草稿")
 
-        # M5 — scroll position is restored on switch back.
-        ink_load(page, "文档甲第一段\n\n" + "行\n" * 60 + "\n文档甲尾段\n", name=DOC_A)
+        # M5 — scroll position is restored on switch back, exactly and at once.
+        # .paper-scroll is scroll-behavior:smooth on desktop: a plain assignment
+        # animates (0 → 4 → 182 → 265 → 300 over ~250 ms locally, still 163 at
+        # 500 ms on the slower CI runner). The setup must set the offset without
+        # animating AND remove its inline override afterwards, otherwise the test
+        # itself disables smooth scrolling and the restore looks instant regardless
+        # of the product code. The assertion reads the offset as soon as the
+        # document has settled (two frames): an animated restore is still near
+        # its start there, an instant one is already at the saved position.
+        long_a = "文档甲第一段\n\n" + "行\n" * 60 + "\n文档甲尾段\n"
+        ink_load(page, long_a, name=DOC_A)
         page.wait_for_timeout(300)
-        page.evaluate("() => { document.getElementById('paper-scroll').scrollTop = 300; }")
-        page.wait_for_timeout(100)
+        page.evaluate(
+            """() => { const el = document.getElementById('paper-scroll');
+                      el.style.scrollBehavior = 'auto'; el.scrollTop = 300; el.style.scrollBehavior = ''; }"""
+        )
+        assert page.evaluate("() => document.getElementById('paper-scroll').scrollTop") == 300
         ink_load(page, "文档乙第一段\n\n文档乙第二段\n", name=DOC_B)
         page.wait_for_timeout(300)
-        ink_load(page, "文档甲第一段\n\n" + "行\n" * 60 + "\n文档甲尾段\n", name=DOC_A)
-        page.wait_for_timeout(500)
-        scroll = page.evaluate("() => document.getElementById('paper-scroll').scrollTop")
-        assert scroll >= 200, scroll
+        ink_load(page, long_a, name=DOC_A)
+        settled = page.evaluate(
+            """() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(
+                 () => resolve(document.getElementById('paper-scroll').scrollTop))))"""
+        )
+        assert settled == 300, settled
         cases.append("M5 切回甲恢复滚动位置")
 
         # M6 — AI context binds per document: switching documents resets the

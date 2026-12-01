@@ -789,7 +789,19 @@ function apply(value, sel, kind = 'command', addHistory = true, options = {}) {
   // 内容变化后标记分析结果过期；切换文档时已在 resetAIContext 中清空。
   if (!switched) markAIDocumentChanged(currentText);
   if (sourceMode) { source.value = currentText; resizeSource(); updateUI(); if (sel) restore(sel, options); }
-  else { render(sel, options); if (switched) requestAnimationFrame(() => { $('paper-scroll').scrollTop = restoredScroll; }); }
+  else {
+    render(sel, options);
+    if (switched) requestAnimationFrame(() => {
+      // 恢复滚动位置必须瞬时完成：桌面端 .paper-scroll 是 scroll-behavior:smooth，
+      // 直接赋值会变成一段动画——新文档先停在顶部再滚下去，恢复到哪儿还取决于读取
+      // 时刻（慢机器上明显偏小）。临时切回 auto 再赋值。
+      const scroller = $('paper-scroll');
+      const behavior = scroller.style.scrollBehavior;
+      scroller.style.scrollBehavior = 'auto';
+      scroller.scrollTop = restoredScroll;
+      scroller.style.scrollBehavior = behavior;
+    });
+  }
   persist();
 }
 function replace(start, end, value, cursor = start + value.length, kind = 'command', options = {}) {
