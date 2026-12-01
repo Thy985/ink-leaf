@@ -40,6 +40,54 @@ let persistTimer;
 let toastTimer;
 let currentText = SAMPLE;
 let draftAvailable = true;
+// 条目 21：多文档状态隔离。全局变量（history/future/activeId/currentText/savedText/
+// filename/beforeSelection）是当前文档的镜像；切换文档时先把旧文档状态存入
+// documentStates，再从新键恢复。草稿按文档分键持久化，切文档不再丢撤销栈。
+const documentStates = new Map();
+const DOC_STATE_LIMIT = 12; // 保留的文档状态数上限，超出丢最旧（会话级，草稿本身在磁盘）
+const docKey = () => desktopPath || filename || '(untitled)';
+// 切换文档时 documentStates 用切换前的旧键保存：桌面路径在 installNativeDocument
+// 里先于 apply 写入新值，必须在改动前捕获旧键，否则旧状态会存到新键下。
+let pendingSwitchKey = null;
+// 各加载路径在重置撤销栈/选区之前调用：先把旧文档状态按当前键存好，再捕获旧键。
+// 保存必须早于重置——否则存进 documentStates 的撤销栈恒为空。
+function leaveDocState() {
+  saveDocState();
+  pendingSwitchKey = docKey();
+}
+function saveDocState(key = docKey()) {
+  // 只存栈/光标/选区/滚动——正文由加载路径（磁盘或分键草稿）决定，不重复存；
+  // text 只是状态的身份凭据，用来判断再按同一键加载进来的是不是同一份文档。
+  documentStates.set(key, {
+    history: history.slice(-100), future: future.slice(), activeId, beforeSelection,
+    text: currentText,
+    scrollTop: $('paper-scroll')?.scrollTop || 0,
+  });
+  while (documentStates.size > DOC_STATE_LIMIT) {
+    const first = documentStates.keys().next().value;
+    if (first === key) break; // 刚保存的键永远保留
+    documentStates.delete(first);
+  }
+}
+function restoreDocState(key, value) {
+  const saved = documentStates.get(key);
+  // 状态只属于它被保存时的那份内容：加载进来的正文必须是本文档曾出现过的文本
+  // （当前正文或撤销栈里的快照）才算「切回」。Web 端按文件名分键，同名的不同文件
+  // 共用一个键——若照常恢复，旧选区会落到新正文的任意结构上（例：落进公式内部，
+  // 一打开就进入源码态），旧撤销栈还能把另一份文档的文本撤回来。
+  const sameDoc = !!saved && (saved.text === value || (saved.history || []).some((h) => h.text === value));
+  if (saved && !sameDoc) documentStates.delete(key);
+  if (sameDoc) {
+    [history, future, activeId, beforeSelection] =
+      [saved.history || [], saved.future || [], saved.activeId || null, saved.beforeSelection || null];
+    // 栈底补基线：undo 到底时回到「文档打开那一刻」的文本，而不是空串或
+    // 前一文档的文本（MEDIUM-1：切回 A 后连撤到栈底会清空正文）。
+    history.unshift({ text: value, sel: { a: 0, f: 0 } });
+    return saved.scrollTop || 0;
+  }
+  [history, future, activeId, beforeSelection] = [[], [], null, null];
+  return 0;
+}
 let findMatches = [];
 let findIndex = -1;
 let findSignature = '';
@@ -677,11 +725,23 @@ function remember(sel, kind = 'command') {
   const now = Date.now();
   if (kind !== 'typing' || lastKind !== kind || now - lastEdit > 750) {
     history.push({ text: currentText, sel: sel || { a: 0, f: 0 } });
-    if (history.length > 150) history.shift();
+    // 条目 21：每文档撤销栈上限 100 步（路线图风险条款），超出丢最旧。
+    if (history.length > 100) history.shift();
   }
   lastKind = kind;
   lastEdit = now;
   future = [];
+}
+// 条目 21：Web 草稿按文档分键（文件名），切文档不互相覆盖；旧单键 inkstone.draft.v03
+// 只在首次迁移时读取，之后不再写入。所有草稿写入路径（防抖 persist、后台 flush、
+// 离开页面）必须经过这里：曾经 flush 仍写旧单键，而启动时分键存在就不读旧单键，
+// 防抖窗口内的最后一次编辑会在切后台/关闭页面时丢失。
+function writeWebDraft(value) {
+  const key = `web:${filename || '(untitled)'}`;
+  localStorage.setItem(`${STORAGE}.${key}`, JSON.stringify({ text: value, filename, savedText }));
+  // 指针键：重启后 filename 是默认值，无法直接定位分键草稿——
+  // 记「最后打开的文档」，启动时先读指针再恢复对应草稿。
+  localStorage.setItem(`${STORAGE}.lastDoc`, key);
 }
 function persist() {
   if (desktop) {
@@ -692,7 +752,7 @@ function persist() {
   clearTimeout(persistTimer);
   persistTimer = setTimeout(() => {
     try {
-      localStorage.setItem(STORAGE, JSON.stringify({ text: text(), filename, savedText }));
+      writeWebDraft(text());
       $('status').textContent = isAndroid ? '草稿已保存在此设备' : '草稿已存于此浏览器';
     } catch { draftAvailable = false; $('status').textContent = '浏览器草稿不可用，请保存 .md'; }
   }, 250);
@@ -707,15 +767,41 @@ function syncAIContext(kind) {
 }
 function apply(value, sel, kind = 'command', addHistory = true, options = {}) {
   const switched = kind === 'open' || kind === 'native' || kind === 'new';
-  if (switched) syncAIContext(kind);
+  let restoredScroll = 0;
+  if (switched) {
+    // 条目 21：切换文档时保存旧文档状态（撤销栈/光标/选区/滚动），新文档恢复。
+    // 状态已由加载路径的 leaveDocState 在重置前保存；未经加载路径的切换在这里兜底。
+    if (pendingSwitchKey === null) saveDocState();
+    pendingSwitchKey = null;
+    restoredScroll = restoreDocState(docKey(), value);
+    syncAIContext(kind);
+  }
   clearTimeout(renderTimer);
+  if (switched && sel && sel.a === 0 && sel.f === 0 && beforeSelection) {
+    // 条目 21 MEDIUM：打开路径硬编码 sel {0,0}；切换文档时用保存的选区定位
+    // 光标（beforeSelection 在 restoreDocState 里已恢复）。真正落在 0 的文档
+    // 无损——恢复到 0 与原位相同。
+    sel = { ...beforeSelection };
+  }
   if (addHistory && value !== currentText) remember(selection() || beforeSelection, kind);
   blocks = parseBlocks(value, blocks);
   currentText = text();
   // 内容变化后标记分析结果过期；切换文档时已在 resetAIContext 中清空。
   if (!switched) markAIDocumentChanged(currentText);
   if (sourceMode) { source.value = currentText; resizeSource(); updateUI(); if (sel) restore(sel, options); }
-  else render(sel, options);
+  else {
+    render(sel, options);
+    if (switched) requestAnimationFrame(() => {
+      // 恢复滚动位置必须瞬时完成：桌面端 .paper-scroll 是 scroll-behavior:smooth，
+      // 直接赋值会变成一段动画——新文档先停在顶部再滚下去，恢复到哪儿还取决于读取
+      // 时刻（慢机器上明显偏小）。临时切回 auto 再赋值。
+      const scroller = $('paper-scroll');
+      const behavior = scroller.style.scrollBehavior;
+      scroller.style.scrollBehavior = 'auto';
+      scroller.scrollTop = restoredScroll;
+      scroller.style.scrollBehavior = behavior;
+    });
+  }
   persist();
 }
 function replace(start, end, value, cursor = start + value.length, kind = 'command', options = {}) {
@@ -1410,6 +1496,7 @@ async function openWebFile() {
     const file = await handle.getFile();
     if (file.size > 2 * 1024 * 1024) { toast('暂只支持 2 MB 以内的文本文件。'); return; }
     const value = decodeUtf8(await file.arrayBuffer());
+    leaveDocState();
     filename = file.name; savedText = value; webHandle = handle;
     history = []; future = []; lastKind = ''; activeId = null;
     imageCache.clear();
@@ -1428,6 +1515,7 @@ $('file-input').onchange = async (event) => {
   if (text() !== savedText && !window.confirm('当前文档有未导出修改。打开文件会替换浏览器草稿，是否继续？')) return;
   try {
     const value = decodeUtf8(await file.arrayBuffer());
+    leaveDocState();
     filename = file.name; savedText = value; forgetWebHandle();
     history = []; future = []; lastKind = ''; imageCache.clear();
     apply(value, { a: 0, f: 0 }, 'open', false);
@@ -1511,6 +1599,7 @@ async function runMobileFile(action, exportName = null, exportText = null) {
       toast('已导出到所选位置');
     } else if (typeof result.text === 'string') {
       const value = result.text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
+      leaveDocState();
       filename = result.filename || '导入文档.md'; savedText = value;
       history = []; future = []; lastKind = ''; activeId = null;
       imageCache.clear();
@@ -1688,7 +1777,7 @@ function flushDraft() {
   if (desktop) return;
   clearTimeout(persistTimer);
   const value = composing ? (sourceMode ? source.value : [...editor.children].map((node) => withMarkers(node, readBlock(node))).join('\n')) : text();
-  try { localStorage.setItem(STORAGE, JSON.stringify({ text: value, filename, savedText })); }
+  try { writeWebDraft(value); }
   catch { $('status').textContent = '草稿保存失败，请导出 .md'; }
 }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') flushDraft(); });
@@ -1723,7 +1812,7 @@ document.addEventListener('keydown', (event) => {
 window.addEventListener('beforeunload', (event) => {
   if (desktop) return; // Main process owns Save / Discard / Cancel.
   if (text() !== savedText) {
-    try { localStorage.setItem(STORAGE, JSON.stringify({ text: text(), filename, savedText })); } catch { /* beforeunload warns below */ }
+    try { writeWebDraft(text()); } catch { /* beforeunload warns below */ }
     event.preventDefault(); event.returnValue = '';
   }
 });
@@ -1831,6 +1920,7 @@ $('name-dialog').addEventListener('close', () => {
   if ($('name-dialog').returnValue !== 'confirm') return;
   let name = $('name-input').value.trim().replace(/[<>:"/\\|?*\u0000-\u001f]/g, '-');
   if (!name) return;
+  leaveDocState();
   filename = /\.(md|markdown)$/i.test(name) ? name : name + '.md';
   if (namingNew) {
     savedText = ''; history = []; future = []; lastKind = ''; beforeSelection = { a: 0, f: 0 };
@@ -1994,7 +2084,23 @@ document.addEventListener('keydown', (event) => {
 });
 
 try {
-  const draft = desktop ? null : JSON.parse(localStorage.getItem(STORAGE) || 'null');
+  // 条目 21：Web 草稿按文档分键（`${STORAGE}.web:<文件名>`）；启动时优先读分键，
+  // 旧单键（STORAGE）兜底——首次迁移读一次，不静默丢弃旧草稿。
+  let draft = null;
+  let draftKey = null;
+  if (!desktop) {
+    try {
+      // 条目 21：重启后 filename 是默认值，先读「最后打开的文档」指针定位分键草稿；
+      // 无指针时退回按当前 filename 查找，再退回旧单键兜底（首次迁移不丢草稿）。
+      draftKey = localStorage.getItem(`${STORAGE}.lastDoc`) || `web:${filename}`;
+      const perDoc = localStorage.getItem(`${STORAGE}.${draftKey}`);
+      if (perDoc) draft = JSON.parse(perDoc);
+      else {
+        const legacy = localStorage.getItem(STORAGE);
+        if (legacy) draft = JSON.parse(legacy);
+      }
+    } catch { draft = null; }
+  }
   if (draft && typeof draft.text === 'string') {
     currentText = draft.text; filename = draft.filename || '未命名.md'; savedText = draft.savedText ?? '';
     $('status').textContent = '已恢复此浏览器的草稿';
@@ -2047,6 +2153,8 @@ function desktopSnapshot() {
 }
 function installNativeDocument(result, action) {
   if (!result || result.canceled) return;
+  // 条目 21：桌面路径/文件名在下面被改写前捕获旧键（saveDocState 用旧键）。
+  if (result.filename || ('filepath' in result)) leaveDocState();
   if (result.filename) filename = result.filename;
   if ('filepath' in result) {
     const pathChanged = desktopPath !== result.filepath;
@@ -2061,6 +2169,9 @@ function installNativeDocument(result, action) {
     // User may continue typing while the OS dialog is open. Only mark the
     // exact snapshot actually written as saved, never edits typed afterward.
     savedText = result.savedText;
+    // 条目 21 HIGH 修复：saveAs/重命名改键后 apply() 不触发，旧文档（旧键）的
+    // 撤销栈/光标/滚动必须在此保存，否则切回旧路径文档时状态全丢。
+    if (action === 'saveAs' || result.filename) saveDocState();
     updateUI(); persist(); toast('已保存到本地文件');
     return;
   }

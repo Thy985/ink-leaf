@@ -341,7 +341,13 @@ def run():
           document.dispatchEvent(new Event('visibilitychange'));
           window.dispatchEvent(new Event('pagehide'));
         }""")
-        stored = page.evaluate("() => JSON.parse(localStorage.getItem('inkstone.draft.v03'))")
+        # Item 21 moved drafts to per-document keys; the lifecycle flush must land
+        # in the keyed draft that boot restores (via the lastDoc pointer), not in
+        # the legacy single key it used to write (review F1 of PR #61).
+        stored = page.evaluate("""() => {
+          const pointer = localStorage.getItem('inkstone.draft.v03.lastDoc');
+          return JSON.parse(localStorage.getItem('inkstone.draft.v03.' + pointer));
+        }""")
         assert stored["text"] == "立即落盘"
         passed("visibilitychange/pagehide 立即 flush 本地草稿")
         context.close()
