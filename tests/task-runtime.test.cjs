@@ -49,6 +49,10 @@ test('17C V8: 事件校验——形状不对的事件整条丢弃，不静默修
   const done = runtime.validTaskEvent({ ...base, type: 'done', text: '', items: [{ original: '一段正文。', suggested: '正文。', reason: '更简洁' }], trace: [step], truncated: false });
   assert.equal(done.items.length, 1);
   assert.equal(done.trace[0].label, '检索当前文档');
+  // 单边条目（只有原文 + 理由的评论）是 parseReviewItems 的合法产物：必须放行，不能在边界被丢。
+  const singleSided = runtime.validTaskEvent({ ...base, type: 'done', text: '', items: [{ original: '一段正文。', reason: '这句可删', position: '长'.repeat(2000) }], trace: [], truncated: false });
+  assert.ok(singleSided, '单边条目不得让整条 done 被丢弃');
+  assert.deepEqual(singleSided.items, [{ original: '一段正文。', reason: '这句可删', position: '长'.repeat(2000) }]);
   for (const bad of [
     null, 'x', [], { ...base }, { ...base, type: 'text-delta' }, { ...base, type: 'nope' },
     { ...base, taskId: '../x', type: 'done', text: '' },
@@ -59,8 +63,8 @@ test('17C V8: 事件校验——形状不对的事件整条丢弃，不静默修
     { ...base, type: 'step-start', stepIndex: 1.5 },
     { ...base, type: 'done', text: '', trace: 'none' },
     { ...base, type: 'done', text: '', trace: [{ ...step, toolName: 42 }] },
-    { ...base, type: 'done', text: '', items: [{ original: 'a' }] },
-    { ...base, type: 'done', text: '', items: Array(51).fill({ original: 'a', suggested: 'b' }) },
+    { ...base, type: 'done', text: '', trace: [], items: 'none' },
+    { ...base, type: 'done', text: '', trace: [], items: Array(51).fill({ original: 'a', suggested: 'b' }) },
     { ...base, type: 'cancelled', text: '', steps: -1 },
     { ...base, type: 'error', message: { nested: true } },
   ]) assert.equal(runtime.validTaskEvent(bad), null, `应当丢弃：${JSON.stringify(bad)?.slice(0, 80)}`);
