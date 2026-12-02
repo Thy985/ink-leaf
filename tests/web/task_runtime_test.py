@@ -169,7 +169,8 @@ try:
             emit(page, {"taskId": "t_fake02", "type": "done", "text": "这是整段总结。", "trace": [], "truncated": False, "items": None})
             page.wait_for_timeout(200)
             s = run_state(page)
-            assert s["state"] == "done" and "另存为" in s["text"] and s["cards"] == ["任务建议 1"], s
+            baseline_cards = run_state(page)["cards"]
+            assert s["state"] == "done" and "另存为" in s["text"] and len(s["cards"]) == len(baseline_cards) == 1, s
             assert "这是整段总结。" in page.locator("#ai-task-messages").inner_text(), "整段文本作为回答展示"
             cases.append("V9-4 无结构化条目：整段文本按回答展示并提示另存为，不进提案仓库")
 
@@ -191,7 +192,15 @@ try:
             emit(page, {"taskId": "t_fake03", "type": "cancelled", "text": "半截文本", "steps": 1})
             page.wait_for_timeout(100)
             assert run_state(page)["status"] == before and "半截文本" not in (run_state(page)["text"] or ""), "取消后到达的事件被丢弃"
-            cases.append("V9-5 中断：立即标「已中断」、通知主进程 cancel、保留已完成步骤；迟到的事件被丢弃")
+            # 迟到的 done（原文在当前文档里、能定位）同样必须丢弃：它最容易把半截成果塞进提案仓库。
+            cards_before = run_state(page)["cards"]
+            emit(page, {"taskId": "t_fake03", "type": "done", "text": "[]", "trace": [], "truncated": False,
+                        "items": [{"original": "第二段保持原样，用来对照偏移。", "suggested": "迟到的建议"}]})
+            page.wait_for_timeout(150)
+            s = run_state(page)
+            assert s["status"] == before and s["state"] == "cancelled" and s["cards"] == cards_before, s
+            assert page.evaluate("() => window.inkstone.getMarkdown()") == DOC, "迟到 done 不改文档"
+            cases.append("V9-5 中断：立即标「已中断」、通知主进程 cancel、保留已完成步骤；迟到的 cancelled / done 都被丢弃，仓库与文档不变")
 
             # V9-6 切文档即取消运行中的任务。
             page.evaluate("() => { window.__fakeAI.taskStart = async () => ({ ok: true, taskId: 't_fake04' }); }")
@@ -227,6 +236,53 @@ try:
             assert run_state(page)["toast"] == "请至少选择一个任务范围"
             page.locator("#ai-task-scope-doc").check()
             cases.append("V9-8 范围开关透传为布尔开关且不带路径；空范围在面板侧就被拦住")
+
+            # V9-9 启动 IPC 在途时切文档：启动作废、新任务被立刻取消、不在新文档面板里出现运行块。
+            page.evaluate("() => { window.__fakeAI.taskStart = (...a) => { window.__fakeAI.calls.push({ kind: 'taskStart', args: a }); return new Promise((r) => { window.__resolveStart = r; }); }; }")
+            start_task(page, "在途启动的任务")
+            page.wait_for_timeout(150)
+            ink_load(page, "# 第三篇\n\n又是别的内容。\n", name="第三篇.md")
+            page.wait_for_timeout(200)
+            page.evaluate("() => window.__resolveStart({ ok: true, taskId: 't_fake09' })")
+            page.wait_for_timeout(200)
+            s = run_state(page)
+            assert not s["hasRun"] and s["button"] == "开始" and {"kind": "taskCancel", "args": ["t_fake09"]} in s["calls"], s
+            emit(page, {"taskId": "t_fake09", "type": "done", "text": "[]", "trace": [], "truncated": False, "items": []})
+            page.wait_for_timeout(100)
+            assert not run_state(page)["hasRun"], "作废任务的后续事件不进新文档面板"
+            cases.append("V9-9 启动在途时切文档：启动作废并取消该任务，不在新文档面板出现")
+
+            # V9-10 另一个 AI 往返在途时，任务入口不并发启动（与问答 / 审阅入口同一互斥）。
+            page.evaluate("() => { window.__fakeAI.taskStart = async (...a) => { window.__fakeAI.calls.push({ kind: 'taskStart', args: a }); return { ok: true, taskId: 't_fake10' }; }; }")
+            page.evaluate("() => { window.__fakeAI.document = () => new Promise((r) => { window.__resolveDoc = r; }); }")
+            page.locator('#ai-panel .ai-tab[data-tab="chat"]').click()
+            page.locator("#ai-question").fill("这篇讲了什么？")
+            page.locator("#ai-send").click()
+            page.wait_for_timeout(150)
+            open_task_tab(page)
+            n_before = len(run_state(page)["calls"])
+            start_task(page, "并发启动的任务")
+            page.wait_for_timeout(150)
+            s = run_state(page)
+            assert not s["hasRun"] and len(s["calls"]) == n_before, s
+            page.evaluate("() => window.__resolveDoc({ ok: false, message: 'fake: done' })")
+            page.wait_for_timeout(150)
+            assert not page.locator("#ai-send").is_disabled()
+            cases.append("V9-10 其它 AI 往返在途时任务入口不并发启动")
+
+            # V9-11 任务来源的提案卡没有「重新生成」（重跑语义不成立）；完成文案指到「修改审阅」tab。
+            page.evaluate("() => { window.__fakeAI.document = async () => ({ ok: false, message: 'fake: unsupported' }); }")
+            page.evaluate("() => { window.__fakeAI.taskStart = async () => ({ ok: true, taskId: 't_fake11' }); }")
+            start_task(page, "再来一个")
+            page.wait_for_timeout(150)
+            emit(page, {"taskId": "t_fake11", "type": "done", "text": "[]", "trace": [], "truncated": False,
+                        "items": [{"original": "又是别的内容。", "suggested": "改过的内容。"}, {"original": "只有原文的评论", "reason": "没建议"}]})
+            page.wait_for_timeout(200)
+            s = run_state(page)
+            assert "「修改审阅」tab" in s["text"] and "已加入 1 条修改建议" in s["text"] and "1 条无法在当前文档中定位或没有给出建议" in s["text"], s["text"]
+            regen = page.evaluate("() => Array.from(document.querySelectorAll('#ai-panel .ai-proposal-card[data-proposal]')).map((c) => !!c.querySelector('.ai-regenerate'))")
+            assert regen and regen[-1] is False, "任务卡不提供重新生成"
+            cases.append("V9-11 完成文案指向「修改审阅」tab；任务卡无「重新生成」；只有原文没有建议的条目不进仓库")
 
             assert not errors, errors
         finally:

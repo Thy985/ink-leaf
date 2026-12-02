@@ -10,6 +10,18 @@ const TASK_OUTCOMES = new Set(['ok', 'rejected', 'error']);
 const TASK_TEXT_MAX = 60000;
 const TASK_MAX_ITEMS = 50;
 const TASK_MAX_TRACE = 30;
+// parseReviewItems 对四个字段统一 truncateText(…, 2000)，这里取同一个上界。
+const TASK_ITEM_FIELD_MAX = 2000;
+const TASK_MESSAGE_MAX = 500;
+
+// 生产者侧兜底截断：校验层对超长是整条丢弃，而错误文案 / 模型文本不该因为超长就让用户什么都看不到。
+// 结尾若是被切断的高位代理对就去掉，避免留下半个字符。
+function clip(value, max) {
+  let text = String(value ?? '').slice(0, max);
+  const last = text.charCodeAt(text.length - 1);
+  if (last >= 0xd800 && last <= 0xdbff) text = text.slice(0, -1);
+  return text;
+}
 
 function validTaskGoal(value) {
   if (typeof value !== 'string' || !value.trim()) throw new Error('请输入任务目标');
@@ -52,8 +64,20 @@ function optionalString(value, max, field) {
   return boundedString(value, max, field);
 }
 function nonNegInteger(value, field) {
-  if (!Number.isInteger(value) || value < 0) throw new Error(`任务事件字段无效：${field}`);
+  if (!Number.isInteger(value) || value < 0 || value > Number.MAX_SAFE_INTEGER) throw new Error(`任务事件字段无效：${field}`);
   return value;
+}
+// 与 parseReviewItems 同口径：条目至少有原文或建议之一，四个字段都截到 2000。
+// 校验层不得比生产者更严——否则真实产出的 done 会在 IPC 边界被整条丢掉，面板永远停在「进行中」。
+function validTaskItem(item) {
+  if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error('任务事件字段无效：items');
+  const checked = {};
+  for (const key of ['original', 'suggested', 'position', 'reason']) {
+    const value = optionalString(item[key], TASK_ITEM_FIELD_MAX, key);
+    if (value !== undefined) checked[key] = value;
+  }
+  if (!checked.original && !checked.suggested) throw new Error('任务事件字段无效：items');
+  return checked;
 }
 function nonNegNumber(value, field) {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) throw new Error(`任务事件字段无效：${field}`);
@@ -103,15 +127,8 @@ function validTaskEvent(payload) {
         out.trace = payload.trace.map((entry) => validStepEntry(entry, true));
         if (payload.items !== undefined && payload.items !== null) {
           if (!Array.isArray(payload.items) || payload.items.length > TASK_MAX_ITEMS) throw new Error('任务事件字段无效：items');
-          out.items = payload.items.map((item) => {
-            if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error('任务事件字段无效：items');
-            const checked = { original: boundedString(item.original, 8000, 'original'), suggested: boundedString(item.suggested, 8000, 'suggested') };
-            for (const key of ['position', 'reason']) {
-              const value = optionalString(item[key], key === 'reason' ? 500 : 200, key);
-              if (value !== undefined) checked[key] = value;
-            }
-            return checked;
-          });
+          // 单条不合规只丢这一条，不连带丢掉整条 done（同批其它成果与模型文本不该陪葬）。
+          out.items = payload.items.map((item) => { try { return validTaskItem(item); } catch { return null; } }).filter(Boolean);
         }
         break;
       }
@@ -177,13 +194,13 @@ function createTaskRuntime({ run, send, resolveFolders = () => [] }) {
           onStepFinish: (entry) => emit({ ...base, type: 'step-end', stepIndex: entry.stepIndex, toolName: entry.toolName, label: entry.label, target: entry.target, outcome: entry.outcome, durationMs: entry.durationMs, resultCount: entry.resultCount, reason: entry.reason }),
         });
         if (controller.signal.aborted) {
-          emit({ ...base, type: 'cancelled', text: String(result?.text || ''), steps: Array.isArray(result?.trace) ? result.trace.length : 0 });
+          emit({ ...base, type: 'cancelled', text: clip(result?.text, TASK_TEXT_MAX), steps: Array.isArray(result?.trace) ? result.trace.length : 0 });
           return;
         }
-        emit({ ...base, type: 'done', text: String(result?.text || ''), items: result?.items || null, trace: result?.trace || [], truncated: !!result?.truncatedByStepLimit, notice: result?.notice });
+        emit({ ...base, type: 'done', text: clip(result?.text, TASK_TEXT_MAX), items: result?.items || null, trace: result?.trace || [], truncated: !!result?.truncatedByStepLimit, notice: result?.notice });
       } catch (error) {
         if (controller.signal.aborted) emit({ ...base, type: 'cancelled', text: '', steps: 0 });
-        else emit({ ...base, type: 'error', message: String(error?.message || '任务失败') });
+        else emit({ ...base, type: 'error', message: clip(error?.message || error || '任务失败', TASK_MESSAGE_MAX) });
       } finally {
         if (active?.id === id) active = null;
       }

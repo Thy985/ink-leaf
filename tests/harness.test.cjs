@@ -430,6 +430,9 @@ test('17C: 中断返回已完成部分而不是抛错，trace 保留已完成步
       assert.strictEqual(result.trace.length, 1, '已完成的那一步要保留');
       assert.strictEqual(result.trace[0].outcome, 'ok');
       assert.strictEqual(result.truncatedByStepLimit, false);
+      // 挂起的第二轮请求此后若迟到 resolve，不会被追加进已返回的 trace / text：harness 的 catch 之后
+      // 不持有任何跨轮次回调，结果对象是普通值；这层保护依赖 SDK 的 abort 语义（abort 后 fetch 被 reject），
+      // harness 自身没有可被迟到响应改写的状态。
     });
   });
 });
@@ -463,6 +466,31 @@ test('17C: 单步事件带 label / target / resultCount / 单步耗时，且不�
       // argsDigest 按既有约定保留模型给的检索关键词摘要；17C 新增的 target / label 只描述"对哪儿做的"，不带 query。
       assert.ok(!`${entry.target}${entry.label}`.includes('机密'), '新增字段不能带 query 正文');
       assert.ok(entry.durationMs < 10_000, '是单步耗时而不是累计耗时');
+    });
+  });
+});
+
+test('17C: target 取不到短名时不回显原值（盘符根 / 绝对路径不进 trace）', async () => {
+  await withTempFolder({ 'note.md': '# 笔记\n\n内容。\n' }, async (root) => {
+    await withScriptedServer([
+      toolCallRound('search_folder', { query: '检索', folder: path.parse(root).root }),
+      finalRound(),
+    ], async (baseUrl) => {
+      const { tools, harness, provider } = await mods();
+      const { registry } = tools.createTools({ folders: [root] });
+      const events = [];
+      const result = await harness.runAgent({
+        model: provider.createProvider({ baseUrl, apiKey: 'k' })('mock'),
+        system: '测试',
+        messages: [{ role: 'user', content: '找一下' }],
+        registry,
+        onStepFinish: (entry) => events.push(entry),
+      });
+      assert.ok(!result.cancelled, '未中断');
+      assert.strictEqual(events.length, 1);
+      assert.strictEqual(events[0].outcome, 'rejected', '工具层拒绝盘符根');
+      assert.ok(!('target' in events[0]) || events[0].target === undefined, 'basename 为空就不带 target，不回显原值');
+      assert.ok(!JSON.stringify(events[0]).includes(root), 'trace 里不能出现原始绝对路径');
     });
   });
 });

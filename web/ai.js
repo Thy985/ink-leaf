@@ -27,6 +27,7 @@ const AI_ACTION_LABELS = {
 
 const AI_HISTORY_LIMIT = 20;
 const AI_BUSY_BUTTONS = ['ai-send', 'ai-review-send', 'ai-analyze-btn', 'ai-summarize-btn'];
+const TASK_STEP_OUTCOMES = new Set(['ok', 'rejected', 'error']);
 // 理解型动作只产出回答，不提供"接受"写入，避免用解释文字覆盖原文。
 const AI_READONLY_ACTIONS = new Set(['explain', 'logic']);
 // 文档切换计数：请求返回时若已换文档，结果直接丢弃，避免串到新文档。
@@ -68,6 +69,8 @@ export function resetAIContext(docKey) {
 // 否则面板查旧桶仍显旧卡、正文标记查新桶消失、新提案写进旧桶。
 export function moveAIContext(nextKey) {
   if (typeof nextKey !== 'string' || !nextKey || nextKey === aiDocKey) return;
+  // 前提：另存为 / 首次保存 / 改名只换键、不换内容——所以这里不递增 aiContextVersion、不取消运行中任务，
+  // 任务成果落到新桶与审阅提案一致。若这条路径的语义将来变成「换了一份内容」，版本与任务取消都要回补。
   // 先改键再搬：搬桶会同步通知订阅方（面板按 aiDocKey 重绘），此时键必须已经是新的。
   const previous = aiDocKey;
   aiDocKey = nextKey;
@@ -187,7 +190,7 @@ function createAIPanel() {
           <label><input type="checkbox" id="ai-task-scope-doc" checked> 当前文档</label>
           <label><input type="checkbox" id="ai-task-scope-folders"> 已导入文件夹</label>
         </div>
-        <div class="ai-context-notice">Agent 只读取所选范围、只提出修改建议，不会直接改文档；进行中可随时中断</div>
+        <div class="ai-context-notice">Agent 只读取所选范围、只提出修改建议，不会直接改文档；进行中可随时中断。勾选「当前文档」时，文档正文（超长只发送开头）与文件名会发送到已配置的 AI 服务；勾选「已导入文件夹」时按需检索文件夹里的 Markdown 片段</div>
       </div>
       <div class="ai-tab-page" data-page="analysis">
         <div class="ai-analysis-stale" id="ai-analysis-stale" hidden>
@@ -220,6 +223,7 @@ function createAIPanel() {
   panel.querySelector('#ai-task-start').onclick = () => (aiTask ? cancelAITask() : startAITask());
   panel.querySelector('#ai-task-goal').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !aiTask) startAITask(); });
   // 事件流只在桌面端存在；Web/Android 的面板是空态壳，不订阅。
+  // 订阅在应用生命周期内只做一次、面板不重建，所以不留存取消订阅函数；若将来面板可销毁，这里要补。
   if (typeof window.desktop?.ai?.onTaskEvent === 'function') window.desktop.ai.onTaskEvent(handleAITaskEvent);
   panel.querySelector('[data-tab="analysis"]').onclick = () => switchAITab('analysis');
   panel.querySelector('#ai-send').onclick = () => sendAIQuestion();
@@ -568,16 +572,16 @@ function buildProposalCard(proposal) {
     <div class="ai-proposal-actions">
       <button type="button" class="ai-accept" data-id="${proposal.id}">接受</button>
       <button type="button" class="ai-reject" data-id="${proposal.id}">拒绝</button>
-      <button type="button" class="ai-regenerate" data-action="${proposal.actionKey || ''}">重新生成</button>
+      ${proposal.source === 'task' ? '' : `<button type="button" class="ai-regenerate" data-action="${proposal.actionKey || ''}">重新生成</button>`}
     </div>`;
   card.querySelector('.ai-select').onchange = (e) => setSelectionFromUi(proposal.id, e.target.checked);
   card.querySelector('.ai-accept').onclick = () => acceptAIProposal(proposal);
   card.querySelector('.ai-reject').onclick = () => rejectAIProposal(proposal.id);
-  card.querySelector('.ai-regenerate').onclick = () => {
+  const regenerate = card.querySelector('.ai-regenerate');
+  if (regenerate) regenerate.onclick = () => {
     if (proposal.source === 'review') { runAISelection('rewrite', proposal.original.text); return; }
     runAISelection(proposal.actionKey || 'rewrite', proposal.original.text, aiProposalSelections.get(proposal.id));
-  };
-  return card;
+  };  return card;
 }
 
 // 勾选：pending ↔ selected。正文侧复选框与面板卡复选框都经这里，状态只改一处。
@@ -913,7 +917,7 @@ function formatDuration(ms) {
 async function startAITask() {
   const input = document.getElementById('ai-task-goal');
   const goal = input?.value.trim();
-  if (!goal || aiTask) return;
+  if (!goal || aiTask || aiBusy) return;
   if (!aiProviderConfigured) {
     toast('请先配置 AI 服务');
     return;
@@ -927,11 +931,18 @@ async function startAITask() {
     return;
   }
   const doc = scope.document ? { text: getText(), filename: getFilename() } : null;
+  // 与问答 / 审阅 / 分析同一条守卫：启动 IPC 在途时若切了文档，这次启动作废并立刻取消，
+  // 否则旧文档的任务会在新文档面板里续跑，done 条目还可能按新文档文本定位成功。
+  const version = aiContextVersion;
   let started;
   try {
     started = await window.desktop.ai.taskStart(goal, scope, doc);
   } catch (error) {
     toast(friendlyError(error, '任务启动失败'));
+    return;
+  }
+  if (version !== aiContextVersion) {
+    try { window.desktop?.ai?.taskCancel?.(started?.taskId); } catch { /* 主进程侧已结束：空操作 */ }
     return;
   }
   if (!started?.ok) {
@@ -992,6 +1003,8 @@ function cancelAITask(reason) {
 }
 
 function handleAITaskEvent(event) {
+  // 桥接层已过滤非对象；这里兜底是为了 fake / 未来桥接变化不让一条坏载荷变成未捕获 pageerror。
+  if (!event || typeof event !== 'object') return;
   const task = aiTask;
   if (!task || event.taskId !== task.id || task.version !== aiContextVersion) return;
   if (task.waiting) {
@@ -1020,7 +1033,9 @@ function handleAITaskEvent(event) {
         traceEl.appendChild(li);
         task.stepEls.set(event.stepIndex, li);
       }
-      li.className = `ai-trace-step ai-trace-step-${event.outcome}`;
+      // 桥接层已枚举校验；这里再白名单一次，避免脏值变成一串无效 class。
+      const outcome = TASK_STEP_OUTCOMES.has(event.outcome) ? event.outcome : 'ok';
+      li.className = `ai-trace-step ai-trace-step-${outcome}`;
       const label = TRACE_TOOL_LABELS[event.toolName] || event.label || `未知操作（${event.toolName || '无名称'}）`;
       const meta = [formatDuration(event.durationMs), Number.isInteger(event.resultCount) ? `${event.resultCount} 条结果` : ''].filter(Boolean).join(' · ');
       li.innerHTML = `<code>${escapeHtml(label)}${event.target ? `（${escapeHtml(event.target)}）` : ''}</code>`
@@ -1036,8 +1051,9 @@ function handleAITaskEvent(event) {
       let text = event.notice || '';
       if (Array.isArray(event.items)) {
         const { added, skipped } = addProposalsFromItems(event.items, { source: 'task', labelPrefix: '任务建议', onlyInDocument: true });
+        // 变更卡渲染在「修改审阅」tab（与审阅建议同一套卡），任务 tab 只放轨迹与结论——文案要指对路。
         text += (text ? '\n' : '') + (added
-          ? `已加入 ${added} 条修改建议，请在下方勾选后「应用所选」${skipped ? `；另有 ${skipped} 条无法在当前文档中定位，已忽略` : ''}`
+          ? `已加入 ${added} 条修改建议，请到「修改审阅」tab 勾选后「应用所选」${skipped ? `；另有 ${skipped} 条无法在当前文档中定位或没有给出建议，已忽略` : ''}`
           : '任务没有提出可定位到当前文档的修改建议');
       } else if (event.text) {
         // 没有结构化条目：按回答展示；要保留为文档由用户自己另存为，Agent 不替他写盘。
@@ -1073,7 +1089,8 @@ function addProposalsFromItems(items, { source, actionKey, labelPrefix, onlyInDo
   let skipped = 0;
   const text = onlyInDocument ? getText() : '';
   for (const item of items) {
-    if (onlyInDocument && !text.includes(item.original)) {
+    // 只有原文 + 理由的「评论」条目没有可应用的建议，不进仓库（与审阅 tab 把它当只读卡的口径一致）。
+    if (!item.original || !item.suggested || (onlyInDocument && !text.includes(item.original))) {
       skipped += 1;
       continue;
     }

@@ -11,6 +11,7 @@ const runtime = require('../desktop/ai/task-runtime.cjs');
 
 const DOC = { text: '# 标题\n\n一段正文。\n', filename: '文档.md' };
 const STEP = { stepIndex: 0, toolName: 'search_document', label: '检索当前文档', target: undefined, outcome: 'ok', durationMs: 12, resultCount: 3 };
+const ITEM = { original: '旧句', suggested: '新句', position: '第 1 段', reason: '更简洁' };
 const TICK = () => new Promise((resolve) => setTimeout(resolve, 20));
 
 function makeRuntime(run) {
@@ -247,6 +248,23 @@ test('17C V8: preload 与主进程的任务校验口径一致（事件/goal/scop
     { ...base, type: 'done', text: 'ok', notice: null },
     { ...base, type: 'error' }, { ...base, type: 'cancelled', text: '', steps: 0 }, { ...base, type: 'cancelled', text: '', steps: 1.5 },
     { ...base, taskId: '../x', type: 'error' },
+    // —— 复审 C-1 补的边角：两份副本必须同结论，改一处必须改另一处 ——
+    undefined,
+    { ...base, type: 'step-start', stepIndex: NaN }, { ...base, type: 'step-start', stepIndex: Number.MAX_SAFE_INTEGER + 1 },
+    { ...base, type: 'cancelled', text: '', steps: Number.MAX_SAFE_INTEGER + 1 },
+    { ...base, type: 'done', text: 'x'.repeat(60000), trace: [] },
+    { ...base, type: 'done', text: '', trace: ['x'] },
+    { ...base, type: 'done', text: '', trace: [], items: [] },
+    { ...base, type: 'done', text: '', trace: [], items: ['x'] },
+    { ...base, type: 'done', text: '', trace: [], items: [{ ...ITEM, original: undefined }] },
+    { ...base, type: 'done', text: '', trace: [], items: [{ ...ITEM, suggested: undefined }] },
+    { ...base, type: 'done', text: '', trace: [], items: [{ original: '', suggested: '' }] },
+    { ...base, type: 'done', text: '', trace: [], items: [{ ...ITEM, reason: 'x'.repeat(2000), position: 'y'.repeat(2000) }] },
+    { ...base, type: 'done', text: '', trace: [], items: [{ ...ITEM, reason: 'x'.repeat(2001) }] },
+    { ...base, type: 'done', text: '', trace: [], items: [{ ...ITEM, original: 'a'.repeat(2001), suggested: 'b' }] },
+    { ...base, type: 'done', text: '', trace: [], items: [ITEM, 'x', { ...ITEM, reason: 42 }], extra: 1 },
+    { ...base, type: 'step-end', ...step, target: '😀'.repeat(51) }, { ...base, type: 'step-end', ...step, target: '😀'.repeat(50) },
+    Object.assign(Object.create(null), { ...base, type: 'error', message: 'x'.repeat(500) }),
   ];
   let received = [];
   ai.onTaskEvent((payload) => received.push(payload));
@@ -257,7 +275,10 @@ test('17C V8: preload 与主进程的任务校验口径一致（事件/goal/scop
     listener({}, payload); // (_event, payload)，与 Electron 的调用形状一致
     assert.deepEqual(received[0] ?? null, runtime.validTaskEvent(payload), `两边结论不同：${JSON.stringify(payload)?.slice(0, 90)}`);
   }
-  for (const goal of [undefined, '', '   ', 42, 'x'.repeat(4001), '正常目标']) {
+  // 单条不合规只丢那一条，其余条目与整条 done 保留（复审 A-1：不能因一条把整批成果丢掉）。
+  const mixed = runtime.validTaskEvent({ ...base, type: 'done', text: '', trace: [], items: [ITEM, { ...ITEM, reason: 'x'.repeat(2001) }] });
+  assert.deepEqual(mixed.items, [ITEM]);
+  for (const goal of [undefined, null, '', '   ', 42, 'x'.repeat(4001), 'x'.repeat(4000), '正常目标']) {
     const preloadSide = outcome(() => ai.taskStart(goal, { document: true }, DOC));
     const mainSide = outcome(() => runtime.validTaskGoal(goal));
     assert.equal(preloadSide.ok, mainSide.ok, `goal ${JSON.stringify(goal)?.slice(0, 20)}`);
@@ -271,6 +292,27 @@ test('17C V8: preload 与主进程的任务校验口径一致（事件/goal/scop
   }
   assert.deepEqual(outcome(() => ai.taskCancel('bad')), outcome(() => runtime.validTaskId('bad')));
   assert.equal(outcome(() => ai.taskCancel('t_abcdefgh1')).ok, true);
+});
+
+test('17C V8: parseReviewItems 的产物一定能过两份事件校验（校验层不得比生产者更严）', async () => {
+  const { ai, listeners } = loadPreload();
+  const { parseReviewItems } = await import('../desktop/ai/schema.mjs');
+  const model = JSON.stringify([
+    { original: '只有原文和理由的评论', position: '第 1 段', reason: '长'.repeat(2000) },
+    { suggested: '只有建议', position: '长'.repeat(2000) },
+    { original: '旧', suggested: '新', reason: 'x'.repeat(2000) },
+    { reason: '两者都没有，解析器自己会丢' },
+  ]);
+  const items = parseReviewItems(model);
+  assert.equal(items.length, 3);
+  const payload = { taskId: 't_abcdefgh1', type: 'done', text: model, trace: [], truncated: false, items };
+  const fromMain = runtime.validTaskEvent(payload);
+  assert.ok(fromMain, '主进程侧不得整条丢弃真实产物');
+  assert.deepEqual(fromMain.items, items);
+  const received = [];
+  ai.onTaskEvent((p) => received.push(p));
+  listeners['ai:task:event']({}, fromMain);
+  assert.deepEqual(received[0], fromMain, 'preload 侧不得整条丢弃真实产物');
 });
 
 test('17C V8: main 侧 IPC——未信任 event 被拒；可信 event 透传到 runtime 并按同一口径校验', async () => {

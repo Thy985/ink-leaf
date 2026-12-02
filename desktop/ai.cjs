@@ -612,15 +612,18 @@ async function runTask({ goal, scope, document = null, folders = [], signal, onS
       onStepStart,
       onStepFinish,
     });
-    // 中断时不解析：半截 JSON 解析出来的东西不该被当成建议。
+    // 中断时不解析：半截 JSON 解析出来的东西不该被当成建议。harness 在 abort 后若 SDK 没抛错而是正常 resolve，
+    // result.cancelled 可能为 false，所以这里再按信号判一次。
+    const interrupted = result.cancelled || signal?.aborted;
     const { parseReviewItems } = await import('./ai/schema.mjs');
-    const items = result.cancelled ? null : parseReviewItems(result.text);
+    const items = interrupted ? null : parseReviewItems(result.text);
     return {
-      text: result.text,
+      // 留出 truncateText 追加的截断提示，确保仍在校验层 60000 的上限内。
+      text: truncateText(result.text || '', 59980),
       items: items || null,
       trace: result.trace,
       truncatedByStepLimit: result.truncatedByStepLimit,
-      cancelled: !!result.cancelled,
+      cancelled: !!interrupted,
       notice,
     };
   } catch (error) {

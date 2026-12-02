@@ -125,6 +125,8 @@ const TASK_GOAL_MAX = 4000;
 const TASK_ID_PATTERN = /^t_[a-z0-9]{6,40}$/;
 const TASK_EVENT_TYPES = new Set(['step-start', 'step-end', 'done', 'error', 'cancelled']);
 const TASK_OUTCOMES = new Set(['ok', 'rejected', 'error']);
+// 与 parseReviewItems 同口径（四个字段都截到 2000，至少有原文或建议之一）。
+const TASK_ITEM_FIELD_MAX = 2000;
 function validTaskGoal(value) {
   if (typeof value !== 'string' || !value.trim()) throw new Error('请输入任务目标');
   if (value.length > TASK_GOAL_MAX) throw new Error('任务目标超过 4000 字限制');
@@ -151,6 +153,15 @@ function validTaskString(value, max, field) {
   if (value.length > max) throw new Error(`任务事件字段过长：${field}`);
   return value;
 }
+function validTaskItem(item) {
+  if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error('任务事件字段无效：items');
+  const checked = {};
+  for (const key of ['original', 'suggested', 'position', 'reason']) {
+    if (item[key] !== undefined && item[key] !== null) checked[key] = validTaskString(item[key], TASK_ITEM_FIELD_MAX, key);
+  }
+  if (!checked.original && !checked.suggested) throw new Error('任务事件字段无效：items');
+  return checked;
+}
 function validTaskEvent(payload) {
   if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
   try {
@@ -159,7 +170,7 @@ function validTaskEvent(payload) {
     const stepEntry = (entry, withTiming) => {
       if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw new Error('任务事件字段无效：trace');
       const checked = {
-        stepIndex: Number.isInteger(entry.stepIndex) && entry.stepIndex >= 0 ? entry.stepIndex : (() => { throw new Error('任务事件字段无效：stepIndex'); })(),
+        stepIndex: Number.isInteger(entry.stepIndex) && entry.stepIndex >= 0 && entry.stepIndex <= Number.MAX_SAFE_INTEGER ? entry.stepIndex : (() => { throw new Error('任务事件字段无效：stepIndex'); })(),
         toolName: validTaskString(entry.toolName, 64, 'toolName'),
         outcome: TASK_OUTCOMES.has(entry.outcome) ? entry.outcome : (() => { throw new Error('任务事件字段无效：outcome'); })(),
       };
@@ -170,7 +181,7 @@ function validTaskEvent(payload) {
         if (typeof entry.durationMs !== 'number' || !Number.isFinite(entry.durationMs) || entry.durationMs < 0) throw new Error('任务事件字段无效：durationMs');
         checked.durationMs = entry.durationMs;
         if (entry.resultCount !== undefined) {
-          if (!Number.isInteger(entry.resultCount) || entry.resultCount < 0) throw new Error('任务事件字段无效：resultCount');
+          if (!Number.isInteger(entry.resultCount) || entry.resultCount < 0 || entry.resultCount > Number.MAX_SAFE_INTEGER) throw new Error('任务事件字段无效：resultCount');
           checked.resultCount = entry.resultCount;
         }
       }
@@ -178,7 +189,7 @@ function validTaskEvent(payload) {
     };
     switch (payload.type) {
       case 'step-start': {
-        if (!Number.isInteger(payload.stepIndex) || payload.stepIndex < 0) throw new Error('任务事件字段无效：stepIndex');
+        if (!Number.isInteger(payload.stepIndex) || payload.stepIndex < 0 || payload.stepIndex > Number.MAX_SAFE_INTEGER) throw new Error('任务事件字段无效：stepIndex');
         out.stepIndex = payload.stepIndex;
         break;
       }
@@ -196,14 +207,8 @@ function validTaskEvent(payload) {
         out.trace = payload.trace.map((entry) => stepEntry(entry, true));
         if (payload.items !== undefined && payload.items !== null) {
           if (!Array.isArray(payload.items) || payload.items.length > 50) throw new Error('任务事件字段无效：items');
-          out.items = payload.items.map((item) => {
-            if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error('任务事件字段无效：items');
-            const checked = { original: validTaskString(item.original, 8000, 'original'), suggested: validTaskString(item.suggested, 8000, 'suggested') };
-            for (const [key, max] of [['position', 200], ['reason', 500]]) {
-              if (item[key] !== undefined && item[key] !== null) checked[key] = validTaskString(item[key], max, key);
-            }
-            return checked;
-          });
+          // 单条不合规只丢这一条，不连带丢掉整条 done。
+          out.items = payload.items.map((item) => { try { return validTaskItem(item); } catch { return null; } }).filter(Boolean);
         }
         break;
       }
@@ -212,7 +217,7 @@ function validTaskEvent(payload) {
         break;
       case 'cancelled': {
         out.text = validTaskString(payload.text ?? '', 60000, 'text');
-        if (!Number.isInteger(payload.steps) || payload.steps < 0) throw new Error('任务事件字段无效：steps');
+        if (!Number.isInteger(payload.steps) || payload.steps < 0 || payload.steps > Number.MAX_SAFE_INTEGER) throw new Error('任务事件字段无效：steps');
         out.steps = payload.steps;
         break;
       }

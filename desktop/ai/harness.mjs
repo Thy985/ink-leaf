@@ -66,7 +66,8 @@ function countResults(output) {
 // 不取 query——那是用户文档里的正文片段，trace 会进日志与 UI。
 function targetOf(args) {
   if (!args || typeof args !== 'object') return undefined;
-  if (typeof args.folder === 'string' && args.folder) return path.basename(args.folder) || args.folder;
+  // 取不到短名（如盘符根 basename 为空）就不带 target，而不是回显原值——原值可能是绝对路径。
+  if (typeof args.folder === 'string' && args.folder) return path.basename(args.folder) || undefined;
   if (typeof args.title === 'string' && args.title) return args.title.slice(0, 100);
   return undefined;
 }
