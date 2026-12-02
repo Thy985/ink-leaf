@@ -118,6 +118,117 @@ function validUpdateFilePath(value) {
   if (!/^(?:[A-Za-z]:[\\/]|\\\\|\/)/.test(value)) throw new Error('无效的文件路径');
   return value;
 }
+// 任务运行时（17C）。沙箱 preload 只能 require electron 自带模块，不能 require 本地文件，
+// 所以这里与 desktop/ai/task-runtime.cjs 各写一份；两处口径由 tests/task-runtime.test.cjs 的
+// 一致性用例锁定（同一组输入两边结论必须相同），不让它们悄悄漂移。
+const TASK_GOAL_MAX = 4000;
+const TASK_ID_PATTERN = /^t_[a-z0-9]{6,40}$/;
+const TASK_EVENT_TYPES = new Set(['step-start', 'step-end', 'done', 'error', 'cancelled']);
+const TASK_OUTCOMES = new Set(['ok', 'rejected', 'error']);
+// 与 parseReviewItems 同口径（四个字段都截到 2000，至少有原文或建议之一）。
+const TASK_ITEM_FIELD_MAX = 2000;
+function validTaskGoal(value) {
+  if (typeof value !== 'string' || !value.trim()) throw new Error('请输入任务目标');
+  if (value.length > TASK_GOAL_MAX) throw new Error('任务目标超过 4000 字限制');
+  return value;
+}
+function validTaskScope(value) {
+  if (value === undefined || value === null) return { document: true, folders: false };
+  if (typeof value !== 'object' || Array.isArray(value)) throw new Error('无效的任务范围');
+  const out = { document: true, folders: false };
+  for (const key of Object.keys(value)) {
+    if (key !== 'document' && key !== 'folders') throw new Error('无效的任务范围');
+    if (typeof value[key] !== 'boolean') throw new Error('无效的任务范围');
+    out[key] = value[key];
+  }
+  if (!out.document && !out.folders) throw new Error('任务范围不能为空');
+  return out;
+}
+function validTaskId(value) {
+  if (typeof value !== 'string' || !TASK_ID_PATTERN.test(value)) throw new Error('无效的任务标识');
+  return value;
+}
+function validTaskString(value, max, field) {
+  if (typeof value !== 'string') throw new Error(`任务事件字段无效：${field}`);
+  if (value.length > max) throw new Error(`任务事件字段过长：${field}`);
+  return value;
+}
+function validTaskItem(item) {
+  if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error('任务事件字段无效：items');
+  const checked = {};
+  for (const key of ['original', 'suggested', 'position', 'reason']) {
+    if (item[key] !== undefined && item[key] !== null) checked[key] = validTaskString(item[key], TASK_ITEM_FIELD_MAX, key);
+  }
+  if (!checked.original && !checked.suggested) throw new Error('任务事件字段无效：items');
+  return checked;
+}
+function validTaskEvent(payload) {
+  if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return null;
+  try {
+    const out = { taskId: validTaskId(payload.taskId), type: payload.type };
+    if (!TASK_EVENT_TYPES.has(payload.type)) return null;
+    const stepEntry = (entry, withTiming) => {
+      if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw new Error('任务事件字段无效：trace');
+      const checked = {
+        stepIndex: Number.isInteger(entry.stepIndex) && entry.stepIndex >= 0 && entry.stepIndex <= Number.MAX_SAFE_INTEGER ? entry.stepIndex : (() => { throw new Error('任务事件字段无效：stepIndex'); })(),
+        toolName: validTaskString(entry.toolName, 64, 'toolName'),
+        outcome: TASK_OUTCOMES.has(entry.outcome) ? entry.outcome : (() => { throw new Error('任务事件字段无效：outcome'); })(),
+      };
+      for (const [key, max] of [['label', 100], ['target', 100], ['reason', 200]]) {
+        if (entry[key] !== undefined && entry[key] !== null) checked[key] = validTaskString(entry[key], max, key);
+      }
+      if (withTiming) {
+        if (typeof entry.durationMs !== 'number' || !Number.isFinite(entry.durationMs) || entry.durationMs < 0) throw new Error('任务事件字段无效：durationMs');
+        checked.durationMs = entry.durationMs;
+        if (entry.resultCount !== undefined) {
+          if (!Number.isInteger(entry.resultCount) || entry.resultCount < 0 || entry.resultCount > Number.MAX_SAFE_INTEGER) throw new Error('任务事件字段无效：resultCount');
+          checked.resultCount = entry.resultCount;
+        }
+      }
+      return checked;
+    };
+    switch (payload.type) {
+      case 'step-start': {
+        if (!Number.isInteger(payload.stepIndex) || payload.stepIndex < 0 || payload.stepIndex > Number.MAX_SAFE_INTEGER) throw new Error('任务事件字段无效：stepIndex');
+        out.stepIndex = payload.stepIndex;
+        break;
+      }
+      case 'step-end': {
+        const entry = stepEntry(payload, true);
+        Object.assign(out, entry);
+        if (payload.text !== undefined && payload.text !== null) out.text = validTaskString(payload.text, 60000, 'text');
+        break;
+      }
+      case 'done': {
+        out.text = validTaskString(payload.text ?? '', 60000, 'text');
+        out.truncated = payload.truncated === true;
+        if (payload.notice !== undefined && payload.notice !== null) out.notice = validTaskString(payload.notice, 500, 'notice');
+        if (!Array.isArray(payload.trace) || payload.trace.length > 30) throw new Error('任务事件字段无效：trace');
+        out.trace = payload.trace.map((entry) => stepEntry(entry, true));
+        if (payload.items !== undefined && payload.items !== null) {
+          if (!Array.isArray(payload.items) || payload.items.length > 50) throw new Error('任务事件字段无效：items');
+          // 单条不合规只丢这一条，不连带丢掉整条 done。
+          out.items = payload.items.map((item) => { try { return validTaskItem(item); } catch { return null; } }).filter(Boolean);
+        }
+        break;
+      }
+      case 'error':
+        out.message = validTaskString(payload.message ?? '任务失败', 500, 'message');
+        break;
+      case 'cancelled': {
+        out.text = validTaskString(payload.text ?? '', 60000, 'text');
+        if (!Number.isInteger(payload.steps) || payload.steps < 0 || payload.steps > Number.MAX_SAFE_INTEGER) throw new Error('任务事件字段无效：steps');
+        out.steps = payload.steps;
+        break;
+      }
+      default:
+        return null;
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
 contextBridge.exposeInMainWorld('desktop', Object.freeze({
   perform(action, snapshot, params) { return ipcRenderer.invoke('desktop:perform', validAction(action), snapshot, validParams(params)); },
   search(query, options) { return ipcRenderer.invoke('desktop:search', validSearchQuery(query), validSearchOptions(options)); },
@@ -151,6 +262,19 @@ contextBridge.exposeInMainWorld('desktop', Object.freeze({
     links(query) { return ipcRenderer.invoke('ai:links', validLinkQuery(query)); },
     saveProvider(config) { return ipcRenderer.invoke('ai:provider:save', validProviderConfig(config)); },
     clearProvider() { return ipcRenderer.invoke('ai:provider:clear'); },
+    // 任务（17C）：goal ≤ 4000 字；scope 只认两个布尔开关；回调只收经 schema 校验的事件。
+    taskStart(goal, scope, document) { return ipcRenderer.invoke('ai:task:start', validTaskGoal(goal), validTaskScope(scope), scope?.document === false ? null : validAiDocument(document)); },
+    taskCancel(taskId) { return ipcRenderer.invoke('ai:task:cancel', validTaskId(taskId)); },
+    onTaskEvent(callback) {
+      if (typeof callback !== 'function') throw new TypeError('callback 必须是函数');
+      const listener = (_event, payload) => {
+        const checked = validTaskEvent(payload);
+        // 主进程这边拼错的事件直接丢弃，不把半合法对象交给面板。
+        if (checked) callback(checked);
+      };
+      ipcRenderer.on('ai:task:event', listener);
+      return () => ipcRenderer.removeListener('ai:task:event', listener);
+    },
   }),
   update: Object.freeze({
     check() { return ipcRenderer.invoke('update:check'); },

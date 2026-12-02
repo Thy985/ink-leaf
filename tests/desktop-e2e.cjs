@@ -405,7 +405,7 @@ const releaseServer=http.createServer((req,res)=>{
   const envText=await fs.readFile(path.join(ROOT,'.env'),'utf8').catch(()=>null);
   const envVars={};for(const line of (envText||'').split(/\r?\n/)){if(!line.trim()||line.trim().startsWith('#'))continue;const m=/^\s*([A-Z_]+)\s*=\s*(.*?)\s*$/.exec(line);if(m)envVars[m[1]]=m[2].replace(/^['"]|['"]$/g,'');}
   const envAI=envVars.INKSTONE_AI_BASE_URL&&envVars.INKSTONE_AI_MODEL&&envVars.INKSTONE_AI_API_KEY?{name:'e2e (.env)',baseUrl:envVars.INKSTONE_AI_BASE_URL,model:envVars.INKSTONE_AI_MODEL,apiKey:envVars.INKSTONE_AI_API_KEY}:null;
-  if(!envAI){console.log('SKIP R1 真实 Provider 走查：.env 缺少 INKSTONE_AI_BASE_URL / INKSTONE_AI_MODEL / INKSTONE_AI_API_KEY');}
+  if(!envAI){console.log('SKIP R1 真实 Provider 走查：.env 缺少 INKSTONE_AI_BASE_URL / INKSTONE_AI_MODEL / INKSTONE_AI_API_KEY');console.log('SKIP R2 任务运行时走查：前置 R1 未执行（.env 缺键）');}
   else{
    // 经真实 UI 路径配置：设置对话框 → IPC saveProvider → 渲染层 aiProviderConfigured 刷新。
    // （直接调 saveProvider IPC 不会刷新渲染层状态，选区工具栏仍会提示"配置 AI 服务后可用"。）
@@ -440,6 +440,8 @@ const releaseServer=http.createServer((req,res)=>{
     await delay(300);
    }
    if(r1==='pending')throw Error('R1: 60s 内未出现提案卡');
+   // R2 嵌在 R1 成功路径里：前置不满足时也要在日志里留一行，避免「44/44」被误读成 R2 跑过。
+   if(r1!=='ok')console.log('SKIP R2 任务运行时走查：前置 R1 未通过（'+r1+'）');
    if(r1==='ok'){
     const before=await md();
     const snap=await page.evaluate(()=>({cards:[...document.querySelectorAll('.ai-proposal-card[data-proposal]')].map(c=>({id:c.dataset.id,status:c.dataset.status,checked:c.querySelector('.ai-select').checked,suggested:c.querySelector('.ai-proposal-suggested').textContent,original:c.querySelector('.ai-proposal-original').textContent})),markers:document.querySelectorAll('#proposal-layer .proposal-marker').length,blocks:document.querySelectorAll('#editor .block[data-proposal]').length,bar:document.getElementById('ai-confirm-count').textContent}));
@@ -453,6 +455,39 @@ const releaseServer=http.createServer((req,res)=>{
     await page.locator('#editor').click({position:{x:5,y:5}});await page.keyboard.press('Control+z');await delay(200);
     assert.equal(await md(),before,'一次撤销整体回退');
     ok('R1 真实 Provider：选区→改写→两处提案→勾选→应用→撤销（.env）');
+    // R2 任务运行时（17C）：真实 Provider。start → 事件流 → done（建议卡或整段文本）；再 start 后中断 → cancelled。
+    // 不断言一定有 step-start：小模型可能不调工具直接作答（计划文档「风险」一节）。
+    await page.locator('#ai-panel .ai-tab[data-tab="task"]').click();
+    const r2State=()=>page.evaluate(()=>{const run=[...document.querySelectorAll('#ai-task-messages .ai-task-run')].at(-1);return run?{state:run.dataset.state,status:run.querySelector('#ai-task-status').textContent,text:run.querySelector('#ai-task-text').textContent,trace:run.querySelectorAll('#ai-task-trace > li').length,cards:[...document.querySelectorAll('#ai-panel .ai-proposal-card[data-proposal] .ai-proposal-action')].map((n)=>n.textContent)}:null;});
+    await page.locator('#ai-task-goal').fill('把第一段改得更简洁，针对第一段给出一条修改建议');
+    await page.locator('#ai-task-start').click();await delay(300);
+    assert.equal(await page.locator('#ai-task-start').textContent(),'中断','任务进行中按钮为「中断」');
+    let r2=null;const t2=Date.now();
+    while(Date.now()-t2<120000){r2=await r2State();if(r2&&r2.state!=='running')break;await delay(500);}
+    assert.ok(r2,'R2: 运行块存在');
+    if(r2.state==='error'&&UNREACHABLE.test(r2.text||'')){console.log('SKIP R2 provider unreachable: '+String(r2.text).replace(/sk-[A-Za-z0-9_-]+/g,'sk-***'));}
+    else{
+     assert.equal(r2.state,'done','R2: 任务完成（state='+r2.state+'，'+r2.text+'）');
+     assert.ok(/^完成 · \d+ 步 · 用时 \d+ 秒/.test(r2.status),'R2: 状态摘要含步数与用时：'+r2.status);
+     assert.ok(r2.cards.includes('任务建议 1')||/另存为/.test(r2.text),'R2: 成果是提案卡或整段文本');
+     assert.equal(await md(),before,'R2: 任务不写文档');
+     // 中断段：启动后若在中断前就已结束（Provider 报错 / 秒回），只对已映射的 Provider 文案 SKIP，其余照常 FAIL 并带出面板文案。
+     const startThenCancel=async(goal)=>{await page.locator('#ai-task-goal').fill(goal);await page.locator('#ai-task-start').click();await delay(400);
+       const s=await r2State();if(s.state!=='running')return s;
+       await page.locator('#ai-task-start').click();await delay(300);return r2State();};
+     const r2c=await startThenCancel('再跑一个用来测试中断');
+     if(r2c.state==='error'&&UNREACHABLE.test(r2c.text||'')){console.log('SKIP R2 provider unreachable（中断段）: '+String(r2c.text).replace(/sk-[A-Za-z0-9_-]+/g,'sk-***'));}
+     else{
+     assert.equal(r2c.state,'cancelled','R2: 中断后标记已中断（state='+r2c.state+'，'+r2c.text+'）');assert.ok(/^已中断 · 保留 \d+ 步/.test(r2c.status),r2c.status);
+     await delay(2500);assert.equal((await r2State()).state,'cancelled','R2: 迟到的事件不覆盖已中断状态');
+     // 中断后主进程释放了单任务名额：下一个 start 不被拒绝。
+     await page.locator('#ai-task-goal').fill('第三个任务只用来验证名额已释放');await page.locator('#ai-task-start').click();await delay(300);
+     assert.equal(await page.locator('#toast').evaluate(e=>e.classList.contains('show')?e.textContent:''),'','R2: 中断后可再次启动任务');
+     assert.equal(await page.locator('#ai-task-start').textContent(),'中断','R2: 第三个任务确实进入运行态（名额已释放）');
+     await page.locator('#ai-task-start').click();await delay(300);assert.equal((await r2State()).state,'cancelled');
+     ok('R2 任务运行时：start→事件流→done（成果为提案/文本）；中断保留并释放名额（.env）');
+     }
+    }
    }
    }finally{
     // 无论断言是否通过都清掉临时实例里的凭据；外层 finally 再删整个临时目录。

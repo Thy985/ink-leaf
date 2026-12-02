@@ -603,6 +603,14 @@ app.whenReady().then(async () => {
     catch (error) { return { ok: false, message: error.message || '配置保存失败' }; }
   });
   ipcMain.handle('ai:provider:clear', async (event) => { if (!isTrusted(event)) return { ok: false }; try { return { ok: true, status: await ai.clearProviderConfig() }; } catch (error) { return { ok: false, message: error.message || '配置清除失败' }; } });
+  // 任务运行时（17C）：主进程只做接线——信任校验、事件出口、文件夹来源都在这里固定。
+  // 渲染层给不了路径：scope.folders 只是一个开关，真正检索哪些文件夹由 sessionState 决定。
+  const taskRuntime = ai.createTaskRuntime({
+    send: (channel, payload) => { if (win && !win.isDestroyed()) win.webContents.send(channel, payload); },
+    resolveFolders: () => sessionState?.folders || [],
+  });
+  ipcMain.handle('ai:task:start', (event, goal, scope, document) => taskRuntime.start(goal, scope, { trusted: isTrusted(event), document }));
+  ipcMain.handle('ai:task:cancel', (event, taskId) => taskRuntime.cancel(taskId, { trusted: isTrusted(event) }));
   // 全文搜索：跨已导入文件夹的纯内存扫描
   ipcMain.handle('desktop:search', async (event, query, options) => {
     if (!isTrusted(event)) return { ok: false, message: '不受信任的搜索请求' };

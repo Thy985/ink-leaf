@@ -31,7 +31,7 @@
 
 **合并前必须通过**：`npm run check && npm test`；凡触及 Electron 行为的改动再加 `npm run test:desktop`（Windows 真机）。
 
-Python 网页回归（`tests/web/*.py`）：先 `python3 -m pip install -r tests/web/requirements.txt`、`python3 -m playwright install chromium`，保持 `npm run start:web` 运行，再逐个执行 `smoke_test.py`、`advanced_test.py`、`controls_test.py`、`v04_test.py` … `v09_test.py`、`issues_16_30_test.py`、`issue52_test.py`、`issue52_contract_test.py`、`inline_marker_stage1_test.py`、`inline_marker_decoration_test.py`、`immersive_api_test.py`、`multi_doc_state_test.py`、`dual_view_test.py`、`proposals_test.py`、`mobile_test.py`。可用 `CHROMIUM_PATH` / `INKSTONE_WEB_URL` 指定浏览器与地址；输出只写忽略目录 `test-results/`。AI 只在桌面端，但提案仓库 / 面板卡 / 正文标记是共享渲染层——`proposals_test.py` 用 `inktest.install_fake_ai` 只伪造 `window.desktop` 这一个 IPC 边界（含桌面启动路径的空实现），其上全部走真实路径；伪造边界之外的东西不得伪造，伪造面要变就在 fake 里补显式空实现并写明原因，不在 `app.js` 加测试分支。模拟事件不等于真实中文输入法走查（见 `docs/ime-checklist.md`）。
+Python 网页回归（`tests/web/*.py`）：先 `python3 -m pip install -r tests/web/requirements.txt`、`python3 -m playwright install chromium`，保持 `npm run start:web` 运行，再逐个执行 `smoke_test.py`、`advanced_test.py`、`controls_test.py`、`v04_test.py` … `v09_test.py`、`issues_16_30_test.py`、`issue52_test.py`、`issue52_contract_test.py`、`inline_marker_stage1_test.py`、`inline_marker_decoration_test.py`、`immersive_api_test.py`、`multi_doc_state_test.py`、`dual_view_test.py`、`proposals_test.py`、`task_runtime_test.py`、`mobile_test.py`。可用 `CHROMIUM_PATH` / `INKSTONE_WEB_URL` 指定浏览器与地址；输出只写忽略目录 `test-results/`。AI 只在桌面端，但提案仓库 / 面板卡 / 正文标记 / 任务轨迹是共享渲染层——`proposals_test.py` 与 `task_runtime_test.py` 用 `inktest.install_fake_ai` 只伪造 `window.desktop` 这一个 IPC 边界（含桌面启动路径的空实现；任务事件只能经 fake 的 `emit` 注入），其上全部走真实路径；伪造边界之外的东西不得伪造，伪造面要变就在 fake 里补显式空实现并写明原因，不在 `app.js` 加测试分支。模拟事件不等于真实中文输入法走查（见 `docs/ime-checklist.md`）。
 
 ## 仓库布局
 
@@ -47,7 +47,7 @@ Python 网页回归（`tests/web/*.py`）：先 `python3 -m pip install -r tests
 
 ## 架构不变量（改动前必读）
 
-**受限桥接**。渲染层没有 Node 集成，全部原生能力经 `window.desktop`（`preload.cjs` 冻结对象）。新增能力必须三处齐全：`ACTIONS` 白名单（或独立通道）、`validXxx` 入参校验（类型/长度/枚举）、主进程侧 `isTrusted(event)` 与主进程自身的边界校验。图片、导出、AI、更新各自走独立通道，不改文档流水线的快照契约。
+**受限桥接**。渲染层没有 Node 集成，全部原生能力经 `window.desktop`（`preload.cjs` 冻结对象）。新增能力必须三处齐全：`ACTIONS` 白名单（或独立通道）、`validXxx` 入参校验（类型/长度/枚举）、主进程侧 `isTrusted(event)` 与主进程自身的边界校验。preload 在沙箱里只能 `require` electron 自带模块，不能 `require` 本地文件——所以 preload 与主进程各带一份校验（`validLinkQuery`、任务事件校验都是先例），两处口径靠单测的一致性用例锁住，改一处必须改另一处。图片、导出、AI、更新各自走独立通道，不改文档流水线的快照契约。
 
 **渲染层安全**。HTML 一律经 DOMPurify 过滤：不执行脚本、表单、iframe、嵌入媒体与任意样式；不开放 `file://`。网络图片仅 https 且点击后加载；本地图仅限文档同目录、扩展名与文件头（魔数）一致、≤ 5 MB，以 data URL 送达。
 

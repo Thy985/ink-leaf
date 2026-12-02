@@ -1,5 +1,6 @@
 // Agent Harness：把「模型 → 工具 → 观察 → 再问模型」的循环交给 Vercel AI SDK，
 // 我们只负责三件 SDK 不提供的事：工具执行前的守卫、每步的 trace、以及步数上限。
+import path from 'node:path';
 import { generateText, tool, jsonSchema, stepCountIs } from 'ai';
 import { digestArgs } from './schema.mjs';
 import { guard } from './tools.mjs';
@@ -50,6 +51,27 @@ function classifyStep(step) {
   return { outcome: 'ok' };
 }
 
+// 工具返回里的结果条数：各工具都以 results / backlinks / broken 数组承载"找到了多少"。
+// 取不到就不带这个字段——面板显示"结果条数未知"比显示一个编出来的 0 诚实。
+function countResults(output) {
+  if (Array.isArray(output)) return output.length;
+  if (!output || typeof output !== 'object') return undefined;
+  for (const key of ['results', 'backlinks', 'broken']) {
+    if (Array.isArray(output[key])) return output[key].length;
+  }
+  return undefined;
+}
+
+// 轨迹条目要能显示"对哪儿做的"：文件夹取 basename，文档取 title 参数。
+// 不取 query——那是用户文档里的正文片段，trace 会进日志与 UI。
+function targetOf(args) {
+  if (!args || typeof args !== 'object') return undefined;
+  // 取不到短名（如盘符根 basename 为空）就不带 target，而不是回显原值——原值可能是绝对路径。
+  if (typeof args.folder === 'string' && args.folder) return path.basename(args.folder) || undefined;
+  if (typeof args.title === 'string' && args.title) return args.title.slice(0, 100);
+  return undefined;
+}
+
 /**
  * 跑一轮带工具的问答。
  *
@@ -60,47 +82,76 @@ function classifyStep(step) {
  * @param {object} options.registry       工具注册表（tools.mjs）
  * @param {number} [options.maxSteps]     工具循环步数上限
  * @param {number} [options.temperature]
- * @returns {{text: string, steps: number, toolCalls: number, usage: object, trace: Array}}
+ * @param {AbortSignal} [options.signal]  中断信号：透传给 SDK；中断后返回已完成部分而非抛错
+ * @param {Function} [options.onStepStart]  (step) => void，每步开始（面板的「正在做什么」）
+ * @param {Function} [options.onStepFinish] (entry) => void，每步结束，entry 与 trace 条目同形
+ * @returns {{text: string, steps: number, toolCalls: number, usage: object, trace: Array, truncatedByStepLimit: boolean, cancelled?: boolean}}
  */
-export async function runAgent({ model, system, messages, registry = {}, maxSteps = DEFAULT_MAX_STEPS, temperature = 0.2 } = {}) {
+export async function runAgent({ model, system, messages, registry = {}, maxSteps = DEFAULT_MAX_STEPS, temperature = 0.2, signal, onStepStart, onStepFinish } = {}) {
   const trace = [];
-  const startedAt = Date.now();
-
-  const result = await generateText({
-    model,
-    system,
-    messages,
-    tools: toSdkTools(registry),
-    stopWhen: stepCountIs(maxSteps),
-    temperature,
-    // 关掉 SDK 的重试：原先的实现不做重试，用户看到「立刻失败并给出中文原因」。
-    // SDK 默认会重试 2 次，让 401/429 这类确定性错误白等十几秒，也会把真实原因包进 AI_RetryError。
-    maxRetries: 0,
-    onStepFinish(step) {
-      const { outcome, reason } = classifyStep(step);
-      for (const call of step.toolCalls || []) {
-        trace.push({
-          stepIndex: trace.length,
-          toolName: call.toolName,
-          argsDigest: digestArgs(call.input ?? call.args),
-          durationMs: Date.now() - startedAt,
-          outcome,
-          ...(reason ? { reason } : {}),
-        });
-      }
-    },
-  });
-
-  // 达到步数上限时 SDK 只是停下，不会报错；这里显式告知调用方，
-  // 避免把「没答完」当成「答完了」呈现给用户。
-  const hitStepLimit = result.steps?.length >= maxSteps && (result.steps.at(-1)?.toolCalls?.length || 0) > 0;
-
-  return {
-    text: result.text,
-    steps: result.steps?.length || 0,
-    toolCalls: result.toolCalls?.length || 0,
-    usage: result.usage || {},
-    trace,
-    truncatedByStepLimit: hitStepLimit,
+  let stepStartedAt = Date.now();
+  let finishedText = '';
+  const recordStep = (step, outcome, reason) => {
+    for (const call of step.toolCalls || []) {
+      const entry = {
+        stepIndex: trace.length,
+        toolName: call.toolName,
+        label: registry[call.toolName]?.label || '',
+        argsDigest: digestArgs(call.input ?? call.args),
+        // 单步耗时（17C）：面板要显示"这一步用了多久"，累计耗时没有这个含义。
+        durationMs: Date.now() - stepStartedAt,
+        outcome,
+        ...(reason ? { reason } : {}),
+        ...(targetOf(call.input ?? call.args) !== undefined ? { target: targetOf(call.input ?? call.args) } : {}),
+      };
+      const count = countResults(step.toolResults?.find((result) => result?.toolName === call.toolName)?.output);
+      if (count !== undefined) entry.resultCount = count;
+      trace.push(entry);
+      if (typeof onStepFinish === 'function') onStepFinish(entry);
+    }
   };
+
+  try {
+    const result = await generateText({
+      model,
+      system,
+      messages,
+      tools: toSdkTools(registry),
+      stopWhen: stepCountIs(maxSteps),
+      temperature,
+      ...(signal ? { abortSignal: signal } : {}),
+      // 关掉 SDK 的重试：原先的实现不做重试，用户看到「立刻失败并给出中文原因」。
+      // SDK 默认会重试 2 次，让 401/429 这类确定性错误白等十几秒，也会把真实原因包进 AI_RetryError。
+      maxRetries: 0,
+      onStepStart(step) {
+        stepStartedAt = Date.now();
+        if (typeof onStepStart === 'function') onStepStart(step);
+      },
+      onStepFinish(step) {
+        finishedText += step.text ? `${step.text}\n` : '';
+        const { outcome, reason } = classifyStep(step);
+        recordStep(step, outcome, reason);
+      },
+    });
+
+    // 达到步数上限时 SDK 只是停下，不会报错；这里显式告知调用方，
+    // 避免把「没答完」当成「答完了」呈现给用户。
+    const hitStepLimit = result.steps?.length >= maxSteps && (result.steps.at(-1)?.toolCalls?.length || 0) > 0;
+
+    return {
+      text: result.text,
+      steps: result.steps?.length || 0,
+      toolCalls: result.toolCalls?.length || 0,
+      usage: result.usage || {},
+      trace,
+      truncatedByStepLimit: hitStepLimit,
+    };
+  } catch (error) {
+    // 用户中断不是错误：已完成的步骤与文本都还在，如实返回并标记 cancelled。
+    // 判定以信号为准而不是错误名——不同传输层对 abort 抛的名字不保证一致。
+    if (signal?.aborted) {
+      return { text: finishedText.trim(), steps: trace.length, toolCalls: trace.length, usage: {}, trace, truncatedByStepLimit: false, cancelled: true };
+    }
+    throw error;
+  }
 }
