@@ -51,6 +51,8 @@ async function withScriptedServer(rounds, run) {
       requests.push(parsed);
       const script = rounds[Math.min(round, rounds.length - 1)];
       round += 1;
+      // 17C：hang 轮永不响应，用来模拟"模型还在想"时用户按下中断。
+      if (script.hang) return;
       const { status = 200, payload } = script(parsed, round);
       res.writeHead(status, { 'content-type': 'application/json' });
       res.end(JSON.stringify(payload));
@@ -399,4 +401,68 @@ test('H0: ai.cjs 仍导出既有能力且可被 CommonJS 直接 require', () => 
     assert.strictEqual(typeof ai[name], 'function', `${name} 应当是函数`);
   }
   assert.strictEqual(ai.getAvailableActions().length, 5, '选区动作仍应是五个');
+});
+
+// ---------------------------------------------------------------------------
+// 8. 17C：abort 与单步事件
+// ---------------------------------------------------------------------------
+
+test('17C: 中断返回已完成部分而不是抛错，trace 保留已完成步骤', async () => {
+  await withTempFolder({ 'note.md': '# 笔记\n\n这是一段关于检索的内容。\n' }, async (root) => {
+    await withScriptedServer([
+      toolCallRound('search_folder', { query: '检索' }),
+      { hang: true },
+    ], async (baseUrl) => {
+      const { tools, harness, provider } = await mods();
+      const { registry } = tools.createTools({ folders: [root] });
+      const controller = new AbortController();
+      // 第一步完成（工具结果已回填、下一轮请求正挂在网关上）的瞬间用户按下中断。
+      const result = await harness.runAgent({
+        model: provider.createProvider({ baseUrl, apiKey: 'k' })('mock'),
+        system: '测试',
+        messages: [{ role: 'user', content: '找一下检索相关内容' }],
+        registry,
+        signal: controller.signal,
+        onStepFinish: () => controller.abort(),
+      });
+      assert.strictEqual(controller.signal.aborted, true);
+      assert.strictEqual(result.cancelled, true, '应当标记为已中断');
+      assert.strictEqual(result.trace.length, 1, '已完成的那一步要保留');
+      assert.strictEqual(result.trace[0].outcome, 'ok');
+      assert.strictEqual(result.truncatedByStepLimit, false);
+    });
+  });
+});
+
+test('17C: 单步事件带 label / target / resultCount / 单步耗时，且不含正文', async () => {
+  await withTempFolder({ 'note.md': '# 笔记\n\n这是一段关于机密检索的内容。\n' }, async (root) => {
+    await withScriptedServer([
+      toolCallRound('search_folder', { query: '机密', folder: root }),
+      finalRound(),
+    ], async (baseUrl) => {
+      const { tools, harness, provider } = await mods();
+      const { registry } = tools.createTools({ folders: [root] });
+      const events = [];
+      const started = [];
+      const result = await harness.runAgent({
+        model: provider.createProvider({ baseUrl, apiKey: 'k' })('mock'),
+        system: '测试',
+        messages: [{ role: 'user', content: '查机密' }],
+        registry,
+        onStepStart: (step) => started.push(step),
+        onStepFinish: (entry) => events.push(entry),
+      });
+      assert.strictEqual(started.length, result.steps, '每一步都有 step-start');
+      assert.strictEqual(events.length, 1);
+      const entry = events[0];
+      assert.strictEqual(entry.toolName, 'search_folder');
+      assert.strictEqual(entry.label, '检索文件夹');
+      assert.strictEqual(entry.target, path.basename(root), 'target 是文件夹 basename');
+      assert.strictEqual(entry.resultCount, 1, '命中一篇文档');
+      assert.strictEqual(entry.durationMs, result.trace[0].durationMs, '事件与 trace 同形');
+      // argsDigest 按既有约定保留模型给的检索关键词摘要；17C 新增的 target / label 只描述"对哪儿做的"，不带 query。
+      assert.ok(!`${entry.target}${entry.label}`.includes('机密'), '新增字段不能带 query 正文');
+      assert.ok(entry.durationMs < 10_000, '是单步耗时而不是累计耗时');
+    });
+  });
 });

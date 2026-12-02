@@ -63,6 +63,11 @@ _FAKE_AI = r"""
       summarize: async () => ({ ok: false, message: 'fake: unsupported' }),
       saveProvider: async () => ({ ok: true, status: { configured: true, name: 'fake', baseUrl: 'https://fake.invalid/v1', model: 'fake-model' } }),
       clearProvider: async () => ({ ok: true, status: { configured: false } }),
+      // 17C task runtime: exactly the preload surface. Events enter the renderer only through
+      // store.emit(payload) — the one place a test plays the main process.
+      taskStart: async (...args) => answer('taskStart', args) || { ok: true, taskId: 't_fake01' },
+      taskCancel: async (...args) => answer('taskCancel', args) || { ok: true },
+      onTaskEvent: (callback) => { store.emit = (payload) => callback(payload); return () => {}; },
     },
   };
 })();

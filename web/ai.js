@@ -36,6 +36,8 @@ let aiAnalysisSnapshot = null;
 let aiAnalysisMode = null;
 let aiAnalysisStale = false;
 const ANALYSIS_PLACEHOLDER = '<div class="ai-analysis-placeholder">点击上方按钮分析当前文档</div>';
+// 任务运行时（17C）：同一时间最多一个任务；事件按 taskId + 文档版本双重校验，串台的直接丢弃。
+let aiTask = null; // { id, version, run, waiting, steps, trace, text, timer, startedAt, stepEls: Map }
 
 // 切换文档时清空问答、审阅、文档分析与待处理提案，避免旧文档的数据串到新文档。
 // docKey 是新文档的键；清掉的是离开的那份文档的提案桶，再切到新桶。
@@ -44,6 +46,8 @@ export function resetAIContext(docKey) {
   aiConversation = [];
   aiProposalSelections.clear();
   clearProposals(aiDocKey);
+  // 任务针对的是旧文档：让它跑完只会把提案写进错误的桶，切文档即中断。
+  cancelAITask('已切换文档，任务已中断');
   if (typeof docKey === 'string' && docKey) aiDocKey = docKey;
   aiAnalysisSnapshot = null;
   aiAnalysisMode = null;
@@ -51,9 +55,12 @@ export function resetAIContext(docKey) {
   const chat = document.getElementById('ai-messages');
   const review = document.getElementById('ai-review-messages');
   const analysis = document.getElementById('ai-analysis-content');
+  const task = document.getElementById('ai-task-messages');
   if (chat) chat.innerHTML = '';
   if (review) review.innerHTML = '';
+  if (task) task.innerHTML = '';
   if (analysis) analysis.innerHTML = ANALYSIS_PLACEHOLDER;
+  setTaskRunning(false);
   hideSelectionToolbar();
 }
 
@@ -150,6 +157,7 @@ function createAIPanel() {
     <div class="ai-panel-tabs">
       <button type="button" class="ai-tab active" data-tab="chat">问答</button>
       <button type="button" class="ai-tab" data-tab="review">修改审阅</button>
+      <button type="button" class="ai-tab" data-tab="task">任务</button>
       <button type="button" class="ai-tab" data-tab="analysis">分析</button>
     </div>
     <div class="ai-panel-body">
@@ -168,6 +176,18 @@ function createAIPanel() {
           <button type="button" id="ai-review-send" aria-label="发送修改要求">审阅</button>
         </div>
         <div class="ai-context-notice">AI 将提出修改建议，不会直接修改文档</div>
+      </div>
+      <div class="ai-tab-page" data-page="task">
+        <div class="ai-messages" id="ai-task-messages"></div>
+        <div class="ai-input-row">
+          <input type="text" id="ai-task-goal" placeholder="描述要让 Agent 做的事，如「找出文档里的逻辑漏洞并给出修改建议」…" aria-label="任务目标">
+          <button type="button" id="ai-task-start" aria-label="开始任务">开始</button>
+        </div>
+        <div class="ai-task-scope" role="group" aria-label="任务范围">
+          <label><input type="checkbox" id="ai-task-scope-doc" checked> 当前文档</label>
+          <label><input type="checkbox" id="ai-task-scope-folders"> 已导入文件夹</label>
+        </div>
+        <div class="ai-context-notice">Agent 只读取所选范围、只提出修改建议，不会直接改文档；进行中可随时中断</div>
       </div>
       <div class="ai-tab-page" data-page="analysis">
         <div class="ai-analysis-stale" id="ai-analysis-stale" hidden>
@@ -196,6 +216,11 @@ function createAIPanel() {
   panel.querySelector('.ai-panel-close').onclick = () => toggleAIPanel(false);
   panel.querySelector('[data-tab="chat"]').onclick = () => switchAITab('chat');
   panel.querySelector('[data-tab="review"]').onclick = () => switchAITab('review');
+  panel.querySelector('[data-tab="task"]').onclick = () => switchAITab('task');
+  panel.querySelector('#ai-task-start').onclick = () => (aiTask ? cancelAITask() : startAITask());
+  panel.querySelector('#ai-task-goal').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !aiTask) startAITask(); });
+  // 事件流只在桌面端存在；Web/Android 的面板是空态壳，不订阅。
+  if (typeof window.desktop?.ai?.onTaskEvent === 'function') window.desktop.ai.onTaskEvent(handleAITaskEvent);
   panel.querySelector('[data-tab="analysis"]').onclick = () => switchAITab('analysis');
   panel.querySelector('#ai-send').onclick = () => sendAIQuestion();
   panel.querySelector('#ai-question').addEventListener('keydown', (e) => { if (e.key === 'Enter') sendAIQuestion(); });
@@ -610,11 +635,18 @@ function applySelectedProposals() {
     toast(friendlyError(error, '应用 AI 修改失败'));
     return;
   }
+  // 写入已经成功：置终态若失败（如并发下该提案已被另一路标成终态）不能报成「应用失败」，
+  // 正文确实改了。如实区分：改动生效，只是卡的状态可能没更新。
+  let unmarked = 0;
   for (const edit of plan.edits) {
-    setProposalStatus(aiDocKey, edit.id, 'applied');
+    try {
+      setProposalStatus(aiDocKey, edit.id, 'applied');
+    } catch {
+      unmarked += 1;
+    }
     aiProposalSelections.delete(edit.id);
   }
-  toast(`已应用 ${edits.length} 条 AI 修改`);
+  toast(unmarked ? `已应用 ${edits.length} 条 AI 修改，其中 ${unmarked} 条的状态未能更新，请忽略面板残留的卡` : `已应用 ${edits.length} 条 AI 修改`);
 }
 
 function acceptAIProposal(proposal) {
@@ -630,11 +662,17 @@ function acceptAIProposal(proposal) {
   try {
     // 走模型层替换：同步更新大纲、字数、撤销栈与预览，而不是直接改 DOM。
     window.inkstoneReplaceRange(range.start, range.end, proposal.suggested);
-    setProposalStatus(aiDocKey, proposal.id, 'applied');
-    aiProposalSelections.delete(proposal.id);
-    window.inkstoneToast?.('已接受 AI 修改');
   } catch (error) {
     toast(friendlyError(error, '应用 AI 修改失败'));
+    return;
+  }
+  aiProposalSelections.delete(proposal.id);
+  // 写入成功与状态更新分开报：正文已改，状态没更新只是面板残留。
+  try {
+    setProposalStatus(aiDocKey, proposal.id, 'applied');
+    window.inkstoneToast?.('已接受 AI 修改');
+  } catch (error) {
+    toast(`已接受 AI 修改，但提案状态未能更新（${friendlyError(error, '未知原因')}），请忽略面板残留的卡`);
   }
 }
 
@@ -853,36 +891,223 @@ function addTrace(container, trace, truncated) {
   container.scrollTop = container.scrollHeight;
 }
 
+// --- 任务运行时（17C）-------------------------------------------------------------------
+// 运行中：等待计数 → 逐步轨迹 → 成果。事件按 taskId + 文档版本双重校验，串台直接丢弃。
+
+function setTaskRunning(running) {
+  const button = document.getElementById('ai-task-start');
+  const input = document.getElementById('ai-task-goal');
+  if (button) {
+    button.textContent = running ? '中断' : '开始';
+    button.setAttribute('aria-label', running ? '中断任务' : '开始任务');
+  }
+  if (input) input.disabled = running;
+  // 任务进行中其它 AI 按钮一并禁用：同一时间只允许一个模型往返。
+  setAIBusy(running);
+}
+
+function formatDuration(ms) {
+  return ms < 1000 ? `${Math.max(0, Math.round(ms))} ms` : `${(ms / 1000).toFixed(1)} s`;
+}
+
+async function startAITask() {
+  const input = document.getElementById('ai-task-goal');
+  const goal = input?.value.trim();
+  if (!goal || aiTask) return;
+  if (!aiProviderConfigured) {
+    toast('请先配置 AI 服务');
+    return;
+  }
+  const scope = {
+    document: !!document.getElementById('ai-task-scope-doc')?.checked,
+    folders: !!document.getElementById('ai-task-scope-folders')?.checked,
+  };
+  if (!scope.document && !scope.folders) {
+    toast('请至少选择一个任务范围');
+    return;
+  }
+  const doc = scope.document ? { text: getText(), filename: getFilename() } : null;
+  let started;
+  try {
+    started = await window.desktop.ai.taskStart(goal, scope, doc);
+  } catch (error) {
+    toast(friendlyError(error, '任务启动失败'));
+    return;
+  }
+  if (!started?.ok) {
+    toast(started?.message || '任务启动失败');
+    return;
+  }
+  const container = document.getElementById('ai-task-messages');
+  addAIMessage(container, 'user', goal);
+  input.value = '';
+  const run = document.createElement('div');
+  run.className = 'ai-task-run';
+  run.dataset.state = 'running';
+  run.innerHTML = '<div class="ai-task-head"><span class="ai-task-status" id="ai-task-status">已等待 0 秒</span><span class="ai-task-steps" id="ai-task-steps"></span></div>'
+    + '<ol class="ai-trace-list ai-task-trace" id="ai-task-trace"></ol><div class="ai-task-text ai-message-content" id="ai-task-text"></div>';
+  container.appendChild(run);
+  container.scrollTop = container.scrollHeight;
+  const startedAt = Date.now();
+  const waitingEl = run.querySelector('#ai-task-status');
+  aiTask = {
+    id: started.taskId,
+    version: aiContextVersion,
+    run,
+    startedAt,
+    waiting: true,
+    steps: 0,
+    stepEls: new Map(),
+    // 首字等待计数：首个事件到达即停。面板看到「已等待 n 秒」才知道是在等模型而不是卡死。
+    timer: setInterval(() => {
+      if (!aiTask || !aiTask.waiting) return;
+      waitingEl.textContent = `已等待 ${Math.floor((Date.now() - startedAt) / 1000)} 秒`;
+    }, 1000),
+  };
+  setTaskRunning(true);
+}
+
+function finishAITaskUI(task, state, status, text) {
+  clearInterval(task.timer);
+  setTaskRunning(false);
+  const { run } = task;
+  if (!run?.isConnected) return;
+  run.dataset.state = state;
+  const statusEl = run.querySelector('#ai-task-status');
+  if (statusEl) statusEl.textContent = status;
+  const textEl = run.querySelector('#ai-task-text');
+  if (textEl && text) textEl.innerHTML = escapeHtml(text).replace(/\n/g, '<br>');
+  run.closest('.ai-messages').scrollTop = run.closest('.ai-messages').scrollHeight;
+}
+
+// 用户点「中断」或切文档：UI 立刻标记，再通知主进程 abort。之后到达的 cancelled 事件因 aiTask 已清空而被丢弃。
+function cancelAITask(reason) {
+  const task = aiTask;
+  if (!task) return;
+  aiTask = null;
+  finishAITaskUI(task, 'cancelled', reason || `已中断 · 保留 ${task.steps} 步`);
+  try {
+    window.desktop?.ai?.taskCancel?.(task.id);
+  } catch { /* 主进程侧任务已结束：中断等于空操作 */ }
+}
+
+function handleAITaskEvent(event) {
+  const task = aiTask;
+  if (!task || event.taskId !== task.id || task.version !== aiContextVersion) return;
+  if (task.waiting) {
+    task.waiting = false;
+    const statusEl = task.run.querySelector('#ai-task-status');
+    if (statusEl) statusEl.textContent = '进行中';
+  }
+  const traceEl = task.run.querySelector('#ai-task-trace');
+  switch (event.type) {
+    case 'step-start': {
+      task.steps = event.stepIndex + 1;
+      const stepsEl = task.run.querySelector('#ai-task-steps');
+      if (stepsEl) stepsEl.textContent = `第 ${task.steps} 步`;
+      const li = document.createElement('li');
+      li.className = 'ai-trace-step ai-trace-step-running';
+      li.textContent = '…';
+      traceEl.appendChild(li);
+      task.stepEls.set(event.stepIndex, li);
+      break;
+    }
+    case 'step-end': {
+      // 面板里的轨迹不等结束：每步完成就填上动作 / 目标 / 单步耗时 / 结果条数 / 结果。
+      let li = task.stepEls.get(event.stepIndex);
+      if (!li) {
+        li = document.createElement('li');
+        traceEl.appendChild(li);
+        task.stepEls.set(event.stepIndex, li);
+      }
+      li.className = `ai-trace-step ai-trace-step-${event.outcome}`;
+      const label = TRACE_TOOL_LABELS[event.toolName] || event.label || `未知操作（${event.toolName || '无名称'}）`;
+      const meta = [formatDuration(event.durationMs), Number.isInteger(event.resultCount) ? `${event.resultCount} 条结果` : ''].filter(Boolean).join(' · ');
+      li.innerHTML = `<code>${escapeHtml(label)}${event.target ? `（${escapeHtml(event.target)}）` : ''}</code>`
+        + `<span class="ai-trace-meta">${escapeHtml(meta)}</span>`
+        + (event.reason ? `<span class="ai-trace-reason">${escapeHtml(event.reason)}</span>` : '');
+      break;
+    }
+    case 'done': {
+      aiTask = null;
+      const steps = event.trace?.length || task.steps;
+      const seconds = Math.max(0, Math.round((Date.now() - task.startedAt) / 1000));
+      let summary = `完成 · ${steps} 步 · 用时 ${seconds} 秒${event.truncated ? '（已达步数上限，可能未做完）' : ''}`;
+      let text = event.notice || '';
+      if (Array.isArray(event.items)) {
+        const { added, skipped } = addProposalsFromItems(event.items, { source: 'task', labelPrefix: '任务建议', onlyInDocument: true });
+        text += (text ? '\n' : '') + (added
+          ? `已加入 ${added} 条修改建议，请在下方勾选后「应用所选」${skipped ? `；另有 ${skipped} 条无法在当前文档中定位，已忽略` : ''}`
+          : '任务没有提出可定位到当前文档的修改建议');
+      } else if (event.text) {
+        // 没有结构化条目：按回答展示；要保留为文档由用户自己另存为，Agent 不替他写盘。
+        addAIMessage(task.run.closest('.ai-messages'), 'assistant', event.text);
+        text += (text ? '\n' : '') + '未返回结构化修改建议；如需保留这段内容为文档，请复制后「另存为」';
+      } else {
+        text += (text ? '\n' : '') + '任务已结束，没有产出';
+      }
+      finishAITaskUI(task, 'done', summary, text.trim());
+      break;
+    }
+    case 'cancelled': {
+      aiTask = null;
+      finishAITaskUI(task, 'cancelled', `已中断 · 保留 ${event.steps} 步`, event.text || '没有已生成的内容');
+      break;
+    }
+    case 'error': {
+      aiTask = null;
+      finishAITaskUI(task, 'error', '失败', event.message);
+      break;
+    }
+    default:
+      break;
+  }
+  const container = task.run.closest('.ai-messages');
+  if (container) container.scrollTop = container.scrollHeight;
+}
+
+// 结构化条目 → 提案仓库。onlyInDocument：原文在当前文档里找不到的条目不进仓库——
+// 任务成果常见「模型没读到文档就编」，编出来的原文定位不到，进仓库只会变成应用不了的卡。
+function addProposalsFromItems(items, { source, actionKey, labelPrefix, onlyInDocument = false } = {}) {
+  let added = 0;
+  let skipped = 0;
+  const text = onlyInDocument ? getText() : '';
+  for (const item of items) {
+    if (onlyInDocument && !text.includes(item.original)) {
+      skipped += 1;
+      continue;
+    }
+    added += 1;
+    reviewProposalSeq += 1;
+    const id = `p_${source}_${Date.now().toString(36)}_${reviewProposalSeq}`;
+    try {
+      addProposal(aiDocKey, {
+        id,
+        source,
+        actionKey,
+        label: `${labelPrefix} ${added}`,
+        original: { text: item.original, start: -1, end: -1 },
+        suggested: item.suggested,
+        reason: item.reason,
+        createdAt: Date.now() + reviewProposalSeq,
+      });
+    } catch (error) {
+      toast(friendlyError(error, `添加${labelPrefix}失败`));
+    }
+  }
+  return { added, skipped };
+}
+
 // 结构化审阅：每条建议单独展示，用户能看清「改哪、怎么改、为什么」。
 // 注意：这里只展示，**不写入文档**——是否采纳仍由用户决定（AGENTS.md 最高原则 3）。
 function renderReviewItems(container, items) {
   if (!container) return;
-  let proposalIndex = 0;
   const rest = [];
-  items.forEach((item) => {
+  for (const item of items) {
     // 带原文与建议的条目是修改方案：进提案仓库，由 renderProposalCards 渲染成可勾选的变更块。
-    if (item.original && item.suggested) {
-      proposalIndex += 1;
-      reviewProposalSeq += 1;
-      const id = `p_review_${Date.now().toString(36)}_${reviewProposalSeq}`;
-      try {
-        addProposal(aiDocKey, {
-          id,
-          source: 'review',
-          actionKey: 'review',
-          label: `审阅建议 ${proposalIndex}`,
-          original: { text: item.original, start: -1, end: -1 },
-          suggested: item.suggested,
-          reason: item.reason,
-          createdAt: Date.now() + reviewProposalSeq,
-        });
-      } catch (error) {
-        toast(friendlyError(error, '添加审阅建议失败'));
-      }
-      return;
-    }
-    rest.push(item);
-  });
+    if (item.original && item.suggested) addProposalsFromItems([item], { source: 'review', actionKey: 'review', labelPrefix: '审阅建议' });
+    else rest.push(item);
+  }
   if (!rest.length) return;
   const wrap = document.createElement('div');
   wrap.className = 'ai-review-items';

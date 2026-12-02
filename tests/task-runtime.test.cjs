@@ -1,0 +1,299 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const fs = require('node:fs/promises');
+const os = require('node:os');
+const path = require('node:path');
+const EventEmitter = require('node:events');
+const Module = require('node:module');
+
+const runtime = require('../desktop/ai/task-runtime.cjs');
+
+const DOC = { text: '# 标题\n\n一段正文。\n', filename: '文档.md' };
+const STEP = { stepIndex: 0, toolName: 'search_document', label: '检索当前文档', target: undefined, outcome: 'ok', durationMs: 12, resultCount: 3 };
+const TICK = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+function makeRuntime(run) {
+  const sent = [];
+  const rt = runtime.createTaskRuntime({ run, send: (channel, payload) => sent.push({ channel, payload }) });
+  return { rt, sent };
+}
+
+// ---------------------------------------------------------------------------
+// V8：入参校验
+// ---------------------------------------------------------------------------
+
+test('17C V8: goal / scope 校验——非法输入被拒且理由可读', () => {
+  for (const bad of [undefined, null, '', '   ', 42, {}, [], 'x'.repeat(4001)]) {
+    assert.throws(() => runtime.validTaskGoal(bad), /任务目标|任务/, `goal ${JSON.stringify(bad)?.slice(0, 20)}`);
+  }
+  assert.equal(runtime.validTaskGoal(' 把第二段改得更简洁 '), ' 把第二段改得更简洁 ');
+  assert.deepEqual(runtime.validTaskScope(undefined), { document: true, folders: false });
+  assert.deepEqual(runtime.validTaskScope({ folders: true }), { document: true, folders: true });
+  assert.deepEqual(runtime.validTaskScope({ document: false, folders: true }), { document: false, folders: true });
+  // 路径数组（设计稿字面写法）在这里被拒：渲染层不能指定检索路径。
+  for (const bad of [{ folders: ['C:\\Users'] }, { document: 'yes' }, { paths: ['/etc'] }, { document: false }, [], 'all', 42, { folder: true }]) {
+    assert.throws(() => runtime.validTaskScope(bad), /任务范围/, `scope ${JSON.stringify(bad)}`);
+  }
+});
+
+test('17C V8: 事件校验——形状不对的事件整条丢弃，不静默修正', () => {
+  const base = { taskId: 't_' + 'a'.repeat(10) };
+  const step = { ...STEP, label: '检索当前文档' };
+  assert.equal(runtime.validTaskEvent({ ...base, type: 'step-start', stepIndex: 0 }).type, 'step-start');
+  const end = runtime.validTaskEvent({ ...base, type: 'step-end', ...step });
+  assert.equal(end.durationMs, 12);
+  assert.equal(end.resultCount, 3);
+  assert.equal('target' in end, false, '没有 target 就不带这个键');
+  const done = runtime.validTaskEvent({ ...base, type: 'done', text: '', items: [{ original: '一段正文。', suggested: '正文。', reason: '更简洁' }], trace: [step], truncated: false });
+  assert.equal(done.items.length, 1);
+  assert.equal(done.trace[0].label, '检索当前文档');
+  for (const bad of [
+    null, 'x', [], { ...base }, { ...base, type: 'text-delta' }, { ...base, type: 'nope' },
+    { ...base, taskId: '../x', type: 'done', text: '' },
+    { taskId: 't_abc', type: 'done', text: 'x'.repeat(60001) },
+    { ...base, type: 'step-end', ...step, outcome: 'fine' },
+    { ...base, type: 'step-end', ...step, durationMs: -1 },
+    { ...base, type: 'step-end', ...step, durationMs: '12' },
+    { ...base, type: 'step-start', stepIndex: 1.5 },
+    { ...base, type: 'done', text: '', trace: 'none' },
+    { ...base, type: 'done', text: '', trace: [{ ...step, toolName: 42 }] },
+    { ...base, type: 'done', text: '', items: [{ original: 'a' }] },
+    { ...base, type: 'done', text: '', items: Array(51).fill({ original: 'a', suggested: 'b' }) },
+    { ...base, type: 'cancelled', text: '', steps: -1 },
+    { ...base, type: 'error', message: { nested: true } },
+  ]) assert.equal(runtime.validTaskEvent(bad), null, `应当丢弃：${JSON.stringify(bad)?.slice(0, 80)}`);
+});
+
+// ---------------------------------------------------------------------------
+// 运行时：信任、单任务约束、取消、事件出口
+// ---------------------------------------------------------------------------
+
+test('17C: 未信任事件被拒，连 run 都不会被调用', async () => {
+  let runs = 0;
+  const { rt } = makeRuntime(async () => { runs += 1; return {}; });
+  const result = await rt.start('整理一下', null, { trusted: false, document: DOC });
+  assert.deepEqual(result, { ok: false, message: '不受信任的任务请求' });
+  assert.deepEqual(await rt.cancel('t_abcdefgh', { trusted: false }), { ok: false, message: '不受信任的任务请求' });
+  assert.deepEqual(await rt.start('整理一下', null, { document: DOC }), { ok: false, message: '不受信任的任务请求' }, '缺 trusted 等同不受信任');
+  assert.equal(runs, 0);
+});
+
+test('17C: start 立即返回 taskId；事件逐步到达并按序发出 done；单任务约束', async () => {
+  let release;
+  const gate = new Promise((resolve) => { release = resolve; });
+  let runs = 0;
+  const { rt, sent } = makeRuntime(async (options) => {
+    runs += 1;
+    options.onStepStart();
+    options.onStepFinish({ ...STEP, label: '检索当前文档' });
+    await gate;
+    return { text: '[]', items: [], trace: [{ ...STEP, label: '检索当前文档' }], truncatedByStepLimit: false };
+  });
+  const started = await rt.start('整理一下', null, { trusted: true, document: DOC });
+  assert.equal(started.ok, true);
+  assert.match(started.taskId, /^t_[a-z0-9]{6,40}$/);
+  await TICK();
+  assert.deepEqual(sent.map((s) => [s.channel, s.payload.type]), [['ai:task:event', 'step-start'], ['ai:task:event', 'step-end']], 'done 之前先有逐步事件');
+  assert.equal(sent[1].payload.durationMs, 12);
+  // 第二个任务被拒绝，不排队；取消要带对 taskId。
+  assert.deepEqual(await rt.start('另一个', null, { trusted: true, document: DOC }), { ok: false, message: '已有一个任务正在进行，请先等待完成或中断' });
+  assert.deepEqual(await rt.cancel('t_zzzzzzzz', { trusted: true }), { ok: false, message: '没有正在进行的任务' });
+  assert.deepEqual(await rt.cancel('bad', { trusted: true }), { ok: false, message: '无效的任务标识' });
+  assert.equal(rt.isActive(), true);
+  release();
+  await TICK();
+  assert.equal(sent.at(-1).payload.type, 'done');
+  assert.equal(sent.at(-1).payload.items.length, 0);
+  assert.equal(rt.isActive(), false, '结束后释放');
+  assert.equal(runs, 1);
+});
+
+test('17C: cancel → abort 传到 run；run 返回 cancelled 时发 cancelled 而不是 done', async () => {
+  let sawAborted = false;
+  const { rt, sent } = makeRuntime(async (options) => {
+    options.onStepStart();
+    options.onStepFinish({ ...STEP, label: '检索当前文档' });
+    // 模拟 harness：中断后返回已完成部分。
+    await new Promise((resolve) => options.signal.addEventListener('abort', () => resolve(), { once: true }));
+    sawAborted = options.signal.aborted;
+    return { text: '', items: null, trace: [{ ...STEP }], cancelled: true };
+  });
+  const { taskId } = await rt.start('整理一下', null, { trusted: true, document: DOC });
+  await TICK();
+  assert.deepEqual(await rt.cancel(taskId, { trusted: true }), { ok: true });
+  await TICK();
+  assert.equal(sawAborted, true);
+  assert.equal(sent.at(-1).payload.type, 'cancelled');
+  assert.equal(sent.at(-1).payload.steps, 1, '保留的已完成步骤数');
+  assert.equal(sent.some((s) => s.payload.type === 'done'), false);
+  assert.equal(rt.isActive(), false);
+});
+
+test('17C: run 抛错 → error 事件带中文原因；范围不含文档时不要求 document；folders 由 resolveFolders 决定', async () => {
+  const seen = [];
+  const { rt, sent } = makeRuntime(async (options) => {
+    seen.push({ folders: options.folders, document: options.document });
+    throw new Error('AI 服务请求过于频繁，请稍后重试');
+  });
+  const started = await rt.start('看看文件夹', { document: false, folders: true }, { trusted: true, resolveFolders: () => ['C:/x'] });
+  assert.equal(started.ok, true, '没有 document 也能开始');
+  await TICK();
+  assert.equal(sent.at(-1).payload.type, 'error');
+  assert.equal(sent.at(-1).payload.message, 'AI 服务请求过于频繁，请稍后重试');
+  // 主进程拼错的事件（durationMs 为字符串）不会以半合法形状漏出去。
+  const { rt: rt2, sent: sent2 } = makeRuntime(async (options) => {
+    options.onStepFinish({ ...STEP, durationMs: '12' });
+    return { text: '', items: null, trace: [] };
+  });
+  await rt2.start('x', null, { trusted: true, document: DOC });
+  await TICK();
+  assert.deepEqual(sent2.map((s) => s.payload.type), ['done']);
+});
+
+// ---------------------------------------------------------------------------
+// main.cjs 接线：未信任 event 走不到 runtime；可信 event 把 goal 原样透传
+// ---------------------------------------------------------------------------
+
+async function withMainIpc(run) {
+  const userData = await fs.mkdtemp(path.join(os.tmpdir(), 'inkstone-task-runtime-'));
+  const app = new EventEmitter();
+  app.requestSingleInstanceLock = () => true;
+  // 注册 IPC 的启动链挂在 whenReady 后面：这里让它立刻 resolve，再等一拍让 handler 注册完。
+  app.whenReady = () => Promise.resolve();
+  app.getPath = (name) => (name === 'userData' ? userData : os.tmpdir());
+  app.quit = () => {};
+  const handlers = {};
+  const pushed = [];
+  const webContents = Object.assign(new EventEmitter(), {
+    setWindowOpenHandler() {},
+    send(channel, payload) { pushed.push({ channel, payload }); },
+    session: Object.assign(new EventEmitter(), { setPermissionRequestHandler() {}, setPermissionCheckHandler() {} }),
+  });
+  class BrowserWindow { constructor() { this.webContents = webContents; } once() {} on() {} loadFile() {} show() {} isDestroyed() { return false; } }
+  const electron = {
+    app,
+    BrowserWindow,
+    Menu: { buildFromTemplate: (template) => template, setApplicationMenu: () => {} },
+    dialog: { showOpenDialog: async () => ({ canceled: true, filePaths: [] }) },
+    ipcMain: { handle: (channel, handler) => { handlers[channel] = handler; }, on() {} },
+    shell: {},
+    session: {},
+    net: {},
+  };
+  const mainPath = require.resolve('../desktop/main.cjs');
+  delete require.cache[mainPath];
+  const previousUserData = process.env.INKSTONE_USER_DATA;
+  process.env.INKSTONE_USER_DATA = userData;
+  const originalLoad = Module._load;
+  Module._load = function(request, parent, isMain) {
+    if (request === 'electron') return electron;
+    return originalLoad.call(this, request, parent, isMain);
+  };
+  try { require(mainPath); } finally { Module._load = originalLoad; }
+  try {
+    // 启动链是 async：等它把 handler 注册完（createWindow 之后的收尾不再碰 IPC）。
+    for (let i = 0; i < 40 && !handlers['ai:task:start']; i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+    const trusted = { senderFrame: { url: require('node:url').pathToFileURL(path.resolve(__dirname, '../web/index.html')).href } };
+    return await run(handlers, trusted, pushed);
+  } finally {
+    delete require.cache[mainPath];
+    if (previousUserData === undefined) delete process.env.INKSTONE_USER_DATA; else process.env.INKSTONE_USER_DATA = previousUserData;
+    await fs.rm(userData, { recursive: true, force: true });
+  }
+}
+
+// ---------------------------------------------------------------------------
+// preload 与主进程各写一份校验（沙箱 preload 不能 require 本地文件）：同一组输入两边结论必须相同
+// ---------------------------------------------------------------------------
+
+function loadPreload() {
+  let exposed = null;
+  const listeners = {};
+  const electron = {
+    contextBridge: { exposeInMainWorld: (name, value) => { if (name === 'desktop') exposed = value; } },
+    ipcRenderer: {
+      invoke: async () => ({ ok: true }),
+      on: (channel, listener) => { listeners[channel] = listener; },
+      removeListener() {},
+    },
+  };
+  const preloadPath = require.resolve('../desktop/preload.cjs');
+  delete require.cache[preloadPath];
+  const originalLoad = Module._load;
+  Module._load = function(request, parent, isMain) {
+    if (request === 'electron') return electron;
+    return originalLoad.call(this, request, parent, isMain);
+  };
+  try { require(preloadPath); } finally { Module._load = originalLoad; }
+  assert.ok(exposed?.ai, 'preload 应暴露 desktop.ai');
+  return { ai: exposed.ai, listeners };
+}
+
+function outcome(fn) {
+  try { return { ok: true, value: fn() }; } catch (error) { return { ok: false, message: error.message }; }
+}
+
+test('17C V8: preload 与主进程的任务校验口径一致（事件/goal/scope/taskId 同一组输入同结论）', () => {
+  const { ai, listeners } = loadPreload();
+  const base = { taskId: 't_' + 'a'.repeat(10) };
+  const step = { ...STEP, label: '检索当前文档' };
+  const vector = [
+    null, 'x', [], { ...base }, { ...base, type: 'text-delta' },
+    { ...base, type: 'step-start', stepIndex: 0 }, { ...base, type: 'step-start', stepIndex: -1 },
+    { ...base, type: 'step-end', ...step }, { ...base, type: 'step-end', ...step, durationMs: '12' }, { ...base, type: 'step-end', ...step, resultCount: null },
+    { ...base, type: 'done', text: '', items: [{ original: 'a', suggested: 'b', reason: null }], trace: [step], truncated: 1 },
+    { ...base, type: 'done', text: '', trace: [{ ...step, toolName: 42 }] }, { ...base, type: 'done', text: 'x'.repeat(60001) },
+    { ...base, type: 'done', text: 'ok', notice: null },
+    { ...base, type: 'error' }, { ...base, type: 'cancelled', text: '', steps: 0 }, { ...base, type: 'cancelled', text: '', steps: 1.5 },
+    { ...base, taskId: '../x', type: 'error' },
+  ];
+  let received = [];
+  ai.onTaskEvent((payload) => received.push(payload));
+  const listener = listeners['ai:task:event'];
+  assert.equal(typeof listener, 'function', 'onTaskEvent 应订阅 ai:task:event');
+  for (const payload of vector) {
+    received = [];
+    listener({}, payload); // (_event, payload)，与 Electron 的调用形状一致
+    assert.deepEqual(received[0] ?? null, runtime.validTaskEvent(payload), `两边结论不同：${JSON.stringify(payload)?.slice(0, 90)}`);
+  }
+  for (const goal of [undefined, '', '   ', 42, 'x'.repeat(4001), '正常目标']) {
+    const preloadSide = outcome(() => ai.taskStart(goal, { document: true }, DOC));
+    const mainSide = outcome(() => runtime.validTaskGoal(goal));
+    assert.equal(preloadSide.ok, mainSide.ok, `goal ${JSON.stringify(goal)?.slice(0, 20)}`);
+    if (!preloadSide.ok) assert.equal(preloadSide.message, mainSide.message);
+  }
+  for (const scope of [undefined, null, { folders: true }, { document: false }, { folders: ['C:/'] }, 'all', { document: 'yes' }]) {
+    const preloadSide = outcome(() => ai.taskStart('目标', scope, DOC));
+    const mainSide = outcome(() => runtime.validTaskScope(scope));
+    assert.equal(preloadSide.ok, mainSide.ok, `scope ${JSON.stringify(scope)}`);
+    if (!preloadSide.ok) assert.equal(preloadSide.message, mainSide.message);
+  }
+  assert.deepEqual(outcome(() => ai.taskCancel('bad')), outcome(() => runtime.validTaskId('bad')));
+  assert.equal(outcome(() => ai.taskCancel('t_abcdefgh1')).ok, true);
+});
+
+test('17C V8: main 侧 IPC——未信任 event 被拒；可信 event 透传到 runtime 并按同一口径校验', async () => {
+  await withMainIpc(async (handlers, trusted, pushed) => {
+    assert.equal(typeof handlers['ai:task:start'], 'function');
+    assert.equal(typeof handlers['ai:task:cancel'], 'function');
+    for (const event of [{}, { senderFrame: null }, { senderFrame: { url: 'https://evil.example/' } }, { senderFrame: { url: 'file:///C:/elsewhere/index.html' } }]) {
+      assert.deepEqual(await handlers['ai:task:start'](event, '整理一下', null, DOC), { ok: false, message: '不受信任的任务请求' });
+      assert.deepEqual(await handlers['ai:task:cancel'](event, 't_abcdefgh'), { ok: false, message: '不受信任的任务请求' });
+    }
+    assert.deepEqual(await handlers['ai:task:start'](trusted, 'x'.repeat(4001), null, DOC), { ok: false, message: '任务目标超过 4000 字限制' });
+    assert.deepEqual(await handlers['ai:task:start'](trusted, '整理一下', { folders: ['C:/'] }, DOC), { ok: false, message: '无效的任务范围' });
+    assert.deepEqual(await handlers['ai:task:start'](trusted, '整理一下', null, null), { ok: false, message: '当前没有可供任务读取的文档' });
+    // 可信 + 合法：接线成立，start 立即返回 taskId（真实 runTask 会在临时 userData 里找不到 provider 配置并走 error 事件，win 未建所以事件出口为空操作）。
+    const started = await handlers['ai:task:start'](trusted, '整理一下', { document: true }, DOC);
+    assert.equal(started.ok, true);
+    assert.match(started.taskId, /^t_/);
+    // 真实 runTask 在临时 userData 里找不到 provider 配置：走 error 事件，经 webContents.send 出去——接线全程成立。
+    for (let i = 0; i < 40 && !pushed.length; i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.equal(pushed.length, 1);
+    assert.equal(pushed[0].channel, 'ai:task:event');
+    assert.equal(pushed[0].payload.type, 'error');
+    assert.match(pushed[0].payload.message, /尚未配置 AI 服务/);
+    assert.equal(pushed[0].payload.taskId, started.taskId);
+  });
+});

@@ -453,6 +453,32 @@ const releaseServer=http.createServer((req,res)=>{
     await page.locator('#editor').click({position:{x:5,y:5}});await page.keyboard.press('Control+z');await delay(200);
     assert.equal(await md(),before,'一次撤销整体回退');
     ok('R1 真实 Provider：选区→改写→两处提案→勾选→应用→撤销（.env）');
+    // R2 任务运行时（17C）：真实 Provider。start → 事件流 → done（建议卡或整段文本）；再 start 后中断 → cancelled。
+    // 不断言一定有 step-start：小模型可能不调工具直接作答（计划文档「风险」一节）。
+    await page.locator('#ai-panel .ai-tab[data-tab="task"]').click();
+    const r2State=()=>page.evaluate(()=>{const run=[...document.querySelectorAll('#ai-task-messages .ai-task-run')].at(-1);return run?{state:run.dataset.state,status:run.querySelector('#ai-task-status').textContent,text:run.querySelector('#ai-task-text').textContent,trace:run.querySelectorAll('#ai-task-trace > li').length,cards:[...document.querySelectorAll('#ai-panel .ai-proposal-card[data-proposal] .ai-proposal-action')].map((n)=>n.textContent)}:null;});
+    await page.locator('#ai-task-goal').fill('把第一段改得更简洁，针对第一段给出一条修改建议');
+    await page.locator('#ai-task-start').click();await delay(300);
+    assert.equal(await page.locator('#ai-task-start').textContent(),'中断','任务进行中按钮为「中断」');
+    let r2=null;const t2=Date.now();
+    while(Date.now()-t2<120000){r2=await r2State();if(r2&&r2.state!=='running')break;await delay(500);}
+    assert.ok(r2,'R2: 运行块存在');
+    if(r2.state==='error'&&UNREACHABLE.test(r2.text||'')){console.log('SKIP R2 provider unreachable: '+String(r2.text).replace(/sk-[A-Za-z0-9_-]+/g,'sk-***'));}
+    else{
+     assert.equal(r2.state,'done','R2: 任务完成（state='+r2.state+'，'+r2.text+'）');
+     assert.ok(/^完成 · \d+ 步 · 用时 \d+ 秒/.test(r2.status),'R2: 状态摘要含步数与用时：'+r2.status);
+     assert.ok(r2.cards.includes('任务建议 1')||/另存为/.test(r2.text),'R2: 成果是提案卡或整段文本');
+     assert.equal(await md(),before,'R2: 任务不写文档');
+     await page.locator('#ai-task-goal').fill('再跑一个用来测试中断');await page.locator('#ai-task-start').click();await delay(400);
+     await page.locator('#ai-task-start').click();await delay(300);
+     const r2c=await r2State();assert.equal(r2c.state,'cancelled','R2: 中断后标记已中断');assert.ok(/^已中断 · 保留 \d+ 步/.test(r2c.status),r2c.status);
+     await delay(2500);assert.equal((await r2State()).state,'cancelled','R2: 迟到的事件不覆盖已中断状态');
+     // 中断后主进程释放了单任务名额：下一个 start 不被拒绝。
+     await page.locator('#ai-task-goal').fill('第三个任务只用来验证名额已释放');await page.locator('#ai-task-start').click();await delay(300);
+     assert.equal(await page.locator('#toast').evaluate(e=>e.classList.contains('show')?e.textContent:''),'','R2: 中断后可再次启动任务');
+     await page.locator('#ai-task-start').click();await delay(300);assert.equal((await r2State()).state,'cancelled');
+     ok('R2 任务运行时：start→事件流→done（成果为提案/文本）；中断保留并释放名额（.env）');
+    }
    }
    }finally{
     // 无论断言是否通过都清掉临时实例里的凭据；外层 finally 再删整个临时目录。

@@ -373,13 +373,7 @@ async function reviewDocument(instruction, document) {
     { role: 'system', content: SYSTEM_PROMPT },
     { role: 'user', content: `请对以下文档提出修改建议。要求：${instruction}
 
-请只输出一个 JSON 数组，不要包任何解释文字或代码围栏。数组每个元素是一个对象，字段如下：
-- "position"：位置描述（如「第 3 段」「## 标题下」）
-- "original"：原文片段（必须能从文档中原样找到）
-- "suggested"：建议修改后的文字
-- "reason"：修改理由
-
-如果文档不需要修改，输出空数组 []。
+${REVIEW_FORMAT_INSTRUCTIONS}
 
 文档内容：
 ${truncateText(document.text, CONTEXT_LIMITS.document)}` },
@@ -525,6 +519,9 @@ module.exports = {
   // 通过动态 import 加载，保持 ai.cjs 在无 Electron/SDK 环境下仍可被单元测试直接 require。
   runAgent,
   createTools,
+  // 17C 任务运行时：单任务、可中断，成果是提案条目。
+  runTask,
+  createTaskRuntime,
   // H2 工作区：本地索引查询，不经过模型。
   describeWorkspace,
   documentLinks,
@@ -564,6 +561,78 @@ async function runAgent(options = {}) {
 async function createTools({ folders = [], document = null } = {}) {
   const { createTools: makeTools } = await import('./ai/tools.mjs');
   return makeTools({ folders, document });
+}
+
+// ---------------------------------------------------------------------------
+// 任务运行时（17C）：用户发起、可中断的单任务；只读工具；成果是提案条目而不是写盘。
+// 提示词与审阅同一 JSON 格式，成果经 parseReviewItems 进渲染层的提案仓库（source: 'task'）。
+// ---------------------------------------------------------------------------
+
+// 17C 任务成果的格式说明：与审阅共用，两处提示词若各写一份迟早不一致。
+const REVIEW_FORMAT_INSTRUCTIONS = `请只输出一个 JSON 数组，不要包任何解释文字或代码围栏。数组每个元素是一个对象，字段如下：
+- "position"：位置描述（如「第 3 段」「## 标题下」）
+- "original"：原文片段（必须能从文档中原样找到）
+- "suggested"：建议修改后的文字
+- "reason"：修改理由
+
+如果文档不需要修改，输出空数组 []。`;
+
+async function runTask({ goal, scope, document = null, folders = [], signal, onStepStart, onStepFinish } = {}) {
+  if (!scope || typeof scope !== 'object') throw new Error('无效的任务范围');
+  const [{ runAgent: run }, { createTools: makeTools }, { createProvider }] = await Promise.all([
+    import('./ai/harness.mjs'),
+    import('./ai/tools.mjs'),
+    import('./ai/provider.mjs'),
+  ]);
+  const config = await readProviderConfig();
+  if (!config.apiKey) throw new Error('尚未配置 AI 服务 API Key');
+  if (!config.baseUrl) throw new Error('尚未配置 AI 服务地址');
+  // 范围里没勾「当前文档」就不把文档交给工具层：search_document 对这个任务不存在。
+  const { registry } = makeTools({ folders: scope.folders ? folders : [], document: scope.document ? document : null });
+  const provider = createProvider({ baseUrl: config.baseUrl, apiKey: config.apiKey, name: config.name, timeoutMs: 120000 });
+  const parts = [`任务目标：${goal}`];
+  let notice;
+  if (scope.document && document?.text) {
+    const bounded = truncateText(document.text, CONTEXT_LIMITS.document);
+    if (bounded.length < document.text.length) {
+      notice = `当前文档较长，任务只读到了前 ${bounded.length} 个字符，建议可能只覆盖文档开头。`;
+    }
+    parts.push(`\n\n当前文档（${document.filename}）：\n${bounded}`);
+  }
+  if (scope.folders) parts.push('\n\n你可以调用 search_folder、list_workspace、find_links 检索用户已导入的文件夹；用 search_document 检索当前文档。');
+  parts.push(`\n\n请基于以上范围完成这个目标，然后针对当前文档提出具体的修改建议。\n${REVIEW_FORMAT_INSTRUCTIONS}`);
+  try {
+    const result = await run({
+      model: provider(config.model),
+      system: SYSTEM_PROMPT,
+      messages: [{ role: 'user', content: parts.join('') }],
+      registry,
+      temperature: 0.3,
+      signal,
+      onStepStart,
+      onStepFinish,
+    });
+    // 中断时不解析：半截 JSON 解析出来的东西不该被当成建议。
+    const { parseReviewItems } = await import('./ai/schema.mjs');
+    const items = result.cancelled ? null : parseReviewItems(result.text);
+    return {
+      text: result.text,
+      items: items || null,
+      trace: result.trace,
+      truncatedByStepLimit: result.truncatedByStepLimit,
+      cancelled: !!result.cancelled,
+      notice,
+    };
+  } catch (error) {
+    const { mapSdkError } = await import('./ai/provider.mjs');
+    throw mapSdkError(error);
+  }
+}
+
+// main.cjs 只做接线：send → webContents，文件夹 → sessionState。逻辑在 task-runtime.cjs 里，可单测。
+function createTaskRuntime({ send, resolveFolders }) {
+  const { createTaskRuntime: make } = require('./ai/task-runtime.cjs');
+  return make({ run: runTask, send, resolveFolders });
 }
 
 // ---------------------------------------------------------------------------

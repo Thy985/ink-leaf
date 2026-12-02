@@ -229,6 +229,17 @@ body.focus-mode.immersive{padding-left:0!important;padding-right:0!important}
 .ai-trace-step-rejected code{color:#a34c3e}
 .ai-trace-step-error code{color:#a37a3e}
 .ai-trace-reason{margin-left:6px;color:var(--muted)}
+.ai-trace-meta{margin-left:6px;color:var(--muted);font-variant-numeric:tabular-nums}
+.ai-task-scope{display:flex;gap:14px;padding:6px 14px 0;font-size:12px;color:var(--muted)}
+.ai-task-scope label{display:flex;align-items:center;gap:4px;cursor:pointer}
+.ai-task-run{align-self:flex-start;max-width:100%;width:100%;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--paper);font-size:12px}
+.ai-task-head{display:flex;justify-content:space-between;gap:10px;color:var(--muted)}
+.ai-task-run .ai-trace-list{padding-left:20px;margin-top:6px}
+.ai-task-run .ai-trace-step-running code{color:var(--muted);font-style:italic}
+.ai-task-text{margin-top:6px;white-space:pre-wrap;line-height:1.6}
+.ai-task-run[data-state="cancelled"]{border-color:#a37a3e}
+.ai-task-run[data-state="error"] .ai-task-status{color:#a34c3e}
+.ai-task-run[data-state="done"]{border-color:color-mix(in srgb,var(--accent) 40%,var(--line))}
 /* 结构化审阅：每条建议独立成卡，原文与建议并排可对比。 */
 .ai-review-items{display:flex;flex-direction:column;gap:10px}
 .ai-review-item{display:flex;flex-direction:column;gap:6px;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--paper);font-size:13px;line-height:1.7}
