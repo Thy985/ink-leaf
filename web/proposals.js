@@ -71,6 +71,16 @@ export function clearProposals(docKey) {
   notify();
 }
 
+// 另存为 / 首次保存 / 重命名会改 docKey 但文档还是同一份：提案桶跟着键搬，不清空。
+// 目标桶若已有内容（理论上不该发生，切换文档总会先清空）以搬来的为准。
+export function moveProposals(fromKey, toKey) {
+  if (!fromKey || !toKey || fromKey === toKey || !store.has(fromKey)) return false;
+  store.set(toKey, store.get(fromKey));
+  store.delete(fromKey);
+  notify();
+  return true;
+}
+
 export function subscribe(listener) {
   listeners.add(listener);
   return () => listeners.delete(listener);
@@ -78,6 +88,26 @@ export function subscribe(listener) {
 
 function notify() {
   for (const listener of Array.from(listeners)) listener();
+}
+
+// 把多条编辑合成一份新文本。校验失败返回 null（不抛、不动原文）：非整数、越界、重叠。
+// 抽成纯函数是为了能在 Node 单测里覆盖非法输入——app.js 本身 import 不进测试。
+export function applyEditsToText(text, edits) {
+  if (typeof text !== 'string' || !Array.isArray(edits) || !edits.length) return null;
+  const sorted = [];
+  try {
+    for (const edit of edits) {
+      if (!edit || !Number.isInteger(edit.start) || !Number.isInteger(edit.end) || typeof edit.value !== 'string') return null;
+      if (edit.start < 0 || edit.end < edit.start || edit.end > text.length) return null;
+      sorted.push({ start: edit.start, end: edit.end, value: edit.value });
+    }
+  } catch { return null; }
+  sorted.sort((a, b) => a.start - b.start);
+  for (let i = 1; i < sorted.length; i += 1) if (sorted[i].start < sorted[i - 1].end) return null;
+  let next = '';
+  let cursor = 0;
+  for (const edit of sorted) { next += text.slice(cursor, edit.start) + edit.value; cursor = edit.end; }
+  return next + text.slice(cursor);
 }
 
 // 块偏移：与 app.js 的 locate() 同一口径——块之间恰好一个换行（model.js serialize 用 '\n' 拼接）。

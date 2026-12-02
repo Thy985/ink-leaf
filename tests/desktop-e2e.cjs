@@ -424,11 +424,15 @@ const releaseServer=http.createServer((req,res)=>{
    await delay(200);
    await cmd('aiRewrite');
    // 等卡片（真实网络往返，上限 60s）。Provider 不可达是环境问题：打印 SKIP 并给出原因，不静默算过。
+   // 只有主进程已映射的 Provider 传输文案（desktop/ai/provider.mjs mapSdkError / ai.cjs providerErrorMessage）
+   // 才算 unreachable；渲染层兜底 toast（「AI 操作失败」等）是代码缺陷，必须等到超时 FAIL，不能伪装成环境问题。
+   const UNREACHABLE=/无法连接|超时|已取消|API Key|无权访问|服务地址|请求过于频繁|暂不可用|暂时不可用|HTTP \d{3}|解析失败|fetch failed|ECONN|ENOTFOUND|ETIMEDOUT|certificate|TLS/i;
    let r1='pending';const t0=Date.now();
+   try{
    while(Date.now()-t0<60000){
     const toastShown=await page.locator('#toast').evaluate(e=>e.classList.contains('show'));
     const toast=toastShown?await page.locator('#toast').textContent():'';
-    if(toastShown&&/失败|超时|无法|错误|HTTP|网络|4\d\d|5\d\d/.test(toast)){console.log('SKIP R1 provider unreachable: '+toast.replace(/sk-[A-Za-z0-9_-]+/g,'sk-***'));r1='unreachable';break;}
+    if(toastShown&&UNREACHABLE.test(toast)){console.log('SKIP R1 provider unreachable: '+toast.replace(/sk-[A-Za-z0-9_-]+/g,'sk-***'));r1='unreachable';break;}
     if(await page.locator('.ai-proposal-card[data-proposal]').count()){r1='ok';break;}
     await delay(300);
    }
@@ -447,8 +451,11 @@ const releaseServer=http.createServer((req,res)=>{
     assert.equal(await md(),before,'一次撤销整体回退');
     ok('R1 真实 Provider：选区→改写→两处提案→勾选→应用→撤销（.env）');
    }
-   await page.locator('#ai-panel .ai-panel-close').click().catch(()=>{});
-   await page.evaluate(()=>window.desktop.ai.clearProvider());
+   }finally{
+    // 无论断言是否通过都清掉临时实例里的凭据；外层 finally 再删整个临时目录。
+    await page.locator('#ai-panel .ai-panel-close').click().catch(()=>{});
+    await page.evaluate(()=>window.desktop.ai.clearProvider()).catch(()=>{});
+   }
   }
   await edit('关闭前先改一笔，让关闭确认弹窗出现');
   await queue('message',2);await cmd('close');assert.equal(await page.locator('#source-toggle').count(),1);ok('关闭窗口选择取消可继续编辑');
@@ -476,5 +483,8 @@ const releaseServer=http.createServer((req,res)=>{
   }
   throw error;
  }
- finally{if(app){try{const proc=app.process();if(process.platform==='win32')require('node:child_process').execFileSync('taskkill',['/PID',String(proc.pid),'/T','/F'],{stdio:'ignore'});else proc.kill('SIGKILL');}catch{}}releaseServer.close();}
+ finally{if(app){try{const proc=app.process();if(process.platform==='win32')require('node:child_process').execFileSync('taskkill',['/PID',String(proc.pid),'/T','/F'],{stdio:'ignore'});else proc.kill('SIGKILL');}catch{}}releaseServer.close();
+  // 临时 userData 里有 R1 写入的 ai-provider.json（含测试 Key）：成功失败都删，不让凭据残留在 tmp。
+  try{await fs.rm(temp,{recursive:true,force:true});}catch{}
+ }
 })().catch(e=>{console.error(e);process.exit(1);});

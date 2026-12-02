@@ -264,8 +264,8 @@ body.focus-mode.immersive{padding-left:0!important;padding-right:0!important}
 .ai-confirm-bar button:disabled{opacity:.45;cursor:not-allowed}
 /* 正文侧：块本身只画底色与左缘，复选框在编辑器之上的覆盖层里（不进 contenteditable）。 */
 #paper-scroll{position:relative}
-#editor .block[data-proposal]{background:#f3f6ee;box-shadow:inset 3px 0 0 #b9c7ad}
-#editor .block[data-proposal="selected"]{background:#e6eee0;box-shadow:inset 3px 0 0 var(--accent)}
+#editor .block[data-proposal]{background:color-mix(in srgb,var(--wash) 55%,var(--paper));box-shadow:inset 3px 0 0 color-mix(in srgb,var(--accent) 40%,var(--line))}
+#editor .block[data-proposal="selected"]{background:color-mix(in srgb,var(--accent) 14%,var(--paper));box-shadow:inset 3px 0 0 var(--accent)}
 #proposal-layer{position:absolute;inset:0;pointer-events:none}
 .proposal-marker{position:absolute;pointer-events:auto;display:flex;align-items:center;height:29px;cursor:pointer}
 .proposal-marker input{accent-color:var(--accent);margin:0}

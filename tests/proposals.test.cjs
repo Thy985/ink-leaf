@@ -61,3 +61,44 @@ test('blockRanges 与 serialize 同口径，blocksIn 取覆盖块', async () => 
   assert.deepEqual(blocksIn(ranges, 6, 20), [blocks[2].id, blocks[3].id, blocks[4].id], '区间内的空行块也算覆盖；装饰侧按需过滤空行');
   assert.deepEqual(blocksIn(ranges, 7, 7), [blocks[2].id], '折叠区间取起点所在块');
 });
+
+test('applyEditsToText：合成顺序、非法输入一律返回 null 不抛', async () => {
+  const { applyEditsToText } = await import('../web/proposals.js');
+  const text = '甲乙丙丁戊己庚辛';
+  assert.equal(applyEditsToText(text, [{ start: 5, end: 7, value: 'X' }, { start: 0, end: 2, value: 'Y' }]), 'Y丙丁戊X辛', '乱序传入也按升序合成');
+  assert.equal(applyEditsToText(text, [{ start: 2, end: 2, value: '插' }]), '甲乙插丙丁戊己庚辛', '折叠区间即插入');
+  assert.equal(applyEditsToText(text, [{ start: 0, end: 8, value: '' }]), '', '整段替换为空');
+  const bad = [
+    ['null', null], ['undefined', undefined], ['非数组', 'x'], ['空数组', []],
+    ['元素 null', [null]], ['空对象', [{}]], ['元素非对象', [42]],
+    ['start 非整数', [{ start: 1.5, end: 2, value: '' }]], ['end 非整数', [{ start: 1, end: 2.5, value: '' }]],
+    ['start 字符串', [{ start: '1', end: 2, value: '' }]], ['缺 value', [{ start: 1, end: 2 }]],
+    ['value 非字符串', [{ start: 1, end: 2, value: 3 }]],
+    ['start 负数', [{ start: -1, end: 2, value: '' }]], ['end < start', [{ start: 3, end: 2, value: '' }]], ['end 越界', [{ start: 0, end: 9, value: '' }]],
+    ['重叠', [{ start: 0, end: 3, value: 'a' }, { start: 2, end: 5, value: 'b' }]],
+    ['包含', [{ start: 0, end: 3, value: 'a' }, { start: 1, end: 2, value: 'b' }]],
+    ['首尾相接后再重叠', [{ start: 0, end: 3, value: 'a' }, { start: 3, end: 5, value: 'b' }, { start: 3, end: 4, value: 'c' }]],
+    ['同起点', [{ start: 2, end: 3, value: 'a' }, { start: 2, end: 2, value: 'b' }]],
+  ];
+  for (const [label, input] of bad) assert.equal(applyEditsToText(text, input), null, `非法输入：${label}`);
+  assert.equal(applyEditsToText(text, [{ start: 0, end: 2, value: 'a' }, { start: 2, end: 4, value: 'b' }]), 'ab戊己庚辛', '首尾相接不算重叠');
+  assert.equal(applyEditsToText(42, [{ start: 0, end: 0, value: '' }]), null, '原文非字符串');
+});
+
+test('moveProposals：改键时整桶搬走，目标桶被替换，空桶不通知', async () => {
+  const { addProposal, setProposalStatus, getProposals, moveProposals, subscribe } = await import('../web/proposals.js');
+  const base = { original: { text: 'x', start: 0, end: 1 }, suggested: 'y' };
+  const seen = [];
+  const off = subscribe(() => seen.push(1));
+  addProposal('old.md', { ...base, id: 'm1', createdAt: 1 });
+  addProposal('old.md', { ...base, id: 'm2', createdAt: 2 });
+  setProposalStatus('old.md', 'm1', 'selected');
+  assert.equal(moveProposals('old.md', 'old.md'), false, '同键不搬');
+  assert.equal(moveProposals('nope.md', 'new.md'), false, '源桶不存在');
+  const before = seen.length;
+  assert.equal(moveProposals('old.md', 'new.md'), true);
+  assert.equal(seen.length, before + 1);
+  assert.equal(getProposals('old.md').length, 0, '旧桶清空');
+  assert.deepEqual(getProposals('new.md').map((p) => [p.id, p.status]), [['m1', 'selected'], ['m2', 'pending']], '状态随桶保留');
+  off();
+});

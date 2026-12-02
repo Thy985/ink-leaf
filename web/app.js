@@ -4,8 +4,8 @@ import { shouldOpenExternalLink } from './link-activation.js';
 import { previewMarkdown, needsPreview, renderDocumentHTML } from './vendor/renderer.js';
 import { beginFolderScan } from './folder-panel-state.js';
 import { getAgentPanel, restoreAgentPanel, setAgentPanel, syncAgentDock } from './agent-panel-state.js';
-import { initAI, isAIAvailable, toggleAIPanel, handleAICommand, setupSelectionToolbar, openAISettings, resetAIContext, markAIDocumentChanged, syncPanelVisibility, ensureAgentPanelShell, mountAgentSwitch, toggleProposalSelection, focusProposal } from './ai.js';
-import { getProposals, blockRanges, blocksIn, subscribe as subscribeProposals } from './proposals.js';
+import { initAI, isAIAvailable, toggleAIPanel, handleAICommand, setupSelectionToolbar, openAISettings, resetAIContext, moveAIContext, markAIDocumentChanged, syncPanelVisibility, ensureAgentPanelShell, mountAgentSwitch, toggleProposalSelection, focusProposal } from './ai.js';
+import { getProposals, blockRanges, blocksIn, applyEditsToText, subscribe as subscribeProposals } from './proposals.js';
 import { initSearch, isSearchAvailable, toggleSearchPanel } from './search.js';
 
 const $ = (id) => document.getElementById(id);
@@ -760,34 +760,28 @@ function persist() {
     } catch { draftAvailable = false; $('status').textContent = '浏览器草稿不可用，请保存 .md'; }
   }, 250);
 }
-// 换文档才清空 AI 上下文；重复打开同一文档时保留对话。
+// 换文档才清空 AI 上下文；重复打开同一文档时保留对话。两处键统一用 docKey()，避免口径漂移进错桶。
 function syncAIContext(kind) {
-  const key = desktopPath || filename || '';
+  const key = docKey();
   if (kind === 'new' || key !== aiContextKey) {
     aiContextKey = key;
-    resetAIContext(docKey());
+    resetAIContext(key);
   }
 }
+// 改键但内容不变的路径（另存为 / 首次保存 / 重命名）不经 apply：提案桶跟着键搬而不是清空。
+function rekeyAIContext() {
+  const key = docKey();
+  if (key === aiContextKey) return;
+  aiContextKey = key;
+  moveAIContext(key);
+}
 // 条目 17B：多条提案合成一次替换 → 一次 apply → 一个撤销项，整体可回退。
-// 校验失败返回 false 而不抛：调用方（ai.js）负责给用户可操作的提示。
+// 校验与合成在 proposals.js 的纯函数里（可单测）；失败返回 false 而不抛：调用方（ai.js）负责给用户可操作的提示。
 function replaceRanges(edits) {
-  if (!Array.isArray(edits) || !edits.length) return false;
-  const old = text();
-  const sorted = [];
-  try {
-    for (const edit of edits) {
-      if (!Number.isInteger(edit.start) || !Number.isInteger(edit.end) || typeof edit.value !== 'string') return false;
-      if (edit.start < 0 || edit.end < edit.start || edit.end > old.length) return false;
-      sorted.push({ start: edit.start, end: edit.end, value: edit.value });
-    }
-  } catch { return false; }
-  sorted.sort((a, b) => a.start - b.start);
-  for (let i = 1; i < sorted.length; i += 1) if (sorted[i].start < sorted[i - 1].end) return false;
-  let next = '';
-  let cursor = 0;
-  for (const edit of sorted) { next += old.slice(cursor, edit.start) + edit.value; cursor = edit.end; }
-  next += old.slice(cursor);
-  const caret = sorted[0].start + sorted[0].value.length;
+  const next = applyEditsToText(text(), edits);
+  if (next === null) return false;
+  const first = [...edits].sort((a, b) => a.start - b.start)[0];
+  const caret = first.start + first.value.length;
   apply(next, { a: caret, f: caret }, 'command', true);
   return true;
 }
@@ -842,7 +836,10 @@ function syncProposalDecorations() {
     marker.dataset.id = proposal.id;
     marker.dataset.status = proposal.status;
     marker.style.top = `${rect.top - scrollerRect.top + scroller.scrollTop}px`;
-    marker.style.left = `${editorRect.left - scrollerRect.left + scroller.scrollLeft - 30}px`;
+    // 复选框放在编辑器左外侧的栏距里；窄屏（≤640px 栏距 22px）放不下 30px 时按实际栏距收缩，
+    // 否则左缘被 overflow 容器裁掉。
+    const gutter = Math.max(0, editorRect.left - scrollerRect.left - scroller.clientLeft);
+    marker.style.left = `${editorRect.left - scrollerRect.left + scroller.scrollLeft - Math.max(0, Math.min(30, gutter - 4))}px`;
     const box = document.createElement('input');
     box.type = 'checkbox';
     box.className = 'proposal-select';
@@ -1628,6 +1625,7 @@ async function save() {
       await writeWebFile(writable, value);
       const file = await webHandle.getFile();
       if (file.name) filename = file.name;
+      rekeyAIContext(); // 首次保存 / 另存改名：键变了但文档没变，提案桶跟着搬
       savedText = value; updateUI(); persist(); toast('已保存到本地文件');
       return;
     } catch (error) {
@@ -2017,7 +2015,7 @@ $('name-dialog').addEventListener('close', () => {
     forgetWebHandle(); imageCache.clear();
     apply('', { a: 0, f: 0 }, 'new', false);
     toast('新的一页，开始落笔吧');
-  } else { forgetWebHandle(); updateUI(); persist(); toast('已更新下载文件名'); }
+  } else { forgetWebHandle(); rekeyAIContext(); updateUI(); persist(); toast('已更新下载文件名'); }
 });
 function flashAnchor(node) {
   node.classList.add('flash');
@@ -2255,7 +2253,9 @@ function installNativeDocument(result, action) {
       render();
     }
   }
+  // 另存为 / 首次保存改了路径键但不经 apply，提案桶要跟着搬。open/new 走 apply → syncAIContext 清空，不搬。
   if (['save', 'saveAs'].includes(action)) {
+    rekeyAIContext();
     // User may continue typing while the OS dialog is open. Only mark the
     // exact snapshot actually written as saved, never edits typed afterward.
     savedText = result.savedText;

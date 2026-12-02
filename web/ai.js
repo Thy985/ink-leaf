@@ -2,7 +2,7 @@
 // 渲染层组件，通过 desktop.ai 调用主进程 AI 能力层。
 
 import { getAgentPanel, setAgentPanel, toggleAgentPanel, rememberedAgentPanel } from './agent-panel-state.js';
-import { addProposal, setProposalStatus, getProposals, clearProposals, subscribe, planEdits } from './proposals.js';
+import { addProposal, setProposalStatus, getProposals, clearProposals, moveProposals, subscribe, planEdits } from './proposals.js';
 
 let aiProviderConfigured = false;
 // 最近一次读取到的 Provider 配置（不含 API Key），用于设置面板回填。
@@ -55,6 +55,16 @@ export function resetAIContext(docKey) {
   if (review) review.innerHTML = '';
   if (analysis) analysis.innerHTML = ANALYSIS_PLACEHOLDER;
   hideSelectionToolbar();
+}
+
+// 改键但内容不变的路径（另存为 / 首次保存 / 重命名）不经 apply：提案桶跟着键搬而不是清空，
+// 否则面板查旧桶仍显旧卡、正文标记查新桶消失、新提案写进旧桶。
+export function moveAIContext(nextKey) {
+  if (typeof nextKey !== 'string' || !nextKey || nextKey === aiDocKey) return;
+  // 先改键再搬：搬桶会同步通知订阅方（面板按 aiDocKey 重绘），此时键必须已经是新的。
+  const previous = aiDocKey;
+  aiDocKey = nextKey;
+  moveProposals(previous, nextKey);
 }
 
 // 文档内容变化时由 app.js 调用：与最近一次分析的内容不一致就标记过期，

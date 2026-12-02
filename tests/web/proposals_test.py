@@ -191,6 +191,35 @@ try:
             assert state(page)["md"] == DOC
             cases.append("V6 应用所选：多条一次应用、偏移不漂移、一次撤销整体回退；纯评论条目不入库")
 
+            # V8 — 改键不换文档（Web 重命名）时提案桶跟着键搬：面板卡与正文标记都还在，
+            # 新提案写进同一个新桶，而不是留在旧键下。（p_sel_1 在 V7 已是终态且仍留在桶里，所以用新 id。）
+            page.evaluate(
+                """() => { window.__fakeAI.selection = (action, sel) => ({ ok: true, proposal: {
+                  id: 'p_sel_8', action: '改写', actionKey: action, originalText: sel, suggestedText: '第一段新文本在这里。', createdAt: 1700000002000 } }); }"""
+            )
+            select_text(page, A_OLD)
+            page.locator('#ai-selection-toolbar [data-action="rewrite"]').click()
+            wait_cards(page, 1)
+            page.evaluate(
+                """() => { const d = document.getElementById('name-dialog'); document.getElementById('name-input').value = '改名后.md';
+                  d.returnValue = 'confirm'; d.dispatchEvent(new Event('close')); }"""
+            )
+            page.wait_for_timeout(200)
+            s = state(page)
+            assert s["cards"] == [{"id": "p_sel_8", "status": "pending", "checked": False}], s
+            assert s["markers"] and s["markers"][0]["id"] == "p_sel_8" and s["blocks"] == [["pending", A_OLD]], s
+            page.evaluate(
+                """() => { window.__fakeAI.selection = (action, sel) => ({ ok: true, proposal: {
+                  id: 'p_sel_9', action: '改写', actionKey: action, originalText: sel, suggestedText: '第二段新文本。', createdAt: 1700000003000 } }); }"""
+            )
+            select_text(page, B_OLD)
+            page.locator('#ai-selection-toolbar [data-action="rewrite"]').click()
+            wait_cards(page, 2)
+            s = state(page)
+            assert [c["id"] for c in s["cards"]] == ["p_sel_8", "p_sel_9"] and s["bar"] == "已选 0/2", s
+            assert len(s["markers"]) == 2 and s["md"] == DOC, s
+            cases.append("V8 改键不换文档：提案桶随键搬迁，面板卡/正文标记保留，新提案同桶")
+
             assert not errors, errors
         finally:
             browser.close()
