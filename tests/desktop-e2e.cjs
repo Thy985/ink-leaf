@@ -74,8 +74,11 @@ const releaseServer=http.createServer((req,res)=>{
   const clickUpdates=()=>app.evaluate(({Menu})=>Menu.getApplicationMenu().getMenuItemById('check-updates').click());
   const updateDialog=()=>page.evaluate(()=>({open:document.getElementById('update-dialog').open,title:document.getElementById('update-title').textContent,message:document.getElementById('update-message').textContent,value:document.getElementById('update-confirm').value,text:document.getElementById('update-confirm').textContent,progressHidden:document.getElementById('update-progress').hidden,revealHidden:document.getElementById('update-reveal').hidden}));
   const closeUpdate=()=>page.locator('#update-dialog').evaluate(d=>d.close());
+  // 检查更新是异步的：固定等 400ms 在冷启动的 Windows CI 上不够（标题还停在「检查更新」就断言，
+  // PR #63 的首个 CI 运行就这样红过一次）。等到对话框打开且标题离开「检查中」态，上限 10s。
+  const updateSettled=async()=>{for(let i=0;i<200;i++){const d=await updateDialog();if(d.open&&d.title!=='检查更新')return d;await delay(50);}return updateDialog();};
   await app.evaluate((_,base)=>{process.env.INKSTONE_UPDATE_API=base+'/v99';},releaseBase);
-  await clickUpdates();await delay(400);
+  await clickUpdates();await updateSettled();
   const newer=await updateDialog();
   assert.equal(newer.open,true);assert.equal(newer.title,'发现新版本');assert(newer.message.includes('99.0.0'),newer.message);
   assert.equal(newer.value,'download');assert.equal(newer.text,'下载并安装');assert.equal(newer.revealHidden,true);
@@ -92,15 +95,15 @@ const releaseServer=http.createServer((req,res)=>{
   assert.deepEqual(await app.evaluate(()=>globalThis.__testDialogs.external),[]);
   await closeUpdate();
   await app.evaluate((_,base)=>{process.env.INKSTONE_UPDATE_API=base+'/same';},releaseBase);
-  await clickUpdates();await delay(400);
+  await clickUpdates();await updateSettled();
   assert((await updateDialog()).message.includes('已是最新版本'));
   await closeUpdate();
   await app.evaluate((_,base)=>{process.env.INKSTONE_UPDATE_API=base+'/missing';},releaseBase);
-  await clickUpdates();await delay(400);
+  await clickUpdates();await updateSettled();
   const missing=await updateDialog();assert.equal(missing.title,'发现新版本');assert(missing.message.includes('没有适用于当前平台'),missing.message);assert.equal(missing.value,'ok');
   await closeUpdate();
   await app.evaluate((_,base)=>{process.env.INKSTONE_UPDATE_API=base+'/error';},releaseBase);
-  await clickUpdates();await delay(400);
+  await clickUpdates();await updateSettled();
   assert.equal((await updateDialog()).title,'检查更新失败');
   await closeUpdate();
   await fs.rm(path.join(os.tmpdir(),'inkstone-update'),{recursive:true,force:true});
