@@ -21,6 +21,7 @@ const RUNTIME_FILES = [
   'link-activation.js',
   'folder-panel-state.js',
   'agent-panel-state.js',
+  'proposals.js',
 ];
 
 await rm(target, { recursive: true, force: true });

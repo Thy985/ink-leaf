@@ -4,7 +4,8 @@ import { shouldOpenExternalLink } from './link-activation.js';
 import { previewMarkdown, needsPreview, renderDocumentHTML } from './vendor/renderer.js';
 import { beginFolderScan } from './folder-panel-state.js';
 import { getAgentPanel, restoreAgentPanel, setAgentPanel, syncAgentDock } from './agent-panel-state.js';
-import { initAI, isAIAvailable, toggleAIPanel, handleAICommand, setupSelectionToolbar, openAISettings, resetAIContext, markAIDocumentChanged, syncPanelVisibility, ensureAgentPanelShell, mountAgentSwitch } from './ai.js';
+import { initAI, isAIAvailable, toggleAIPanel, handleAICommand, setupSelectionToolbar, openAISettings, resetAIContext, moveAIContext, markAIDocumentChanged, syncPanelVisibility, ensureAgentPanelShell, mountAgentSwitch, toggleProposalSelection, focusProposal } from './ai.js';
+import { getProposals, blockRanges, blocksIn, applyEditsToText, subscribe as subscribeProposals } from './proposals.js';
 import { initSearch, isSearchAvailable, toggleSearchPanel } from './search.js';
 
 const $ = (id) => document.getElementById(id);
@@ -559,6 +560,7 @@ function render(sel = null, options = {}) {
   enhanceImages();
   updateUI();
   if (sel) restore(sel, { reveal: options.reveal });
+  syncProposalDecorations();
   // 渲染层订阅者（条目 18）：render 是文档视图的唯一重建点，文档变更经此广播；
   // 选区变更由 selectionchange 单独通知，避免每次渲染都重复推送同一选区。
   notifyRender();
@@ -758,12 +760,96 @@ function persist() {
     } catch { draftAvailable = false; $('status').textContent = '浏览器草稿不可用，请保存 .md'; }
   }, 250);
 }
-// 换文档才清空 AI 上下文；重复打开同一文档时保留对话。
+// 换文档才清空 AI 上下文；重复打开同一文档时保留对话。两处键统一用 docKey()，避免口径漂移进错桶。
 function syncAIContext(kind) {
-  const key = desktopPath || filename || '';
+  const key = docKey();
   if (kind === 'new' || key !== aiContextKey) {
     aiContextKey = key;
-    resetAIContext();
+    resetAIContext(key);
+  }
+}
+// 改键但内容不变的路径（另存为 / 首次保存 / 重命名）不经 apply：提案桶跟着键搬而不是清空。
+function rekeyAIContext() {
+  const key = docKey();
+  if (key === aiContextKey) return;
+  aiContextKey = key;
+  moveAIContext(key);
+}
+// 条目 17B：多条提案合成一次替换 → 一次 apply → 一个撤销项，整体可回退。
+// 校验与合成在 proposals.js 的纯函数里（可单测）；失败返回 false 而不抛：调用方（ai.js）负责给用户可操作的提示。
+function replaceRanges(edits) {
+  const next = applyEditsToText(text(), edits);
+  if (next === null) return false;
+  const first = [...edits].sort((a, b) => a.start - b.start)[0];
+  const caret = first.start + first.value.length;
+  apply(next, { a: caret, f: caret }, 'command', true);
+  return true;
+}
+
+// --- 正文侧变更块（条目 17B） ---------------------------------------------------------
+// 块元素只加 data-proposal 属性（CSS 画底色与左缘）；复选框放在编辑器之上的覆盖层里，
+// 绝不往 contenteditable 块内插 DOM——模型只读文本，块内多一个节点就会进文档。
+// 标哪儿：按提案原文在当前文本中的位置取覆盖块；改哪儿仍由 ai.js 的 resolveProposalRange 决定。
+let proposalLayer = null;
+function ensureProposalLayer() {
+  if (proposalLayer?.isConnected) return proposalLayer;
+  proposalLayer = document.createElement('div');
+  proposalLayer.id = 'proposal-layer';
+  $('paper-scroll').appendChild(proposalLayer);
+  return proposalLayer;
+}
+function syncProposalDecorations() {
+  const marks = new Map();
+  const anchors = [];
+  const value = text();
+  const ranges = blockRanges(blocks);
+  const byId = new Map(blocks.map((b) => [b.id, b]));
+  for (const proposal of getProposals(docKey())) {
+    if (proposal.status !== 'pending' && proposal.status !== 'selected') continue;
+    if (!proposal.original.text) continue;
+    const at = value.indexOf(proposal.original.text);
+    if (at < 0) continue;
+    const covered = blocksIn(ranges, at, at + proposal.original.text.length).filter((id) => byId.get(id)?.type !== 'blank');
+    if (!covered.length) continue;
+    for (const id of covered) marks.set(id, proposal.status === 'selected' || marks.get(id) === 'selected' ? 'selected' : 'pending');
+    anchors.push({ proposal, blockId: covered[0] });
+  }
+  for (const node of editor.children) {
+    const status = marks.get(node.dataset.id);
+    if (status) node.dataset.proposal = status;
+    else delete node.dataset.proposal;
+  }
+  const layer = ensureProposalLayer();
+  const hidden = sourceMode || document.body.classList.contains('immersive') || !anchors.length;
+  if (hidden) { layer.hidden = true; layer.replaceChildren(); return; }
+  layer.hidden = false;
+  const scroller = $('paper-scroll');
+  const scrollerRect = scroller.getBoundingClientRect();
+  const editorRect = editor.getBoundingClientRect();
+  layer.replaceChildren();
+  for (const { proposal, blockId } of anchors) {
+    const node = [...editor.children].find((n) => n.dataset.id === blockId);
+    if (!node) continue;
+    const rect = node.getBoundingClientRect();
+    const marker = document.createElement('div');
+    marker.className = 'proposal-marker';
+    marker.dataset.id = proposal.id;
+    marker.dataset.status = proposal.status;
+    marker.style.top = `${rect.top - scrollerRect.top + scroller.scrollTop}px`;
+    // 复选框放在编辑器左外侧的栏距里；窄屏（≤640px 栏距 22px）放不下 30px 时按实际栏距收缩，
+    // 否则左缘被 overflow 容器裁掉。
+    const gutter = Math.max(0, editorRect.left - scrollerRect.left - scroller.clientLeft);
+    marker.style.left = `${editorRect.left - scrollerRect.left + scroller.scrollLeft - Math.max(0, Math.min(30, gutter - 4))}px`;
+    const box = document.createElement('input');
+    box.type = 'checkbox';
+    box.className = 'proposal-select';
+    box.dataset.id = proposal.id;
+    box.setAttribute('aria-label', '选中此修改');
+    box.checked = proposal.status === 'selected';
+    box.onchange = () => toggleProposalSelection(proposal.id);
+    marker.appendChild(box);
+    marker.onclick = (event) => { if (event.target !== box) focusProposal(proposal.id); };
+    layer.appendChild(marker);
   }
 }
 function apply(value, sel, kind = 'command', addHistory = true, options = {}) {
@@ -1539,6 +1625,7 @@ async function save() {
       await writeWebFile(writable, value);
       const file = await webHandle.getFile();
       if (file.name) filename = file.name;
+      rekeyAIContext(); // 首次保存 / 另存改名：键变了但文档没变，提案桶跟着搬
       savedText = value; updateUI(); persist(); toast('已保存到本地文件');
       return;
     } catch (error) {
@@ -1928,7 +2015,7 @@ $('name-dialog').addEventListener('close', () => {
     forgetWebHandle(); imageCache.clear();
     apply('', { a: 0, f: 0 }, 'new', false);
     toast('新的一页，开始落笔吧');
-  } else { forgetWebHandle(); updateUI(); persist(); toast('已更新下载文件名'); }
+  } else { forgetWebHandle(); rekeyAIContext(); updateUI(); persist(); toast('已更新下载文件名'); }
 });
 function flashAnchor(node) {
   node.classList.add('flash');
@@ -2166,7 +2253,9 @@ function installNativeDocument(result, action) {
       render();
     }
   }
+  // 另存为 / 首次保存改了路径键但不经 apply，提案桶要跟着搬。open/new 走 apply → syncAIContext 清空，不搬。
   if (['save', 'saveAs'].includes(action)) {
+    rekeyAIContext();
     // User may continue typing while the OS dialog is open. Only mark the
     // exact snapshot actually written as saved, never edits typed afterward.
     savedText = result.savedText;
@@ -2420,6 +2509,8 @@ window.inkstoneInstallNativeDocument = installNativeDocument;
 // 选区偏移（序列化文本下标）与模型层替换，供 AI 提案接受/重新生成使用。
 window.inkstoneGetSelection = () => { const s = selection(); return s ? { ...s } : null; };
 window.inkstoneReplaceRange = (start, end, value) => replace(start, end, value);
+// 条目 17B：AI 面板「应用所选」用；多条合成一次替换、一个撤销项。
+window.inkstoneReplaceRanges = (edits) => replaceRanges(edits);
 
 // --- Folder panel: read-only import of a local folder (desktop only). ---
 // Every filesystem operation goes through desktop.perform's allowlist; the renderer
@@ -2749,6 +2840,10 @@ const syncAgentSwitch = (value) => {
 };
 document.addEventListener('inkleaf:agent-panel', ({ detail }) => syncAgentSwitch(detail.value));
 syncAgentSwitch(getAgentPanel());
+// 正文侧变更块：仓库一变就重画；编辑器尺寸一变（折行 / 面板并排让位）复选框要跟着块走。
+subscribeProposals(() => syncProposalDecorations());
+new ResizeObserver(() => requestAnimationFrame(syncProposalDecorations)).observe(editor);
+window.addEventListener('resize', () => requestAnimationFrame(syncProposalDecorations));
 // 委托到 document：两处控件（工具栏 / 面板头部）走同一个处理，不各自绑定。
 document.addEventListener('click', (event) => {
   const button = event.target.closest('.agent-switch [data-agent-value]');

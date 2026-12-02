@@ -74,8 +74,11 @@ const releaseServer=http.createServer((req,res)=>{
   const clickUpdates=()=>app.evaluate(({Menu})=>Menu.getApplicationMenu().getMenuItemById('check-updates').click());
   const updateDialog=()=>page.evaluate(()=>({open:document.getElementById('update-dialog').open,title:document.getElementById('update-title').textContent,message:document.getElementById('update-message').textContent,value:document.getElementById('update-confirm').value,text:document.getElementById('update-confirm').textContent,progressHidden:document.getElementById('update-progress').hidden,revealHidden:document.getElementById('update-reveal').hidden}));
   const closeUpdate=()=>page.locator('#update-dialog').evaluate(d=>d.close());
+  // 检查更新是异步的：固定等 400ms 在冷启动的 Windows CI 上不够（标题还停在「检查更新」就断言，
+  // PR #63 的首个 CI 运行就这样红过一次）。等到对话框打开且标题离开「检查中」态，上限 10s。
+  const updateSettled=async()=>{for(let i=0;i<200;i++){const d=await updateDialog();if(d.open&&d.title!=='检查更新')return d;await delay(50);}return updateDialog();};
   await app.evaluate((_,base)=>{process.env.INKSTONE_UPDATE_API=base+'/v99';},releaseBase);
-  await clickUpdates();await delay(400);
+  await clickUpdates();await updateSettled();
   const newer=await updateDialog();
   assert.equal(newer.open,true);assert.equal(newer.title,'发现新版本');assert(newer.message.includes('99.0.0'),newer.message);
   assert.equal(newer.value,'download');assert.equal(newer.text,'下载并安装');assert.equal(newer.revealHidden,true);
@@ -92,15 +95,15 @@ const releaseServer=http.createServer((req,res)=>{
   assert.deepEqual(await app.evaluate(()=>globalThis.__testDialogs.external),[]);
   await closeUpdate();
   await app.evaluate((_,base)=>{process.env.INKSTONE_UPDATE_API=base+'/same';},releaseBase);
-  await clickUpdates();await delay(400);
+  await clickUpdates();await updateSettled();
   assert((await updateDialog()).message.includes('已是最新版本'));
   await closeUpdate();
   await app.evaluate((_,base)=>{process.env.INKSTONE_UPDATE_API=base+'/missing';},releaseBase);
-  await clickUpdates();await delay(400);
+  await clickUpdates();await updateSettled();
   const missing=await updateDialog();assert.equal(missing.title,'发现新版本');assert(missing.message.includes('没有适用于当前平台'),missing.message);assert.equal(missing.value,'ok');
   await closeUpdate();
   await app.evaluate((_,base)=>{process.env.INKSTONE_UPDATE_API=base+'/error';},releaseBase);
-  await clickUpdates();await delay(400);
+  await clickUpdates();await updateSettled();
   assert.equal((await updateDialog()).title,'检查更新失败');
   await closeUpdate();
   await fs.rm(path.join(os.tmpdir(),'inkstone-update'),{recursive:true,force:true});
@@ -396,6 +399,67 @@ const releaseServer=http.createServer((req,res)=>{
   assert.equal(await page.evaluate(()=>getComputedStyle(document.body).paddingRight),'0px','关闭面板后恢复布局');
   ok('文档修改后分析结果标记过期并支持重新分析');
   await page.locator('#panel-outline').click();ok('AI 面板、服务设置与文件夹页签均可正常使用');
+  // R1（条目 17B）真实 Provider 走查：仅 .env 三键齐全时运行（CI 没有 .env → 显式 SKIP）。
+  // 凭据只经真实 IPC saveProvider 写进 e2e 自己的临时 INKSTONE_USER_DATA，不回写用户的
+  // ai-provider.json；Key 不进日志、不进断言。断言只看结构，不看模型措辞。
+  const envText=await fs.readFile(path.join(ROOT,'.env'),'utf8').catch(()=>null);
+  const envVars={};for(const line of (envText||'').split(/\r?\n/)){if(!line.trim()||line.trim().startsWith('#'))continue;const m=/^\s*([A-Z_]+)\s*=\s*(.*?)\s*$/.exec(line);if(m)envVars[m[1]]=m[2].replace(/^['"]|['"]$/g,'');}
+  const envAI=envVars.INKSTONE_AI_BASE_URL&&envVars.INKSTONE_AI_MODEL&&envVars.INKSTONE_AI_API_KEY?{name:'e2e (.env)',baseUrl:envVars.INKSTONE_AI_BASE_URL,model:envVars.INKSTONE_AI_MODEL,apiKey:envVars.INKSTONE_AI_API_KEY}:null;
+  if(!envAI){console.log('SKIP R1 真实 Provider 走查：.env 缺少 INKSTONE_AI_BASE_URL / INKSTONE_AI_MODEL / INKSTONE_AI_API_KEY');}
+  else{
+   // 经真实 UI 路径配置：设置对话框 → IPC saveProvider → 渲染层 aiProviderConfigured 刷新。
+   // （直接调 saveProvider IPC 不会刷新渲染层状态，选区工具栏仍会提示"配置 AI 服务后可用"。）
+   await cmd('aiSettings');
+   await page.locator('#ai-provider-name').fill(envAI.name);await page.locator('#ai-provider-url').fill(envAI.baseUrl);
+   await page.locator('#ai-provider-model').fill(envAI.model);await page.locator('#ai-provider-key').fill(envAI.apiKey);
+   // 「保存」是 type=button 的 #ai-provider-save；表单里唯一的 submit 是「关闭」。
+   await page.locator('#ai-provider-save').click();
+   let providerConfigured='';
+   for(let i=0;i<40;i++){providerConfigured=await page.evaluate(()=>document.getElementById('ai-provider-status').textContent);if(/已保存|当前服务/.test(providerConfigured))break;await delay(250);}
+   const providerToast=await page.locator('#toast').textContent();
+   assert.ok(/已保存|当前服务/.test(providerConfigured),'provider 状态回填：'+providerConfigured+' / toast: '+providerToast.replace(/sk-[A-Za-z0-9_-]+/g,'sk-***'));
+   await page.locator('#ai-settings-dialog button[type="submit"]').click();
+   await page.waitForSelector('#ai-settings-dialog',{state:'hidden'});
+   const r1Doc='# R1 提案走查\n\n这一段文字写得比较啰嗦冗长，需要让模型帮忙改写一下。\n\n第二段保持原样，用来对照偏移。\n';
+   await edit(r1Doc);
+   if(await page.locator('#source').isVisible())await page.locator('#source-toggle').click();
+   await page.evaluate(()=>{const w=document.createTreeWalker(document.getElementById('editor'),NodeFilter.SHOW_TEXT);let n;while((n=w.nextNode())){const i=n.data.indexOf('这一段文字');if(i>=0){const r=document.createRange();r.setStart(n,i);r.setEnd(n,n.data.length);const s=getSelection();s.removeAllRanges();s.addRange(r);return;}}throw Error('R1: 未找到选中文本');});
+   await delay(200);
+   await cmd('aiRewrite');
+   // 等卡片（真实网络往返，上限 60s）。Provider 不可达是环境问题：打印 SKIP 并给出原因，不静默算过。
+   // 只有主进程已映射的 Provider 传输文案（desktop/ai/provider.mjs mapSdkError / ai.cjs providerErrorMessage）
+   // 才算 unreachable；渲染层兜底 toast（「AI 操作失败」等）是代码缺陷，必须等到超时 FAIL，不能伪装成环境问题。
+   const UNREACHABLE=/无法连接|超时|已取消|API Key|无权访问|服务地址|请求过于频繁|暂不可用|暂时不可用|HTTP \d{3}|解析失败|fetch failed|ECONN|ENOTFOUND|ETIMEDOUT|certificate|TLS/i;
+   let r1='pending';const t0=Date.now();
+   try{
+   while(Date.now()-t0<60000){
+    const toastShown=await page.locator('#toast').evaluate(e=>e.classList.contains('show'));
+    const toast=toastShown?await page.locator('#toast').textContent():'';
+    if(toastShown&&UNREACHABLE.test(toast)){console.log('SKIP R1 provider unreachable: '+toast.replace(/sk-[A-Za-z0-9_-]+/g,'sk-***'));r1='unreachable';break;}
+    if(await page.locator('.ai-proposal-card[data-proposal]').count()){r1='ok';break;}
+    await delay(300);
+   }
+   if(r1==='pending')throw Error('R1: 60s 内未出现提案卡');
+   if(r1==='ok'){
+    const before=await md();
+    const snap=await page.evaluate(()=>({cards:[...document.querySelectorAll('.ai-proposal-card[data-proposal]')].map(c=>({id:c.dataset.id,status:c.dataset.status,checked:c.querySelector('.ai-select').checked,suggested:c.querySelector('.ai-proposal-suggested').textContent,original:c.querySelector('.ai-proposal-original').textContent})),markers:document.querySelectorAll('#proposal-layer .proposal-marker').length,blocks:document.querySelectorAll('#editor .block[data-proposal]').length,bar:document.getElementById('ai-confirm-count').textContent}));
+    assert.equal(snap.cards.length,1);assert.equal(snap.cards[0].status,'pending');assert.equal(snap.cards[0].checked,false);
+    assert.equal(snap.markers,1,'正文侧一个变更标记');assert.equal(snap.blocks,1,'正文侧一个块被标记');assert.equal(snap.bar,'已选 0/1');
+    assert.ok(snap.cards[0].suggested.trim().length>0&&!snap.cards[0].suggested.includes('sk-'),'模型返回了建议文本');
+    await page.locator('#proposal-layer .proposal-marker input').click();await delay(150);
+    assert.equal(await page.locator('#ai-confirm-count').textContent(),'已选 1/1','正文复选框与面板同源');
+    await page.locator('#ai-apply-selected').click();await delay(300);
+    assert.equal(await md(),before.replace(snap.cards[0].original,snap.cards[0].suggested),'应用所选后文本 = 原选区替换为建议文本');
+    await page.locator('#editor').click({position:{x:5,y:5}});await page.keyboard.press('Control+z');await delay(200);
+    assert.equal(await md(),before,'一次撤销整体回退');
+    ok('R1 真实 Provider：选区→改写→两处提案→勾选→应用→撤销（.env）');
+   }
+   }finally{
+    // 无论断言是否通过都清掉临时实例里的凭据；外层 finally 再删整个临时目录。
+    await page.locator('#ai-panel .ai-panel-close').click().catch(()=>{});
+    await page.evaluate(()=>window.desktop.ai.clearProvider()).catch(()=>{});
+   }
+  }
   await edit('关闭前先改一笔，让关闭确认弹窗出现');
   await queue('message',2);await cmd('close');assert.equal(await page.locator('#source-toggle').count(),1);ok('关闭窗口选择取消可继续编辑');
   await edit(complex);if(await page.locator('#source').isVisible())await page.locator('#source-toggle').click();await page.locator('#status').click();await page.waitForTimeout(2600);await page.screenshot({path:path.join(OUT,'墨页-Windows桌面预览.png')});
@@ -422,5 +486,8 @@ const releaseServer=http.createServer((req,res)=>{
   }
   throw error;
  }
- finally{if(app){try{const proc=app.process();if(process.platform==='win32')require('node:child_process').execFileSync('taskkill',['/PID',String(proc.pid),'/T','/F'],{stdio:'ignore'});else proc.kill('SIGKILL');}catch{}}releaseServer.close();}
+ finally{if(app){try{const proc=app.process();if(process.platform==='win32')require('node:child_process').execFileSync('taskkill',['/PID',String(proc.pid),'/T','/F'],{stdio:'ignore'});else proc.kill('SIGKILL');}catch{}}releaseServer.close();
+  // 临时 userData 里有 R1 写入的 ai-provider.json（含测试 Key）：成功失败都删，不让凭据残留在 tmp。
+  try{await fs.rm(temp,{recursive:true,force:true});}catch{}
+ }
 })().catch(e=>{console.error(e);process.exit(1);});

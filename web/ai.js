@@ -2,6 +2,7 @@
 // 渲染层组件，通过 desktop.ai 调用主进程 AI 能力层。
 
 import { getAgentPanel, setAgentPanel, toggleAgentPanel, rememberedAgentPanel } from './agent-panel-state.js';
+import { addProposal, setProposalStatus, getProposals, clearProposals, moveProposals, subscribe, planEdits } from './proposals.js';
 
 let aiProviderConfigured = false;
 // 最近一次读取到的 Provider 配置（不含 API Key），用于设置面板回填。
@@ -10,8 +11,11 @@ let aiBusy = false;
 let aiActions = [];
 let aiConversation = [];
 let aiSelectionToolbar = null;
-// 发起 AI 操作时记录的选区信息，用于接受提案时定位原文。
+// 发起 AI 操作时记录的选区信息，用于接受提案时定位原文（提案本身进 proposals.js 仓库）。
 const aiProposalSelections = new Map();
+// 当前文档键（与 app.js 的 docKey 同值）：提案仓库按它分桶，切文档时整桶清空。
+let aiDocKey = '(untitled)';
+let reviewProposalSeq = 0;
 
 const AI_ACTION_LABELS = {
   rewrite: '改写',
@@ -34,10 +38,13 @@ let aiAnalysisStale = false;
 const ANALYSIS_PLACEHOLDER = '<div class="ai-analysis-placeholder">点击上方按钮分析当前文档</div>';
 
 // 切换文档时清空问答、审阅、文档分析与待处理提案，避免旧文档的数据串到新文档。
-export function resetAIContext() {
+// docKey 是新文档的键；清掉的是离开的那份文档的提案桶，再切到新桶。
+export function resetAIContext(docKey) {
   aiContextVersion += 1;
   aiConversation = [];
   aiProposalSelections.clear();
+  clearProposals(aiDocKey);
+  if (typeof docKey === 'string' && docKey) aiDocKey = docKey;
   aiAnalysisSnapshot = null;
   aiAnalysisMode = null;
   setAnalysisStale(false);
@@ -48,6 +55,16 @@ export function resetAIContext() {
   if (review) review.innerHTML = '';
   if (analysis) analysis.innerHTML = ANALYSIS_PLACEHOLDER;
   hideSelectionToolbar();
+}
+
+// 改键但内容不变的路径（另存为 / 首次保存 / 重命名）不经 apply：提案桶跟着键搬而不是清空，
+// 否则面板查旧桶仍显旧卡、正文标记查新桶消失、新提案写进旧桶。
+export function moveAIContext(nextKey) {
+  if (typeof nextKey !== 'string' || !nextKey || nextKey === aiDocKey) return;
+  // 先改键再搬：搬桶会同步通知订阅方（面板按 aiDocKey 重绘），此时键必须已经是新的。
+  const previous = aiDocKey;
+  aiDocKey = nextKey;
+  moveProposals(previous, nextKey);
 }
 
 // 文档内容变化时由 app.js 调用：与最近一次分析的内容不一致就标记过期，
@@ -165,9 +182,16 @@ function createAIPanel() {
           ${ANALYSIS_PLACEHOLDER}
         </div>
       </div>
+    </div>
+    <div class="ai-confirm-bar" id="ai-confirm-bar" hidden>
+      <span id="ai-confirm-count" aria-live="polite">已选 0/0</span>
+      <button type="button" id="ai-apply-selected" disabled>应用所选</button>
     </div>`;
+  // 卡片、确认条与正文标记都由仓库快照渲染；面板建好后订阅一次即可。
   document.body.appendChild(panel);
   mountAgentSwitch(panel.querySelector('.ai-panel-header'));
+  panel.querySelector('#ai-apply-selected').onclick = () => applySelectedProposals();
+  subscribe(() => { renderProposalCards(); updateConfirmBar(); });
 
   panel.querySelector('.ai-panel-close').onclick = () => toggleAIPanel(false);
   panel.querySelector('[data-tab="chat"]').onclick = () => switchAITab('chat');
@@ -393,7 +417,23 @@ async function runAISelection(action, selection, existingOffsets) {
     if (version !== aiContextVersion) return;
     if (!result.ok) throw new Error(result.message || 'AI 操作失败');
     aiProposalSelections.set(result.proposal.id, offsets);
-    showAIProposal(result.proposal);
+    const actionKey = result.proposal.actionKey || action;
+    if (AI_READONLY_ACTIONS.has(actionKey)) {
+      // 解释/检查逻辑是回答而非修改方案：不进提案仓库，照旧展示一张只读卡。
+      showAIProposal(result.proposal);
+      return;
+    }
+    addProposal(aiDocKey, {
+      id: result.proposal.id,
+      source: 'selection',
+      actionKey,
+      label: result.proposal.action || AI_ACTION_LABELS[actionKey] || actionKey,
+      original: { text: result.proposal.originalText, start: offsets?.start ?? -1, end: offsets?.end ?? -1 },
+      suggested: result.proposal.suggestedText,
+      createdAt: result.proposal.createdAt,
+    });
+    toggleAIPanel(true);
+    switchAITab('review');
   } catch (error) {
     toast(friendlyError(error, 'AI 操作失败'));
   } finally {
@@ -413,53 +453,168 @@ function normalizeOffsets(offsets) {
 // 仍然找不到就明确报错，而不是把建议写进错误的位置。
 function resolveProposalRange(proposal) {
   const value = getText();
+  const originalText = proposal.original?.text ?? proposal.originalText ?? '';
   const saved = aiProposalSelections.get(proposal.id);
   if (saved) {
     const raw = value.slice(saved.start, saved.end);
     const leading = raw.length - raw.trimStart().length;
     const trimmed = raw.trim();
-    if (trimmed === proposal.originalText) return { start: saved.start + leading, end: saved.start + leading + trimmed.length };
+    if (trimmed === originalText) return { start: saved.start + leading, end: saved.start + leading + trimmed.length };
   }
-  const at = value.indexOf(proposal.originalText);
-  return at >= 0 ? { start: at, end: at + proposal.originalText.length } : null;
+  const at = value.indexOf(originalText);
+  return at >= 0 && originalText ? { start: at, end: at + originalText.length } : null;
 }
 
+// 只读卡（解释 / 检查逻辑）：没有复选框、不进仓库、不能应用。修改方案一律走 renderProposalCards。
 function showAIProposal(proposal) {
   const panel = document.getElementById('ai-panel');
   if (!panel) return;
   toggleAIPanel(true);
   switchAITab('review');
   const container = panel.querySelector('#ai-review-messages');
-  // 解释/检查逻辑产出的是回答而非改写方案，不能"接受"覆盖原文。
-  const readOnly = AI_READONLY_ACTIONS.has(proposal.actionKey);
   const card = document.createElement('div');
-  card.className = 'ai-proposal-card';
+  card.className = 'ai-proposal-card ai-proposal-readonly';
   card.innerHTML = `
     <div class="ai-proposal-header">
       <span class="ai-proposal-action">${proposal.action}</span>
       <span class="ai-proposal-time">${new Date(proposal.createdAt).toLocaleTimeString()}</span>
     </div>
-    <div class="ai-proposal-original${readOnly ? ' ai-proposal-context' : ''}">${escapeHtml(proposal.originalText)}</div>
+    <div class="ai-proposal-original ai-proposal-context">${escapeHtml(proposal.originalText)}</div>
     <div class="ai-proposal-suggested">${escapeHtml(proposal.suggestedText)}</div>
     <div class="ai-proposal-actions">
-      ${readOnly ? '' : `<button type="button" class="ai-accept" data-id="${proposal.id}">接受</button>
-      <button type="button" class="ai-reject" data-id="${proposal.id}">拒绝</button>`}
       <button type="button" class="ai-regenerate" data-action="${proposal.actionKey || ''}">重新生成</button>
-      ${readOnly ? `<button type="button" class="ai-dismiss" data-id="${proposal.id}">关闭</button>` : ''}
+      <button type="button" class="ai-dismiss" data-id="${proposal.id}">关闭</button>
     </div>`;
   container.appendChild(card);
   container.scrollTop = container.scrollHeight;
-
-  if (!readOnly) {
-    card.querySelector('.ai-accept').onclick = () => acceptAIProposal(proposal);
-    card.querySelector('.ai-reject').onclick = () => rejectAIProposal(proposal.id);
-  } else {
-    card.querySelector('.ai-dismiss').onclick = () => {
-      aiProposalSelections.delete(proposal.id);
-      card.remove();
-    };
-  }
+  card.querySelector('.ai-dismiss').onclick = () => {
+    aiProposalSelections.delete(proposal.id);
+    card.remove();
+  };
   card.querySelector('.ai-regenerate').onclick = () => runAISelection(proposal.actionKey || 'rewrite', proposal.originalText, aiProposalSelections.get(proposal.id));
+}
+
+// 面板里的变更块从仓库快照重建：带 data-proposal 的卡归仓库管，只读卡与审阅评论不在这里。
+function renderProposalCards() {
+  const container = document.getElementById('ai-review-messages');
+  if (!container) return;
+  const active = getProposals(aiDocKey).filter((p) => p.status !== 'applied' && p.status !== 'rejected');
+  const existing = new Map();
+  for (const card of container.querySelectorAll('.ai-proposal-card[data-proposal]')) existing.set(card.dataset.id, card);
+  const keep = new Set();
+  let added = false;
+  for (const proposal of active) {
+    keep.add(proposal.id);
+    let card = existing.get(proposal.id);
+    if (!card) {
+      card = buildProposalCard(proposal);
+      existing.set(proposal.id, card);
+      container.appendChild(card);
+      added = true;
+    }
+    card.dataset.status = proposal.status;
+    card.querySelector('.ai-select').checked = proposal.status === 'selected';
+    // 被拒绝后又被「重新生成」回来的旧卡不保留；状态只从快照来。
+    card.querySelector('.ai-accept').disabled = proposal.status === 'selected';
+  }
+  for (const [id, card] of existing) {
+    if (!keep.has(id)) {
+      card.remove();
+      existing.delete(id);
+    }
+  }
+  if (added) container.scrollTop = container.scrollHeight;
+}
+
+function buildProposalCard(proposal) {
+  const card = document.createElement('div');
+  card.className = 'ai-proposal-card';
+  card.dataset.proposal = 'true';
+  card.dataset.id = proposal.id;
+  card.innerHTML = `
+    <div class="ai-proposal-header">
+      <label class="ai-select-label"><input type="checkbox" class="ai-select" data-id="${proposal.id}" aria-label="选中此修改">选中</label>
+      <span class="ai-proposal-action">${escapeHtml(proposal.label || '修改建议')}</span>
+      <span class="ai-proposal-time">${new Date(proposal.createdAt).toLocaleTimeString()}</span>
+    </div>
+    <div class="ai-proposal-original">${escapeHtml(proposal.original.text)}</div>
+    <div class="ai-proposal-suggested">${escapeHtml(proposal.suggested)}</div>
+    ${proposal.reason ? `<div class="ai-review-reason">${escapeHtml(proposal.reason)}</div>` : ''}
+    <div class="ai-proposal-actions">
+      <button type="button" class="ai-accept" data-id="${proposal.id}">接受</button>
+      <button type="button" class="ai-reject" data-id="${proposal.id}">拒绝</button>
+      <button type="button" class="ai-regenerate" data-action="${proposal.actionKey || ''}">重新生成</button>
+    </div>`;
+  card.querySelector('.ai-select').onchange = (e) => setSelectionFromUi(proposal.id, e.target.checked);
+  card.querySelector('.ai-accept').onclick = () => acceptAIProposal(proposal);
+  card.querySelector('.ai-reject').onclick = () => rejectAIProposal(proposal.id);
+  card.querySelector('.ai-regenerate').onclick = () => {
+    if (proposal.source === 'review') { runAISelection('rewrite', proposal.original.text); return; }
+    runAISelection(proposal.actionKey || 'rewrite', proposal.original.text, aiProposalSelections.get(proposal.id));
+  };
+  return card;
+}
+
+// 勾选：pending ↔ selected。正文侧复选框与面板卡复选框都经这里，状态只改一处。
+function setSelectionFromUi(id, selected) {
+  try {
+    setProposalStatus(aiDocKey, id, selected ? 'selected' : 'pending');
+  } catch (error) {
+    toast(friendlyError(error, '更新提案状态失败'));
+  }
+}
+
+export function toggleProposalSelection(id) {
+  const proposal = getProposals(aiDocKey).find((p) => p.id === id);
+  if (!proposal) return;
+  setSelectionFromUi(id, proposal.status !== 'selected');
+}
+
+export function focusProposal(id) {
+  const panel = document.getElementById('ai-panel');
+  const card = panel?.querySelector(`.ai-proposal-card[data-proposal][data-id="${id}"]`);
+  if (!card) return;
+  toggleAIPanel(true);
+  switchAITab('review');
+  card.scrollIntoView({ block: 'nearest' });
+}
+
+function updateConfirmBar() {
+  const bar = document.getElementById('ai-confirm-bar');
+  if (!bar) return;
+  const active = getProposals(aiDocKey).filter((p) => p.status !== 'applied' && p.status !== 'rejected');
+  const selected = active.filter((p) => p.status === 'selected').length;
+  bar.hidden = active.length === 0;
+  document.getElementById('ai-confirm-count').textContent = `已选 ${selected}/${active.length}`;
+  document.getElementById('ai-apply-selected').disabled = selected === 0;
+}
+
+// 应用所选：一次合成新文本、一次进撤销栈（整体可回退）；任一条定位失败则整体不动。
+function applySelectedProposals() {
+  if (!window.inkstoneReplaceRanges) {
+    toast('当前环境不支持写入文档');
+    return;
+  }
+  const plan = planEdits(getProposals(aiDocKey), resolveProposalRange);
+  if (!plan.ok) {
+    toast(plan.overlap ? '所选修改互相重叠，请只保留其中一条' : '文档已变化，无法定位原选区，请重新选中后再试');
+    return;
+  }
+  const edits = plan.edits.map(({ start, end, value }) => ({ start, end, value }));
+  try {
+    if (!window.inkstoneReplaceRanges(edits)) {
+      toast('应用 AI 修改失败：修改范围无效');
+      return;
+    }
+  } catch (error) {
+    toast(friendlyError(error, '应用 AI 修改失败'));
+    return;
+  }
+  for (const edit of plan.edits) {
+    setProposalStatus(aiDocKey, edit.id, 'applied');
+    aiProposalSelections.delete(edit.id);
+  }
+  toast(`已应用 ${edits.length} 条 AI 修改`);
 }
 
 function acceptAIProposal(proposal) {
@@ -474,7 +629,8 @@ function acceptAIProposal(proposal) {
   }
   try {
     // 走模型层替换：同步更新大纲、字数、撤销栈与预览，而不是直接改 DOM。
-    window.inkstoneReplaceRange(range.start, range.end, proposal.suggestedText);
+    window.inkstoneReplaceRange(range.start, range.end, proposal.suggested);
+    setProposalStatus(aiDocKey, proposal.id, 'applied');
     aiProposalSelections.delete(proposal.id);
     window.inkstoneToast?.('已接受 AI 修改');
   } catch (error) {
@@ -482,10 +638,15 @@ function acceptAIProposal(proposal) {
   }
 }
 
+// 拒绝 = 终态：面板卡与正文标记同时消失，两处都从同一快照来。
 function rejectAIProposal(id) {
   aiProposalSelections.delete(id);
-  const card = document.querySelector(`.ai-proposal-card .ai-reject[data-id="${id}"]`)?.closest('.ai-proposal-card');
-  if (card) card.remove();
+  try {
+    setProposalStatus(aiDocKey, id, 'rejected');
+  } catch (error) {
+    toast(friendlyError(error, '更新提案状态失败'));
+    return;
+  }
   toast('已拒绝 AI 修改');
 }
 
@@ -696,9 +857,36 @@ function addTrace(container, trace, truncated) {
 // 注意：这里只展示，**不写入文档**——是否采纳仍由用户决定（AGENTS.md 最高原则 3）。
 function renderReviewItems(container, items) {
   if (!container) return;
+  let proposalIndex = 0;
+  const rest = [];
+  items.forEach((item) => {
+    // 带原文与建议的条目是修改方案：进提案仓库，由 renderProposalCards 渲染成可勾选的变更块。
+    if (item.original && item.suggested) {
+      proposalIndex += 1;
+      reviewProposalSeq += 1;
+      const id = `p_review_${Date.now().toString(36)}_${reviewProposalSeq}`;
+      try {
+        addProposal(aiDocKey, {
+          id,
+          source: 'review',
+          actionKey: 'review',
+          label: `审阅建议 ${proposalIndex}`,
+          original: { text: item.original, start: -1, end: -1 },
+          suggested: item.suggested,
+          reason: item.reason,
+          createdAt: Date.now() + reviewProposalSeq,
+        });
+      } catch (error) {
+        toast(friendlyError(error, '添加审阅建议失败'));
+      }
+      return;
+    }
+    rest.push(item);
+  });
+  if (!rest.length) return;
   const wrap = document.createElement('div');
   wrap.className = 'ai-review-items';
-  items.forEach((item, index) => {
+  rest.forEach((item, index) => {
     const card = document.createElement('div');
     card.className = 'ai-review-item';
     const parts = [`<div class="ai-review-index">建议 ${index + 1}</div>`];
