@@ -396,6 +396,60 @@ const releaseServer=http.createServer((req,res)=>{
   assert.equal(await page.evaluate(()=>getComputedStyle(document.body).paddingRight),'0px','关闭面板后恢复布局');
   ok('文档修改后分析结果标记过期并支持重新分析');
   await page.locator('#panel-outline').click();ok('AI 面板、服务设置与文件夹页签均可正常使用');
+  // R1（条目 17B）真实 Provider 走查：仅 .env 三键齐全时运行（CI 没有 .env → 显式 SKIP）。
+  // 凭据只经真实 IPC saveProvider 写进 e2e 自己的临时 INKSTONE_USER_DATA，不回写用户的
+  // ai-provider.json；Key 不进日志、不进断言。断言只看结构，不看模型措辞。
+  const envText=await fs.readFile(path.join(ROOT,'.env'),'utf8').catch(()=>null);
+  const envVars={};for(const line of (envText||'').split(/\r?\n/)){if(!line.trim()||line.trim().startsWith('#'))continue;const m=/^\s*([A-Z_]+)\s*=\s*(.*?)\s*$/.exec(line);if(m)envVars[m[1]]=m[2].replace(/^['"]|['"]$/g,'');}
+  const envAI=envVars.INKSTONE_AI_BASE_URL&&envVars.INKSTONE_AI_MODEL&&envVars.INKSTONE_AI_API_KEY?{name:'e2e (.env)',baseUrl:envVars.INKSTONE_AI_BASE_URL,model:envVars.INKSTONE_AI_MODEL,apiKey:envVars.INKSTONE_AI_API_KEY}:null;
+  if(!envAI){console.log('SKIP R1 真实 Provider 走查：.env 缺少 INKSTONE_AI_BASE_URL / INKSTONE_AI_MODEL / INKSTONE_AI_API_KEY');}
+  else{
+   // 经真实 UI 路径配置：设置对话框 → IPC saveProvider → 渲染层 aiProviderConfigured 刷新。
+   // （直接调 saveProvider IPC 不会刷新渲染层状态，选区工具栏仍会提示"配置 AI 服务后可用"。）
+   await cmd('aiSettings');
+   await page.locator('#ai-provider-name').fill(envAI.name);await page.locator('#ai-provider-url').fill(envAI.baseUrl);
+   await page.locator('#ai-provider-model').fill(envAI.model);await page.locator('#ai-provider-key').fill(envAI.apiKey);
+   // 「保存」是 type=button 的 #ai-provider-save；表单里唯一的 submit 是「关闭」。
+   await page.locator('#ai-provider-save').click();
+   let providerConfigured='';
+   for(let i=0;i<40;i++){providerConfigured=await page.evaluate(()=>document.getElementById('ai-provider-status').textContent);if(/已保存|当前服务/.test(providerConfigured))break;await delay(250);}
+   const providerToast=await page.locator('#toast').textContent();
+   assert.ok(/已保存|当前服务/.test(providerConfigured),'provider 状态回填：'+providerConfigured+' / toast: '+providerToast.replace(/sk-[A-Za-z0-9_-]+/g,'sk-***'));
+   await page.locator('#ai-settings-dialog button[type="submit"]').click();
+   await page.waitForSelector('#ai-settings-dialog',{state:'hidden'});
+   const r1Doc='# R1 提案走查\n\n这一段文字写得比较啰嗦冗长，需要让模型帮忙改写一下。\n\n第二段保持原样，用来对照偏移。\n';
+   await edit(r1Doc);
+   if(await page.locator('#source').isVisible())await page.locator('#source-toggle').click();
+   await page.evaluate(()=>{const w=document.createTreeWalker(document.getElementById('editor'),NodeFilter.SHOW_TEXT);let n;while((n=w.nextNode())){const i=n.data.indexOf('这一段文字');if(i>=0){const r=document.createRange();r.setStart(n,i);r.setEnd(n,n.data.length);const s=getSelection();s.removeAllRanges();s.addRange(r);return;}}throw Error('R1: 未找到选中文本');});
+   await delay(200);
+   await cmd('aiRewrite');
+   // 等卡片（真实网络往返，上限 60s）。Provider 不可达是环境问题：打印 SKIP 并给出原因，不静默算过。
+   let r1='pending';const t0=Date.now();
+   while(Date.now()-t0<60000){
+    const toastShown=await page.locator('#toast').evaluate(e=>e.classList.contains('show'));
+    const toast=toastShown?await page.locator('#toast').textContent():'';
+    if(toastShown&&/失败|超时|无法|错误|HTTP|网络|4\d\d|5\d\d/.test(toast)){console.log('SKIP R1 provider unreachable: '+toast.replace(/sk-[A-Za-z0-9_-]+/g,'sk-***'));r1='unreachable';break;}
+    if(await page.locator('.ai-proposal-card[data-proposal]').count()){r1='ok';break;}
+    await delay(300);
+   }
+   if(r1==='pending')throw Error('R1: 60s 内未出现提案卡');
+   if(r1==='ok'){
+    const before=await md();
+    const snap=await page.evaluate(()=>({cards:[...document.querySelectorAll('.ai-proposal-card[data-proposal]')].map(c=>({id:c.dataset.id,status:c.dataset.status,checked:c.querySelector('.ai-select').checked,suggested:c.querySelector('.ai-proposal-suggested').textContent,original:c.querySelector('.ai-proposal-original').textContent})),markers:document.querySelectorAll('#proposal-layer .proposal-marker').length,blocks:document.querySelectorAll('#editor .block[data-proposal]').length,bar:document.getElementById('ai-confirm-count').textContent}));
+    assert.equal(snap.cards.length,1);assert.equal(snap.cards[0].status,'pending');assert.equal(snap.cards[0].checked,false);
+    assert.equal(snap.markers,1,'正文侧一个变更标记');assert.equal(snap.blocks,1,'正文侧一个块被标记');assert.equal(snap.bar,'已选 0/1');
+    assert.ok(snap.cards[0].suggested.trim().length>0&&!snap.cards[0].suggested.includes('sk-'),'模型返回了建议文本');
+    await page.locator('#proposal-layer .proposal-marker input').click();await delay(150);
+    assert.equal(await page.locator('#ai-confirm-count').textContent(),'已选 1/1','正文复选框与面板同源');
+    await page.locator('#ai-apply-selected').click();await delay(300);
+    assert.equal(await md(),before.replace(snap.cards[0].original,snap.cards[0].suggested),'应用所选后文本 = 原选区替换为建议文本');
+    await page.locator('#editor').click({position:{x:5,y:5}});await page.keyboard.press('Control+z');await delay(200);
+    assert.equal(await md(),before,'一次撤销整体回退');
+    ok('R1 真实 Provider：选区→改写→两处提案→勾选→应用→撤销（.env）');
+   }
+   await page.locator('#ai-panel .ai-panel-close').click().catch(()=>{});
+   await page.evaluate(()=>window.desktop.ai.clearProvider());
+  }
   await edit('关闭前先改一笔，让关闭确认弹窗出现');
   await queue('message',2);await cmd('close');assert.equal(await page.locator('#source-toggle').count(),1);ok('关闭窗口选择取消可继续编辑');
   await edit(complex);if(await page.locator('#source').isVisible())await page.locator('#source-toggle').click();await page.locator('#status').click();await page.waitForTimeout(2600);await page.screenshot({path:path.join(OUT,'墨页-Windows桌面预览.png')});

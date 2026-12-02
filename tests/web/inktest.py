@@ -22,9 +22,57 @@ import time
 
 # Re-exported so test files can ``from inktest import load`` without remembering
 # the native file-input step.
-__all__ = ["app_ready", "markdown_settled", "markdown_contains", "load"]
+__all__ = ["app_ready", "markdown_settled", "markdown_contains", "load", "install_fake_ai"]
 
 _READY = "body.ink-app-ready"
+
+# AI is desktop-only; the renderer layer is shared.  For the proposal contracts (item 17B)
+# this fakes exactly one boundary — the ``window.desktop.ai`` IPC surface — before ``app.js``
+# loads, so ``ai.js`` → proposal store → body decorations all run for real.  Responses are
+# programmed per test through ``window.__fakeAI`` (``selection`` / ``review`` hold either a
+# value or a function).  Nothing here may fake anything above the bridge: if a test needs a
+# shortcut inside the renderer, the test is wrong, not the bridge.
+_FAKE_AI = r"""
+(() => {
+  const store = { selection: null, review: null, calls: [] };
+  window.__fakeAI = store;
+  const answer = (kind, args) => { store.calls.push({ kind, args }); const r = store[kind]; return typeof r === 'function' ? r(...args) : r; };
+  window.desktop = {
+    // The mere presence of window.desktop sends app.js down its desktop boot path
+    // (onCommand subscription + perform('restore')).  These two stubs are that path's
+    // surface, nothing more: restore answers {ok:false} so no native document is
+    // installed and the test keeps loading documents through the file input.
+    onCommand: () => () => {},
+    perform: async (action) => ({ ok: false, action }),
+    // Remaining surface app.js calls once desktop exists: state sync on every persist,
+    // and the independent image / export / search channels, all answering "unsupported".
+    syncState: () => {},
+    readImage: async () => ({ ok: false, message: 'fake: unsupported' }),
+    writeImage: async () => ({ ok: false, message: 'fake: unsupported' }),
+    exportHtml: async () => ({ ok: false, message: 'fake: unsupported' }),
+    exportPdf: async () => ({ ok: false, message: 'fake: unsupported' }),
+    search: async () => ({ ok: false, message: 'fake: unsupported' }),
+    ai: {
+      actions: async () => [{ key: 'rewrite', label: '改写' }, { key: 'condense', label: '精简' }, { key: 'expand', label: '扩写' }, { key: 'explain', label: '解释' }, { key: 'logic', label: '检查逻辑' }],
+      providerStatus: async () => ({ configured: true, name: 'fake', baseUrl: 'https://fake.invalid/v1', model: 'fake-model' }),
+      limits: async () => ({ ok: false }),
+      selection: async (...args) => answer('selection', args),
+      review: async (...args) => answer('review', args),
+      document: async (...args) => answer('document', args),
+      analyze: async () => ({ ok: false, message: 'fake: unsupported' }),
+      summarize: async () => ({ ok: false, message: 'fake: unsupported' }),
+      saveProvider: async () => ({ ok: true, status: { configured: true, name: 'fake', baseUrl: 'https://fake.invalid/v1', model: 'fake-model' } }),
+      clearProvider: async () => ({ ok: true, status: { configured: false } }),
+    },
+  };
+})();
+"""
+
+
+def install_fake_ai(page):
+    """Install the fake ``desktop.ai`` bridge.  Must run before the page's scripts: call it
+    on a fresh context page before ``goto``."""
+    page.add_init_script(_FAKE_AI)
 
 
 def app_ready(page, timeout=30000):
