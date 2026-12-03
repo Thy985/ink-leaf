@@ -400,7 +400,7 @@ html[data-theme=dark] .toolbar-menu{box-shadow:0 18px 48px #0007}
 #format-toggle{font-family:inherit;font-size:12px;color:var(--ink);display:inline-flex;align-items:center;gap:2px;padding:3px 9px;border:1px solid var(--line);border-radius:6px;white-space:nowrap;flex-shrink:0}
 #format-toggle[aria-expanded="true"]{background:var(--wash);border-color:var(--accent);color:var(--accent)}
 #format-toggle span{display:inline;font-family:inherit;font-size:11px;margin-left:1px;color:var(--muted)}
-@media(min-width:641px){
+@media(min-width:961px),(min-width:641px) and (min-height:481px){
   .toolbar.toolbar-compact{flex-wrap:nowrap;height:68px;min-height:68px}
   .toolbar-compact .format-tools{display:flex;flex:1 1 auto;min-width:0;align-items:center;gap:2px;overflow:hidden}
   .toolbar-compact .toolbar-end{flex-shrink:0}
