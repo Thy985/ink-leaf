@@ -2192,13 +2192,28 @@ const restoreFormatBar = () => {
     }
   }
 };
+// 键盘用户正停在某个格式按钮上、分档把它收进（已隐藏的）菜单时，别把焦点丢给 body：
+// 落到「格式 ⋯」，Tab 一次就能到同一类动作。重建在「还原 + 再收进菜单」之后才判，
+// 否则按钮在还原的瞬间还有盒子，判断会漏掉。
+const restoreFormatFocus = (focused) => {
+  if (!focused || focused === formatToggle || !toolbarEl.contains(focused)) return;
+  if (focused.getClientRects().length) {
+    // 重建会先 append 到组里/菜单里，焦点在中间态掉给 body；按钮还在栏内就还给它。
+    if (document.activeElement !== focused) focused.focus({ preventScroll: true });
+    return;
+  }
+  if (!formatToggle.hidden) { formatToggle.focus({ preventScroll: true }); return; }
+  toolbarEl.querySelector('.format-tools > .toolbar-group > button')?.focus({ preventScroll: true });
+};
 let formatTier = -1;
 const applyFormatTier = (tier) => {
-  if (tier === formatTier) return;
   formatTier = tier;
-  // 分档变了才重建：无谓的 append 会把正在按的按钮从文档里挪一遍，焦点跟着掉。
   closeFormatMenu();
   restoreFormatBar();
+  formatMenu.textContent = '';
+  // 缩进按钮可不可见必须在「按钮回到组里」之后量：1 档把它们收进菜单会让组变空，
+  // `:empty{display:none}` 一隐藏，量到的就是「不可见」，2 档便漏掉这两个按钮。
+  const indent = indentShown();
   toolbarEl.classList.toggle('toolbar-compact', tier > 0);
   formatToggle.hidden = tier === 0;
   if (tier === 0) return;
@@ -2206,7 +2221,7 @@ const applyFormatTier = (tier) => {
   for (const group of FORMAT_MENU_GROUPS) {
     for (const command of group) {
       if (tier === 1 && FORMAT_BAR_KEEP.has(command)) continue;
-      if (!indentShown() && (command === 'indent' || command === 'outdent')) continue;
+      if (!indent && (command === 'indent' || command === 'outdent')) continue;
       inMenu.add(command);
     }
   }
@@ -2234,11 +2249,18 @@ const applyFormatTier = (tier) => {
   }
 };
 // 装不装得下用「量」而不是写死阈值：桌面宽松态没有 format-tools 盒子（display:contents），
-// 用工具栏高度判断有没有折行；紧凑态 / 移动端它是有盒子、可横向滚动的，用 scrollWidth。
+// 于是看栏内按钮是不是落在同一行；紧凑态 / 移动端它是有盒子的，看 scrollWidth。
+// 注意别拿工具栏高度当信号——触屏笔电的 `(pointer:coarse)` 规则会把单行高度抬到 104px，
+// 写死阈值会让这类设备永远停在紧凑态（复审 2026-12-03 实锤）。
 const toolbarFits = () => {
   const tools = formatTools();
-  if (getComputedStyle(tools).display === 'contents') return toolbarEl.offsetHeight <= 72;
-  return tools.scrollWidth <= tools.clientWidth + 1;
+  if (getComputedStyle(tools).display !== 'contents') return tools.scrollWidth <= tools.clientWidth + 1;
+  const tops = new Set(
+    [...toolbarEl.querySelectorAll('button')]
+      .filter((button) => button.getClientRects().length)
+      .map((button) => Math.round(button.getBoundingClientRect().top)),
+  );
+  return tops.size <= 1;
 };
 let toolbarFitFrame = 0;
 let lastToolbarWidth = -1;
@@ -2247,11 +2269,16 @@ const fitToolbar = (force = false) => {
   const width = toolbarEl.clientWidth;
   if (!force && width === lastToolbarWidth) return;
   lastToolbarWidth = width;
+  // 焦点在一次 fit 里要跨中间档保存：0 → 1 的试探会把按钮搬回栏内再收走，
+  // 逐档判断会看到「它还有盒子」而漏掉，所以整轮结束后统一收拾。
+  const focused = document.activeElement;
+  let settled = false;
   for (const tier of [0, 1]) {
     applyFormatTier(tier);
-    if (toolbarFits()) return;
+    if (toolbarFits()) { settled = true; break; }
   }
-  applyFormatTier(2);
+  if (!settled) applyFormatTier(2);
+  restoreFormatFocus(focused);
 };
 const scheduleToolbarFit = () => {
   if (toolbarFitFrame) return;

@@ -122,3 +122,36 @@ fits():  format-tools 是 flex（移动端/紧凑）→ scrollWidth <= clientWid
 本机无符号链接权限，改动前既存）；`npm run test:desktop` 42 通过；`tests/web/*.py` 23 个脚本全绿
 （含新增 `compact_toolbar_test.py` C1–C9）。
 
+
+## 对抗性复审（2026-12-03，合并前）
+
+按「先假设它是错的、再用设备形态打脸」的方式复核，用 Playwright 直接构造 `has_touch` / `is_mobile` / 极小高度，
+实锤两个阻断级缺陷、三个应修项，均已修复并补测试。
+
+**B-1（阻断）触屏笔电永远停在紧凑态。** 原来 `toolbarFits()` 桌面分支用 `toolbarEl.offsetHeight <= 72` 判断折行，
+而 `@media(pointer:coarse) and (min-width:641px)` 把单行高度抬到 104px，于是 1440 宽的触控本也判成「折行」→
+收掉 13 个按钮。改为**数栏内按钮的 `top` 行数**（`tops.size <= 1`），不再有魔法数。
+复审又发现第一版只数 `.format-tools` 里的按钮：694 宽下折行发生在动作组，格式按钮仍在一行 → 误判「装得下」，
+改为数**整条工具栏**。
+
+**B-2（阻断）紧凑态与移动端两行布局打架。** 单行规则写在 `@media(min-width:641px)`，但移动端布局的触发条件是
+`(max-width:640px), (max-width:960px) and (max-height:480px)`——641–960 且高 ≤480（横屏手机/平板）同时命中，
+68px 把「格式行 48 + 动作行 46」压成一行，动作行溢出压住正文。媒体条件改为
+`@media(min-width:961px),(min-width:641px) and (min-height:481px)`。
+
+**I-1（应修）焦点掉给 body。** 键盘用户正停在某个按钮上、分档把它收进菜单时焦点丢失。逐档判断不可行（0→1 的试探
+会先把按钮搬回栏内），改为 `fitToolbar` 开头捕获 `document.activeElement`、整轮结束后统一调用
+`restoreFormatFocus()`；按钮仍在栏内就还给它（重建本身也会让焦点掉一次）。
+
+**I-2（应修）缩进按钮状态自指。** 1 档把 ⇤ ⇥ 收走后组变空、`:empty{display:none}` 生效，若在重建之前量「缩进是否可见」
+就会拿到 `none`，2 档便漏掉这两个按钮。改为 `restoreFormatBar()` **之后**再量；同时去掉分档缓存——每次重建都会
+重新量一次可见性，缓存反而让「只改鼠标类型不改宽度」的变化漏掉。
+
+**I-3（应修）菜单残留分隔符空壳。** `restoreFormatBar()` 只搬按钮，分隔符留在菜单里；重建前统一
+`formatMenu.textContent = ''`。
+
+补测（`compact_toolbar_test.py` C10–C13）：焦点落到「格式 ⋯」、回宽后菜单无 `role/label` 残留、
+触屏 1440 保持完整工具栏、844×412 横屏动作行不压正文。
+
+复审后验证：`npm run check` 通过；`npm test` 261 通过 / 1 环境性失败（同上）；`npm run test:desktop` 42 通过；
+`tests/web/*.py` 24 个脚本全绿（`compact_toolbar_test.py` 12 例）。

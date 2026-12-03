@@ -214,6 +214,69 @@ with sync_playwright() as playwright:
             assert not small, (width, small)
         cases.append("C9 393/360：格式行不再横向溢出，栏内触控目标仍 ≥44px")
 
+        # C10 — keyboard focus follows the button that gets parked. Focusing H₁ at a wide
+        # width and then narrowing must leave focus on 「格式 ⋯」, not on <body>.
+        settle(page, 1440)
+        page.locator('[data-command="h1"]').focus()
+        page.set_viewport_size({"width": 618, "height": 900})
+        page.wait_for_timeout(300)
+        assert page.evaluate("() => document.activeElement?.id") == "format-toggle"
+        # C11 — back to wide: no role/label leftovers in the now-empty menu.
+        settle(page, 1440)
+        leftovers = page.evaluate(
+            """() => ({
+              roles: document.querySelectorAll('.format-tools [role="menuitem"]').length,
+              labels: document.querySelectorAll('.format-menu-label').length,
+              children: document.getElementById('format-menu').children.length,
+            })"""
+        )
+        assert leftovers == {"roles": 0, "labels": 0, "children": 0}, leftovers
+        cases.append("C10/C11 焦点随被收走的按钮落到「格式 ⋯」，回宽后菜单与角色无残留")
+
+        # C12 — touch laptops match `(pointer:coarse)`, whose media rule lifts the single
+        # row to 104px. A height-based "did it wrap" test made every such device stay
+        # compact at full width (adversarial review 2026-12-03, blocker).
+        touch = browser.new_context(viewport={"width": 1440, "height": 900}, has_touch=True)
+        touch_page = touch.new_page()
+        touch_page.on("pageerror", lambda error: errors.append(str(error)))
+        boot(touch_page)
+        touch_page.wait_for_timeout(300)
+        wide_touch = touch_page.evaluate(STATE)
+        assert not wide_touch["compact"] and not wide_touch["toggleShown"], wide_touch
+        assert sorted(wide_touch["bar"]) == sorted(["undo", "redo"] + ALL_COMMANDS + ["outdent", "indent"]), wide_touch["bar"]
+        assert wide_touch["rows"] == 1, wide_touch
+        touch.close()
+        cases.append("C12 触屏笔电（pointer:coarse）1440 宽仍保持完整工具栏，不被误判成折行")
+
+        # C13 — the other regime media queries can see: `max-width:961px` + `max-height:480px`
+        # also switches to the two-row mobile layout. The compact class must not force its
+        # 68px single-row height there, or the action row gets pushed over the editor.
+        landscape = browser.new_context(viewport={"width": 844, "height": 412}, has_touch=True, is_mobile=True)
+        land_page = landscape.new_page()
+        land_page.on("pageerror", lambda error: errors.append(str(error)))
+        boot(land_page)
+        land_page.wait_for_timeout(400)
+        geometry = land_page.evaluate(
+            """() => {
+              const toolbar = document.querySelector('.toolbar').getBoundingClientRect();
+              const end = document.querySelector('.toolbar-end').getBoundingClientRect();
+              const editor = document.querySelector('#editor').getBoundingClientRect();
+              const tools = document.querySelector('.format-tools');
+              return {
+                toolbarBottom: Math.round(toolbar.bottom), toolbarHeight: Math.round(toolbar.height),
+                endBottom: Math.round(end.bottom), editorTop: Math.round(editor.top),
+                formatOverflow: tools.scrollWidth > tools.clientWidth + 1,
+                menu: document.querySelectorAll('#format-menu [data-command]').length,
+              };
+            }"""
+        )
+        assert geometry["endBottom"] <= geometry["toolbarBottom"] + 1, geometry
+        assert geometry["toolbarBottom"] <= geometry["editorTop"] + 1, geometry
+        assert not geometry["formatOverflow"], geometry
+        assert geometry["menu"] >= 13, geometry
+        landscape.close()
+        cases.append("C13 844×412 横屏：紧凑态不与移动端两行布局打架，动作行不压正文")
+
         assert not errors, errors
     finally:
         RESULTS.write_text(
