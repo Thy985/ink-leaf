@@ -28,6 +28,8 @@ jobs:
       - run: npm run check
       - run: npm test
       - run: npm run build:web
+      # 站点包也要在这里过一遍：Pages 部署失败不会挡住 CI，漏文件曾一路沉默到部署作业
+      - run: npm run build:site
 
   desktop:
     name: 桌面端 Electron 回归 (windows-latest)
