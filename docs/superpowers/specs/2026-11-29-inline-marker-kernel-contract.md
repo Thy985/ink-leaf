@@ -285,3 +285,64 @@ DOM 读回，但壳文本计入块文本（`readBlock`）——模型 raw 由「
 **验证**：`npm run check`、246 单测、15 个网页回归全绿。桌面 e2e 本机无法运行——
 Playwright 的 Electron 启动器在此环境启动失败（未改动的仓库同样失败，`npx electron .`
 手动启动正常），属环境问题，待 CI（Ubuntu）验证。
+
+## 阶段 3 实施记录（2026-12-03）：映射与可见性解耦
+
+**触发**：2026-12-03 UI 评审（EPIC #65）确认「每处加粗/代码/链接都留一层灰符号」抵消了
+加粗本身。维护者在三个选项里选了「仅光标所在块显示」，并明确排期做内核映射（3–5 天）
+而不是短期降权。
+
+**为什么必须先改映射**：只加一行 CSS 会坏三件事（均实测）：块静止时正文左移 13px；
+长段落点进去 62→94px 由两行变三行；全部隐藏后逐字符输入 `前**粗**后` 得到 `前**粗后**`。
+根因是阶段 2 的两处标记算术都依赖壳在 DOM 里占位——`point()` 用 `comparePoint` 逐壳累加，
+`domPoint()` 用 TreeWalker + `lastShellIdx` 推算。壳一旦 `display:none`，几何与比较全部失真。
+
+**新契约**：行内标记的可见性不再参与任何偏移计算。偏移只由两样东西决定——模型 raw 与
+渲染期记录的 `data-at/data-end` 区间。壳可见或隐藏，`selection()`、`domPoint()`、
+退格/删除、粘贴、复制的结果必须完全一致。
+
+| 函数 | 阶段 3 之后 |
+|---|---|
+| `blockInlineMap(blockEl)` | `{ base, markers, toSource(visible, bias), toVisible(source) }`；源区间只读 `data-at/data-end`，标记可见宽度恒为 0；`bias` 默认 `'before'`（标记算光标右侧，沿用阶段 2 `comparePoint` 语义），`'after'` 在可见位置正好落在标记起点时跨过全部同点标记 |
+| `markerSide(node, offset, run)` | 从 DOM 邻接判定光标贴壳哪一侧（文本末+右邻壳→`'before'`，文本首+左邻壳→`'after'`，元素子边界同理）；壳常与 `strong`/`em` 同级，所以可向上爬到可编辑 run 再找兄弟 |
+| `point()` | 删掉 `comparePoint` 累加循环：`prior + map.toSource(visibleBefore(...), markerSide(...))` |
+| `domPoint()` | 递归走 DOM：文本记源长、壳记渲染期区间；`remaining` 落在壳内时前半贴壳前、后半贴壳后（返回 `[parent, index]` 与 `[parent, index+1]`）；filler BR 的「停在 BR 之前」与尾部兜底保留 |
+| `beforeinput` | `insertText` 从「仅在 DOM 覆盖整篇时接管」改为**全部接管**（`preventDefault()` + 按模型区间 `replace`）：壳隐藏后浏览器插入点会落到壳另一侧，靠 DOM 读回会搬错字符 |
+| `coversWholeEditor()` | 删除。它只为区分「全选替换」与「Shift 选半个标记」而存在，`insertText` 全接管后已无调用点 |
+
+**CSS**：`#editor .block:not(.active) .syntax-mark:not([data-mark="fn-def"]):not([data-mark="link-def"]){display:none}`。
+两类排除是结构性的——脚注/链接定义前缀不是装饰，`v05` 第 173 行要求失焦后仍可见。
+
+**测试**：新增 `tests/web/inline_marker_map_test.py`（11 例），先注入
+`.syntax-mark{display:none!important}` 造比产品更严苛的隐藏态再跑 I1/I3/I4/I5；末两例在
+干净页面上把 CSS 规则本身钉成断言（活动块 `inline`、非活动块 `none`，`fn-def` 前缀不受
+隐藏影响），免得日后改选择器时只有肉眼能发现。`smoke_test.py`
+列表退出改为留空行并断言无残留任务框；`v05_test.py` 两处 `is_visible()` 改为「壳存在且
+文本含 `[^note]`」，失焦那条靠 CSS 排除 `fn-def` 保住原意。
+
+**验证**：`npm run check`；264 单测；`npm run test:typing` 7/7；22 套网页回归全绿；
+`npm run test:desktop` 42 通过（R1/R2 因 AI 限流跳过）；人工对照「非活动块干净、
+活动块标记载入、`getMarkdown()` 逐字一致」。
+
+**已知取舍**：光标换块时该块标记重新出现，块内文字横向位移一次，长段落可能多折一行。
+这是「仅活动块显示」的固有成本（要彻底消除得把标记改成不占宽的浮层，属另一轮改造）。
+标记只要可见就仍占宽，光标停在块内时同一段的行宽会被挤窄——但不再影响模型偏移。
+
+## 对抗性复审修复记录（2026-12-03）
+
+干净上下文代理复审（输入：diff + AGENTS.md + verification 矩阵，只读仓库）报了 1 blocker
++ 4 important + 一批 minor。修复如下，均补了回归：
+
+| 复审问题 | 实测表现 | 修复 |
+|---|---|---|
+| **B-1 blocker**：手打表格只在「整篇 ≤2 行」时生效 | `enter()` 表格分支写 `value.slice(block.start, block.end)`，而 `locate()` 的块没有 `start/end`，`slice(undefined, undefined)` 返回整篇；文档只要已有标题/段落，行数恒 > 2，回车退回插占位行：`# 标题…` 后手打表头 + 分隔行 → 多出 `\|   \|   \|`，再输入数据行变 `\|   \|   \|\| c \| d \|`。原有 `web-typing` 用例从空文档起步，整篇切片恰好等于表格块，掩盖了它 | 行数改按 `block.raw.split('\n')`；`web-typing.cjs` 增「已有标题与正文时手打表格仍成型」，并先回退旧实现确认该用例会红 |
+| I-1：行尾 `End` → `Shift+←` → 输入，吞掉闭标记 | `**粗**` 得到 `**粗替`（HEAD 为 `**粗**替`）。原生会选中整个不可编辑原子壳，选区 `[3,5]` 里没有正文，却被 `extendToMarkPairs` 扩成 `[0,5]` 整对删除 | `clampToInlineMarkers` 先判「选区整段落在同一个壳里」→ 收回锚点边界（行尾得 `**粗**替`、行首得 `替**粗**`），并保留同块整行拖选「连标记一起换」的既有契约（`not(.active)` 之外不误伤） |
+| I-2：跨块删除留孤立开标记（既有缺陷，HEAD 同） | `**粗**` 到下一段删一段，残留 `**粗段`；修 I-1 时若直接跨块扩整对，会把没选中的「粗」也删掉（`段`） | `inlineMarkerRangesOf` 收集两端点各自块的区间（不再跨块直接返回 `[]`）；跨块时把落在壳内侧的边界挪到壳外，整壳退出选区 → `**粗**段`：正文不丢、标记成对 |
+| I-3：内核吸附主断言过松 | `got='前**Z粗**'`（字符写进标记里）也能通过旧断言 | 改逐字相等 `前Z**粗**后\n` |
+| I-4：三态在面板关闭时无入口、README 与实现自相矛盾 | 菜单首项实际是「AI 面板」，README 却写成六项含「Agent 三态」 | README 改为「严格沉浸/导出 HTML/语法速查/切换主题/使用说明 + AI 面板开关」五项加开合，三态在面板头；行为不变（两步可达） |
+| minor：点菜单项后焦点掉到 body；无方向键；Tab 移出不收起 | 键盘用户 Tab 从文档头重走 | 选完把焦点还给「⋯」；`ArrowUp/Down` 循环、`Home/End` 到首尾；`Tab` 先收起 |
+| minor：死代码与文档漂移 | `toVisible` 无调用点、`.toolbar-end .agent-switch` 选择器无对象、AGENTS 缺 `test:typing`、回归套数写 15（实为 22）、`package-lock` 版本停在 0.13.2 | 删除死代码与死规则；AGENTS 补命令；文档计数按实际；lockfile 同步 0.13.3 |
+
+**复审未覆盖、保留为已知风险**：真实中文 IME（代码有 `isComposing` 守卫，但需按
+`docs/ime-checklist.md` 真机走查）、OS 原生文本拖放、转义块 `\**not**` 点击编辑、
+Electron 真机菜单与 Android WebView。

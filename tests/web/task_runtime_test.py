@@ -91,8 +91,11 @@ def wait_text(page, selector, pattern, timeout=4.0):
 
 
 def open_task_tab(page):
-    page.locator('.toolbar-end .agent-switch [data-agent-value="right"]').click()
-    page.wait_for_timeout(200)
+    # 工具栏只留「⋯ → AI 面板」；三态控件在面板头。面板已经开着时不再点，否则会把它关掉。
+    if page.evaluate("() => document.getElementById('ai-panel').hidden"):
+        page.locator("#more-toggle").click()
+        page.locator("#ai-panel-toggle").click()
+        page.wait_for_timeout(200)
     page.locator('#ai-panel .ai-tab[data-tab="task"]').click()
     page.wait_for_timeout(150)
 

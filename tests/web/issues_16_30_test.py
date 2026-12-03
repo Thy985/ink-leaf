@@ -85,6 +85,7 @@ def text_drop(page):
 
 def export_html(page, path):
     with page.expect_download() as info:
+        page.locator("#more-toggle").click()
         page.locator("#export-html").click()
     download = info.value
     download.save_as(path)

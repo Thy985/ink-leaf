@@ -321,7 +321,8 @@ with sync_playwright() as playwright:
 
         page.set_viewport_size({"width": 393, "height": 844})
         assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth")
-        page.locator("#theme-toggle").click()
+        # 主题按钮在「⋯」菜单里：这里只验开关语义，菜单可达性见 toolbar_menu_test.py。
+        page.evaluate("() => document.getElementById('theme-toggle').click()")
         assert page.locator("html").get_attribute("data-theme") == "dark"
         cases.append("移动端无横向溢出与深色主题")
         print("PASS", cases[-1], flush=True)

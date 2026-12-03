@@ -98,7 +98,7 @@ with sync_playwright() as p:
  page.wait_for_timeout(350);page.reload();app_ready(page);assert md()==raw
  ok('复杂文档本地持久化恢复')
  page.set_viewport_size({'width':390,'height':844});blur();assert page.evaluate('() => document.documentElement.scrollWidth<=innerWidth')
- page.locator('#theme-toggle').click();assert page.locator('html').get_attribute('data-theme')=='dark'
+ page.evaluate("() => document.getElementById('theme-toggle').click()");assert page.locator('html').get_attribute('data-theme')=='dark'
  ok('手机布局与深色模式')
  assert not errors,errors
  b.close()

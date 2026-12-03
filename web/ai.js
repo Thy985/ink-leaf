@@ -240,8 +240,8 @@ function createAIPanel() {
   syncPanelVisibility();
 }
 
-// 三态控件只在这里定义一次，挂两处：工具栏末端（面板关着时用）与面板头部（面板开着时用）。
-// 悬浮 / 抽屉形态下面板会盖住工具栏右端，只挂工具栏的话窄窗口里就关不掉了。
+// 三态控件只在这里定义一次，挂在面板头部（工具栏那份已随「⋯」收口移除；面板关着时
+// 用「⋯ → AI 面板」重新打开）。
 const AGENT_SWITCH_HTML = `<div class="agent-switch" role="group" aria-label="Agent 面板位置">
   <button type="button" data-agent-value="hidden" title="仅显示文档，收起 Agent 面板" aria-pressed="true">仅文档</button>
   <button type="button" data-agent-value="right" title="Agent 面板在右侧与文档并排；窗口较窄时自动退为浮层或抽屉" aria-pressed="false">并排</button>

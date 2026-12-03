@@ -146,6 +146,8 @@ with sync_playwright() as playwright:
         blur(page)
         page.wait_for_selector("#editor .ink-image-ready img")
         with page.expect_download() as info:
+            # 导出按钮在「⋯」菜单里：菜单先开，再点那一条。
+            page.locator("#more-toggle").click()
             page.locator("#export-html").click()
         download = info.value
         assert download.suggested_filename == "山间笔记.html", download.suggested_filename

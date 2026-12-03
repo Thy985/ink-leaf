@@ -120,7 +120,10 @@ with sync_playwright() as playwright:
             "() => getComputedStyle(document.querySelector('#editor sup.fn-ref a'), '::after').content"
         ) == '"1"'
         assert page.locator("#editor sup.fn-ref a").bounding_box()["width"] > 0
-        assert page.locator("#editor .paragraph .syntax-mark").first.is_visible()
+        # 2026-12-03 起行内标记只在光标所在块显示（推翻 #52 恒显）：这里钉「引用是装饰壳、
+        # 文本仍在壳里」，可见性交给 inline_marker_map_test.py 的 CSS 契约。
+        shell = page.locator("#editor .paragraph .syntax-mark").first
+        assert shell.count() == 1 and "[^note]" in (shell.text_content() or ""), shell.text_content()
         cases.append("脚注引用显示为角标数字")
         print("PASS", cases[-1], flush=True)
 
@@ -335,7 +338,8 @@ with sync_playwright() as playwright:
         page.set_viewport_size({"width": 393, "height": 844})
         page.wait_for_timeout(120)
         assert page.evaluate("() => document.documentElement.scrollWidth <= innerWidth")
-        page.locator("#theme-toggle").click()
+        # 主题按钮在「⋯」菜单里：这里只验开关语义，菜单可达性见 toolbar_menu_test.py。
+        page.evaluate("() => document.getElementById('theme-toggle').click()")
         assert page.locator("html").get_attribute("data-theme") == "dark"
         cases.append("393px 无横向溢出与深色主题")
         print("PASS", cases[-1], flush=True)

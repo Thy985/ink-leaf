@@ -39,6 +39,12 @@ def sidebar_transform(page):
     return page.evaluate("() => getComputedStyle(document.querySelector('.sidebar')).transform")
 
 
+def click_menu_item(page, item_id):
+    """帮助 / 语法 / 主题自 2026-12-03 起收在工具栏「⋯」菜单里（工具栏只放改文字的动作）。"""
+    page.locator("#more-toggle").click()
+    page.locator(f"#{item_id}").click()
+
+
 cases = []
 server = wait_server()
 with sync_playwright() as playwright:
@@ -55,13 +61,14 @@ with sync_playwright() as playwright:
         boot(page)
 
         # --- the syntax cheatsheet dialog opens and Esc closes only the dialog ---
+        page.locator("#more-toggle").click()
         page.locator("#syntax-toggle").click()
         assert page.locator("#syntax-dialog").evaluate("d => d.open")
         assert "Markdown 语法速查" in page.locator("#syntax-dialog h2").inner_text()
         assert page.locator("#syntax-dialog .syntax-grid code").count() >= 15
         page.keyboard.press("Escape")
         assert not page.locator("#syntax-dialog").evaluate("d => d.open")
-        cases.append("「语法」按钮打开速查面板，Esc 关闭且不影响其他状态")
+        cases.append("「⋯」→「语法速查」打开速查面板，Esc 关闭且不影响其他状态")
         print("PASS", cases[-1], flush=True)
 
         # --- format button tooltips carry the syntax they insert ---
@@ -79,17 +86,17 @@ with sync_playwright() as playwright:
         page.locator("#find-toggle").click()
         assert page.locator("#find-panel").is_visible()
         page.locator("#find-close").click()
-        page.locator("#help-toggle").click()
+        click_menu_item(page, "help-toggle")
         assert page.locator(".help").is_visible()
-        page.locator("#help-toggle").click()
+        click_menu_item(page, "help-toggle")
         # the syntax dialog must not let Esc leak into exiting focus mode
-        page.locator("#syntax-toggle").click()
+        click_menu_item(page, "syntax-toggle")
         page.keyboard.press("Escape")
         assert not page.locator("#syntax-dialog").evaluate("d => d.open")
         assert page.evaluate("() => document.body.classList.contains('focus-mode')"), "dialog Esc must not exit focus mode"
         page.keyboard.press("Escape")
         assert not page.evaluate("() => document.body.classList.contains('focus-mode')")
-        cases.append("沉浸模式工具栏常驻，查找/帮助/语法可用且 Esc 语义正确")
+        cases.append("沉浸模式工具栏常驻，「⋯」里的查找/帮助/语法可用且 Esc 语义正确")
         print("PASS", cases[-1], flush=True)
 
         # --- the outline handle reveals the outline; click pins it open ---

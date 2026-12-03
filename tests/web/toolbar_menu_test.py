@@ -1,0 +1,205 @@
+"""Toolbar 「⋯」 overflow menu (review 2026-12-03).
+
+Pins the rule the toolbar now follows: it only carries actions that change the
+text; actions that change the view or the environment live in one menu. The six
+that moved are Agent panel, strict immersion, export HTML, syntax cheatsheet,
+theme and help.
+
+Also pins the reason the change was made: with those six out of the row, the
+toolbar stays one line down to a 818px content width (it needed 1198px before),
+and the menu itself never gets clipped by the toolbar's own overflow.
+"""
+import json
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+from inktest import app_ready
+
+ROOT = Path(__file__).resolve().parents[2]
+URL = os.environ.get("INKSTONE_WEB_URL", "http://127.0.0.1:4173/")
+RESULTS = ROOT / "test-results" / "web" / "toolbar-menu-results.json"
+RESULTS.parent.mkdir(parents=True, exist_ok=True)
+
+MENU_ITEMS = ["AI 面板", "严格沉浸", "导出 HTML", "语法速查", "切换主题", "使用说明"]
+
+
+def wait_server():
+    try:
+        import urllib.request
+        urllib.request.urlopen(URL, timeout=1).read(32)
+        return None
+    except Exception:
+        return subprocess.Popen(
+            [sys.executable, "-m", "http.server", "4173", "--bind", "127.0.0.1", "--directory", "web"],
+            cwd=ROOT,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+        )
+
+
+def boot(page):
+    page.goto(URL)
+    app_ready(page)
+    page.evaluate("() => { localStorage.clear(); sessionStorage.clear(); }")
+    page.reload()
+    app_ready(page)
+
+
+def geometry(page):
+    return page.evaluate(
+        """() => {
+          const toolbar = document.querySelector('.toolbar');
+          const rows = new Set([...toolbar.querySelectorAll('button')]
+            .filter((b) => b.offsetParent && b.getBoundingClientRect().width > 0)
+            .map((b) => Math.round(b.getBoundingClientRect().top)));
+          return { height: Math.round(toolbar.getBoundingClientRect().height), rows: rows.size };
+        }"""
+    )
+
+
+cases = []
+server = wait_server()
+with sync_playwright() as playwright:
+    browser = playwright.chromium.launch(
+        headless=True,
+        executable_path=os.environ.get("CHROMIUM_PATH"),
+        args=["--no-sandbox"],
+    )
+    context = browser.new_context(viewport={"width": 1440, "height": 900})
+    page = context.new_page()
+    errors = []
+    page.on("pageerror", lambda error: errors.append(str(error)))
+    page.on("dialog", lambda dialog: dialog.accept())
+    boot(page)
+    try:
+        # T1 — the six controls left the row; the three that change text stayed.
+        ids = page.evaluate(
+            """() => [...document.querySelectorAll('.toolbar-end > button, .toolbar-end > .toolbar-menu-wrap > button')]
+              .map((b) => b.id)"""
+        )
+        assert ids == ["focus-toggle", "find-toggle", "source-toggle", "more-toggle"], ids
+        assert page.locator('.toolbar .agent-switch').count() == 0
+        cases.append("T1 工具栏只剩沉浸写作/查找/源文/⋯，不再挂三态控件")
+
+        # T2 — one line down to 818px content width (it was 1198px before this change).
+        heights = {}
+        for width in (1440, 1200, 1024):
+            page.set_viewport_size({"width": width, "height": 900})
+            page.wait_for_timeout(150)
+            g = geometry(page)
+            heights[width] = g
+            assert g["rows"] == 1 and g["height"] == 68, (width, g)
+        page.set_viewport_size({"width": 900, "height": 900})
+        page.wait_for_timeout(150)
+        narrow = geometry(page)
+        assert narrow["rows"] == 2, narrow
+        cases.append(f"T2 1440/1200/1024 工具栏单行 68px，900 折两行 {heights}")
+
+        # T3 — the menu lists the six, in the documented order.
+        page.set_viewport_size({"width": 1440, "height": 900})
+        page.wait_for_timeout(150)
+        page.locator("#more-toggle").click()
+        page.wait_for_timeout(120)
+        assert page.locator("#more-menu").is_visible()
+        assert page.locator("#more-toggle").get_attribute("aria-expanded") == "true"
+        items = page.evaluate(
+            "() => [...document.querySelectorAll('#more-menu [role=menuitem]')].map((b) => b.textContent.trim())"
+        )
+        assert items == MENU_ITEMS, items
+        # Focus lands on the first item so the menu is usable from the keyboard.
+        assert page.evaluate("() => document.activeElement?.id") == "ai-panel-toggle"
+        cases.append("T3 「⋯」菜单六项齐全、打开后焦点落在首项")
+
+        # T4 — the menu is drawn outside the toolbar's clip box (fixed positioning):
+        # all six rows and the last one's bottom edge are inside the viewport.
+        box = page.evaluate(
+            """() => {
+              const menu = document.getElementById('more-menu').getBoundingClientRect();
+              const last = document.getElementById('help-toggle').getBoundingClientRect();
+              return { top: menu.top, bottom: menu.bottom, right: menu.right, lastBottom: last.bottom,
+                       vw: innerWidth, vh: innerHeight, scrollY };
+            }"""
+        )
+        assert box["lastBottom"] <= box["bottom"] + 1, box
+        assert box["bottom"] <= box["vh"] and box["right"] <= box["vw"], box
+        cases.append("T4 菜单不被工具栏 overflow 裁切，六行都在视口内")
+
+        # T5 — Esc closes and returns focus to the trigger.
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(120)
+        assert page.locator("#more-menu").is_hidden()
+        assert page.evaluate("() => document.activeElement?.id") == "more-toggle"
+        cases.append("T5 Esc 收起菜单并把焦点还给「⋯」")
+
+        # T6 — picking an item runs it and closes the menu in one step.
+        page.locator("#more-toggle").click()
+        page.locator("#theme-toggle").click()
+        page.wait_for_timeout(200)
+        assert page.locator("#more-menu").is_hidden()
+        assert page.locator("html").get_attribute("data-theme") == "dark"
+        page.locator("#more-toggle").click()
+        page.locator("#theme-toggle").click()
+        page.wait_for_timeout(200)
+        assert page.locator("html").get_attribute("data-theme") == "light"
+        cases.append("T6 选中即执行并收起（主题切换往返）")
+
+        # T6b — 点完菜单项焦点回到「⋯」：否则焦点落在被隐藏的按钮上、实际掉到 body，
+        # 键盘用户再按 Tab 会从文档头重走（复审 minor）。
+        assert page.evaluate("() => document.activeElement?.id") == "more-toggle"
+        cases.append("T6b 选中菜单项后焦点回到「⋯」")
+
+        # T6c — 方向键在菜单内循环移动，Home / End 到首尾。
+        page.locator("#more-toggle").click()
+        page.wait_for_timeout(120)
+        assert page.evaluate("() => document.activeElement?.id") == "ai-panel-toggle"
+        page.keyboard.press("ArrowDown")
+        page.keyboard.press("ArrowDown")
+        assert page.evaluate("() => document.activeElement?.id") == "export-html"
+        page.keyboard.press("End")
+        assert page.evaluate("() => document.activeElement?.id") == "help-toggle"
+        page.keyboard.press("ArrowDown")
+        assert page.evaluate("() => document.activeElement?.id") == "ai-panel-toggle"
+        page.keyboard.press("Home")
+        assert page.evaluate("() => document.activeElement?.id") == "ai-panel-toggle"
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(120)
+        cases.append("T6c 方向键/Home/End 在菜单内移动焦点")
+
+        page.locator("#more-toggle").click()
+        page.wait_for_timeout(120)
+        page.locator("#editor").click(position={"x": 12, "y": 12})
+        page.wait_for_timeout(150)
+        assert page.locator("#more-menu").is_hidden()
+        cases.append("T7 点击外部收起菜单")
+
+        # T8 — mobile width: the menu still fits on screen.
+        page.set_viewport_size({"width": 390, "height": 844})
+        page.wait_for_timeout(200)
+        page.locator("#more-toggle").click()
+        page.wait_for_timeout(150)
+        mobile = page.evaluate(
+            """() => {
+              const r = document.getElementById('more-menu').getBoundingClientRect();
+              return { left: r.left, right: r.right, bottom: r.bottom, vw: innerWidth, vh: innerHeight };
+            }"""
+        )
+        assert mobile["left"] >= 0 and mobile["right"] <= mobile["vw"] and mobile["bottom"] <= mobile["vh"], mobile
+        assert page.locator("#help-toggle").is_visible()
+        cases.append("T8 390 宽下菜单完整落在视口内")
+
+        assert not errors, errors
+    finally:
+        RESULTS.write_text(
+            json.dumps({"passed": len(cases), "cases": cases, "pageErrors": errors}, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+        )
+        browser.close()
+        if server:
+            server.terminate()
+            server.wait(timeout=5)
+
+print("ALL PASS", len(cases), flush=True)

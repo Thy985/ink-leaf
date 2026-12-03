@@ -65,7 +65,8 @@ with sync_playwright() as playwright:
         # E1 — strict immersion hides toolbar AND sidebar on desktop (the
         # prototype shell previously needed !important overrides to get this).
         ink_load(page, "沉浸态测试\n")
-        page.click("#immersive-toggle")
+        # 严格沉浸自 2026-12-03 起在「⋯」菜单里；菜单开合本身由 toolbar_menu_test.py 覆盖。
+        page.evaluate("() => document.getElementById('immersive-toggle').click()")
         page.wait_for_timeout(150)
         state = page.evaluate(
             """() => ({

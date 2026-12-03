@@ -95,9 +95,12 @@ with sync_playwright() as p:
     assert markdown() == '- first\n- second', repr(markdown())
     page.keyboard.press('Enter')
     page.keyboard.press('Enter')
-    assert markdown() == '- first\n- second\n', repr(markdown())
+    # 空项退出列表必须留下一个**空行**（`\n\n`），否则下一段会被当成列表续行
+    # （任务清单时代这条曾是 P0：正文被并进勾选框）。视觉上仍是一个段落间隔。
+    assert markdown() == '- first\n- second\n\n', repr(markdown())
     page.keyboard.insert_text('普通段落')
-    assert markdown().endswith('\n普通段落')
+    assert markdown() == '- first\n- second\n\n普通段落', repr(markdown())
+    assert page.locator('#editor .task-box').count() == 0
     ok('列表续行与空项退出')
 
     load('1. one')
