@@ -2113,6 +2113,154 @@ document.addEventListener('pointerdown', (event) => {
 $('ai-panel-toggle').onclick = () => toggleAIPanel();
 // 菜单按视口定位：窗口一变就收起，避免跟着旧坐标漂。
 window.addEventListener('resize', () => closeMore());
+// 条目 19（2026-12-03）：并排 / 窄栏下的紧凑工具栏。
+// media query 只看视口——AI 面板并排时视口 1440，正文栏只剩 604，桌面规则照旧折行，
+// 手机上则是 894px 的横向滚动格式行。改成按容器宽度分档：装不下就把低频格式动作移进
+// 「格式 ⋯」。移动的是原节点而不是副本：按钮的事件在初始化时逐个绑在元素上，移动不丢
+// 处理器，复制则必然撞 id。
+const toolbarEl = document.querySelector('.toolbar');
+const formatToggle = $('format-toggle'), formatMenu = $('format-menu');
+// 菜单里的分组顺序（与栏内顺序无关），组间画分隔线。
+const FORMAT_MENU_GROUPS = [
+  ['h1', 'h2', 'bold', 'italic', 'strike'],
+  ['list', 'ordered', 'task', 'quote', 'code', 'link'],
+  ['outdent', 'indent'],
+  ['table', 'hr', 'math', 'html'],
+];
+// 1 档留在栏内的动作；2 档把它们也收走，只剩撤销 / 重做 + 「格式 ⋯」。
+const FORMAT_BAR_KEEP = new Set(['bold', 'italic', 'list', 'task']);
+const formatCommandButton = (command) => toolbarEl.querySelector(`[data-command="${command}"]`);
+const formatGroups = [...toolbarEl.querySelectorAll('.format-tools > .toolbar-group')]
+  .map((group) => ({ group, buttons: [...group.querySelectorAll('button')] }));
+const formatTools = () => toolbarEl.querySelector('.format-tools');
+// 缩进按钮只在触屏 / 窄屏由 CSS 放出（.touch-indent）；栏里本就不显示的，菜单里也不该冒出来。
+const indentShown = () => getComputedStyle(toolbarEl.querySelector('.touch-indent')).display !== 'none';
+// 栏内是 B / ☷ / — 这类符号，进菜单后补一个人能读的标签（title 里是长说明，不适合当菜单项）。
+const FORMAT_LABELS = {
+  h1: '一级标题', h2: '二级标题', bold: '粗体', italic: '斜体', strike: '删除线',
+  list: '无序列表', ordered: '有序列表', task: '任务清单', quote: '引用', code: '代码块',
+  link: '链接', outdent: '减少缩进', indent: '增加缩进',
+  table: '表格', hr: '分割线', math: '公式', html: 'HTML',
+};
+const closeFormatMenu = (refocus = false) => {
+  if (formatMenu.hidden) return;
+  formatMenu.hidden = true;
+  formatToggle.setAttribute('aria-expanded', 'false');
+  if (refocus) formatToggle.focus();
+};
+formatToggle.onclick = () => {
+  if (!formatMenu.hidden) { closeFormatMenu(); return; }
+  formatMenu.hidden = false;
+  // 与「⋯」同理：工具栏会裁纵向溢出，菜单必须按视口坐标贴按钮下沿；靠右对齐后再夹进视口。
+  const rect = formatToggle.getBoundingClientRect();
+  const right = Math.max(8, Math.min(Math.round(innerWidth - rect.right), Math.round(innerWidth - formatMenu.offsetWidth - 8)));
+  formatMenu.style.top = `${Math.round(rect.bottom + 6)}px`;
+  formatMenu.style.right = `${right}px`;
+  formatToggle.setAttribute('aria-expanded', 'true');
+  formatMenu.querySelector('[role="menuitem"]')?.focus();
+};
+formatMenu.addEventListener('click', (event) => {
+  if (!event.target.closest('[role="menuitem"]')) return;
+  closeFormatMenu();
+  // 选完焦点还给「格式 ⋯」：否则焦点落在已隐藏的菜单项上，键盘用户再按 Tab 会从头重走。
+  const active = document.activeElement;
+  if (!active || active === document.body || formatMenu.contains(active)) formatToggle.focus();
+});
+formatMenu.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') { event.preventDefault(); closeFormatMenu(true); return; }
+  if (event.key === 'Tab') { closeFormatMenu(); return; }
+  const items = [...formatMenu.querySelectorAll('[role="menuitem"]')];
+  const at = items.indexOf(document.activeElement);
+  if (event.key === 'ArrowDown') { event.preventDefault(); items[(at + 1) % items.length].focus(); }
+  else if (event.key === 'ArrowUp') { event.preventDefault(); items[(at - 1 + items.length) % items.length].focus(); }
+  else if (event.key === 'ArrowRight') { event.preventDefault(); items[Math.min(items.length - 1, at + 1)].focus(); }
+  else if (event.key === 'ArrowLeft') { event.preventDefault(); items[Math.max(0, at - 1)].focus(); }
+  else if (event.key === 'Home') { event.preventDefault(); items[0].focus(); }
+  else if (event.key === 'End') { event.preventDefault(); items[items.length - 1].focus(); }
+});
+document.addEventListener('pointerdown', (event) => {
+  if (!formatMenu.hidden && !formatToggle.contains(event.target) && !formatMenu.contains(event.target)) closeFormatMenu();
+});
+window.addEventListener('resize', () => closeFormatMenu());
+// 把按钮全部按初始顺序放回原组；顺序靠「逐组按记录顺序 append」复原，不依赖索引。
+const restoreFormatBar = () => {
+  for (const { group, buttons } of formatGroups) {
+    for (const button of buttons) {
+      button.removeAttribute('role');
+      button.querySelector('.format-menu-label')?.remove();
+      group.append(button);
+    }
+  }
+};
+let formatTier = -1;
+const applyFormatTier = (tier) => {
+  if (tier === formatTier) return;
+  formatTier = tier;
+  // 分档变了才重建：无谓的 append 会把正在按的按钮从文档里挪一遍，焦点跟着掉。
+  closeFormatMenu();
+  restoreFormatBar();
+  toolbarEl.classList.toggle('toolbar-compact', tier > 0);
+  formatToggle.hidden = tier === 0;
+  if (tier === 0) return;
+  const inMenu = new Set();
+  for (const group of FORMAT_MENU_GROUPS) {
+    for (const command of group) {
+      if (tier === 1 && FORMAT_BAR_KEEP.has(command)) continue;
+      if (!indentShown() && (command === 'indent' || command === 'outdent')) continue;
+      inMenu.add(command);
+    }
+  }
+  formatMenu.textContent = '';
+  let first = true;
+  for (const group of FORMAT_MENU_GROUPS) {
+    const buttons = group.filter((command) => inMenu.has(command)).map(formatCommandButton).filter(Boolean);
+    if (!buttons.length) continue;
+    if (!first) {
+      const separator = document.createElement('div');
+      separator.className = 'toolbar-menu-sep';
+      separator.setAttribute('role', 'separator');
+      formatMenu.append(separator);
+    }
+    first = false;
+    for (const button of buttons) {
+      button.setAttribute('role', 'menuitem');
+      const label = document.createElement('span');
+      label.className = 'format-menu-label';
+      label.textContent = FORMAT_LABELS[button.dataset.command] || button.title || button.dataset.command;
+      // 「表格」「公式」「HTML」这类按钮本身就是词，别再拼一遍读成「表格 表格」。
+      if (button.textContent.trim() !== label.textContent) button.append(label);
+      formatMenu.append(button);
+    }
+  }
+};
+// 装不装得下用「量」而不是写死阈值：桌面宽松态没有 format-tools 盒子（display:contents），
+// 用工具栏高度判断有没有折行；紧凑态 / 移动端它是有盒子、可横向滚动的，用 scrollWidth。
+const toolbarFits = () => {
+  const tools = formatTools();
+  if (getComputedStyle(tools).display === 'contents') return toolbarEl.offsetHeight <= 72;
+  return tools.scrollWidth <= tools.clientWidth + 1;
+};
+let toolbarFitFrame = 0;
+let lastToolbarWidth = -1;
+const fitToolbar = (force = false) => {
+  toolbarFitFrame = 0;
+  const width = toolbarEl.clientWidth;
+  if (!force && width === lastToolbarWidth) return;
+  lastToolbarWidth = width;
+  for (const tier of [0, 1]) {
+    applyFormatTier(tier);
+    if (toolbarFits()) return;
+  }
+  applyFormatTier(2);
+};
+const scheduleToolbarFit = () => {
+  if (toolbarFitFrame) return;
+  toolbarFitFrame = requestAnimationFrame(() => fitToolbar());
+};
+// 只认宽度变化：分档本身会改工具栏高度，若把高度也算成信号就会自己触发自己、每帧抖一次。
+if (typeof ResizeObserver === 'function') new ResizeObserver(scheduleToolbarFit).observe(toolbarEl);
+fitToolbar(true);
+document.fonts?.ready.then(() => fitToolbar(true));
 // Focus-mode outline handle: hover reveals, leaving hides, click pins.
 outlinePeek.onmouseenter = () => { if (!outlinePinned) document.body.classList.add('outline-peek'); };
 outlinePeek.onclick = () => {

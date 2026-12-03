@@ -5,4 +5,4 @@
  * 副本。tests/version.test.cjs 会在 `npm test` 里比对两者，写歪了会红——不是第二来源，
  * 是一次被测试锁住的投影。
  */
-export const APP_VERSION = '0.13.3';
+export const APP_VERSION = '0.13.4';
