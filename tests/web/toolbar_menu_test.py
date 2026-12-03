@@ -86,6 +86,8 @@ with sync_playwright() as playwright:
         cases.append("T1 工具栏只剩沉浸写作/查找/源文/⋯，不再挂三态控件")
 
         # T2 — one line down to 818px content width (it was 1198px before this change).
+        # Below that the toolbar no longer wraps: roadmap item 19 makes it compact and
+        # parks the low-frequency actions in 「格式 ⋯」 (see compact_toolbar_test.py).
         heights = {}
         for width in (1440, 1200, 1024):
             page.set_viewport_size({"width": width, "height": 900})
@@ -96,8 +98,9 @@ with sync_playwright() as playwright:
         page.set_viewport_size({"width": 900, "height": 900})
         page.wait_for_timeout(150)
         narrow = geometry(page)
-        assert narrow["rows"] == 2, narrow
-        cases.append(f"T2 1440/1200/1024 工具栏单行 68px，900 折两行 {heights}")
+        assert narrow["rows"] == 1 and narrow["height"] == 68, narrow
+        assert page.locator("#format-toggle").is_visible()
+        cases.append(f"T2 1440/1200/1024 工具栏单行 68px，900 不折行而是转入紧凑态 {heights}")
 
         # T3 — the menu lists the six, in the documented order.
         page.set_viewport_size({"width": 1440, "height": 900})

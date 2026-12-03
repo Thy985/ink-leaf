@@ -135,9 +135,11 @@ def run():
                         assert box["height"] >= 44, (selector, i, box)
         passed("主要文件/格式/大纲触控目标至少 44px")
 
-        # Mobile toolbar is two rows: the format row scrolls horizontally, while
-        # the action row remains static.  Wait for the adapter's rAF/ResizeObserver
-        # pass before measuring after every viewport change.
+        # Mobile toolbar keeps two rows (format row + action row), but since roadmap
+        # item 19 the format row no longer scrolls sideways: the container-width tier
+        # parks low-frequency actions in 「格式 ⋯」, so every control is on screen at once.
+        # Wait for the adapter's rAF/ResizeObserver pass before measuring after every
+        # viewport change.
         for width, height in ((320, 844), (360, 844), (393, 844), (412, 844), (393, 520), (844, 412)):
             page.set_viewport_size({"width": width, "height": height})
             settle_layout(page)
@@ -153,23 +155,31 @@ def run():
         scroll_metrics = format_tools.evaluate("""el => {
             const before = {scrollWidth: el.scrollWidth, clientWidth: el.clientWidth};
             el.scrollLeft = el.scrollWidth;
-            const last = [...el.querySelectorAll('button')].at(-1);
-            const box = last?.getBoundingClientRect();
-            return {before, scrollLeft: el.scrollLeft, lastLeft: box?.left, lastRight: box?.right};
+            return {before, scrollLeft: el.scrollLeft};
         }""")
-        assert scroll_metrics["before"]["scrollWidth"] > scroll_metrics["before"]["clientWidth"], scroll_metrics
-        assert scroll_metrics["scrollLeft"] > 0, scroll_metrics
-        assert scroll_metrics["lastLeft"] >= 0, scroll_metrics
-        assert scroll_metrics["lastRight"] <= 320 + 1, scroll_metrics
-        for i in range(page.locator(".format-tools button").count()):
-            box = page.locator(".format-tools button").nth(i).bounding_box()
-            assert box and box["height"] >= 44 and box["width"] >= 44, (i, box)
+        assert scroll_metrics["before"]["scrollWidth"] <= scroll_metrics["before"]["clientWidth"] + 1, scroll_metrics
+        assert scroll_metrics["scrollLeft"] == 0, scroll_metrics
+        for i in range(page.locator(".format-tools > .toolbar-group > button").count()):
+            box = page.locator(".format-tools > .toolbar-group > button").nth(i).bounding_box()
+            assert box is None or (box["height"] >= 44 and box["width"] >= 44), (i, box)
+        # At 320 the row is down to undo/redo; everything else is one tap away.
+        assert page.locator(".format-tools > .toolbar-group > button").count() == 2
+        toggle = page.locator("#format-toggle")
+        assert toggle.is_visible()
+        toggle.click()
+        settle_layout(page)
+        menu_box = page.locator("#format-menu").bounding_box()
+        assert menu_box and menu_box["x"] >= 0 and menu_box["x"] + menu_box["width"] <= 321, menu_box
+        assert page.locator("#format-menu [data-command]").count() == 17
+        page.keyboard.press("Escape")
+        settle_layout(page)
+        assert page.locator("#format-menu").is_hidden()
         toolbar_end = page.locator(".toolbar-end").bounding_box()
         assert toolbar_end and toolbar_end["y"] >= 0 and toolbar_end["y"] + toolbar_end["height"] <= 844
         page.set_viewport_size({"width": 393, "height": 844})
         settle_layout(page)
         assert_no_body_overflow(page)
-        passed("移动工具栏双行布局、横向可达触控目标、窄屏/键盘/横屏无 body 溢出")
+        passed("移动工具栏双行布局、格式行动作全程可见（不再横向拖动）、触控目标 ≥44px、窄屏/键盘/横屏无 body 溢出")
 
         # Focus mode keeps the document byte-for-byte unchanged and has all
         # exits available: button, Escape, and the Android back event.

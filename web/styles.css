@@ -390,3 +390,25 @@ body.focus-mode.immersive #exit-focus{display:block!important}
 .toolbar-menu button[aria-pressed="true"]{color:var(--accent);background:var(--wash);font-weight:600}
 .toolbar-menu-sep{height:1px;background:var(--line);margin:4px 6px}
 html[data-theme=dark] .toolbar-menu{box-shadow:0 18px 48px #0007}
+
+/* 条目 19（2026-12-03）：并排 / 窄栏下的紧凑工具栏。
+   分档由 app.js 的 fitToolbar() 按容器宽度决定（media query 只看视口，AI 并排时视口宽、
+   正文栏窄）。这里只负责把「紧凑态」压成一行，并给「格式 ⋯」菜单排版。 */
+.toolbar-group:empty{display:none}
+/* 组按内容宽度排版：默认 flex-shrink 会把按钮压扁（文字互相压盖）而不是折行，折行才是分档的信号。 */
+.toolbar-group{min-width:max-content}
+#format-toggle{font-family:inherit;font-size:12px;color:var(--ink);display:inline-flex;align-items:center;gap:2px;padding:3px 9px;border:1px solid var(--line);border-radius:6px;white-space:nowrap;flex-shrink:0}
+#format-toggle[aria-expanded="true"]{background:var(--wash);border-color:var(--accent);color:var(--accent)}
+#format-toggle span{display:inline;font-family:inherit;font-size:11px;margin-left:1px;color:var(--muted)}
+@media(min-width:641px){
+  .toolbar.toolbar-compact{flex-wrap:nowrap;height:68px;min-height:68px}
+  .toolbar-compact .format-tools{display:flex;flex:1 1 auto;min-width:0;align-items:center;gap:2px;overflow:hidden}
+  .toolbar-compact .toolbar-end{flex-shrink:0}
+}
+.format-menu{display:grid;grid-template-columns:repeat(2,minmax(112px,1fr));gap:2px 4px;max-height:calc(100dvh - 140px);overflow-y:auto}
+.format-menu .toolbar-menu-sep{grid-column:1 / -1;margin:5px 6px}
+.format-menu button{height:36px;padding:0 10px;gap:7px}
+.format-menu .format-menu-label{display:inline;margin-left:8px;font-family:inherit;font-size:12px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.format-menu button:hover .format-menu-label{color:var(--accent)}
+.format-menu{max-width:calc(100vw - 16px)}
+@media(max-width:640px){.format-menu button{height:44px}.format-menu{grid-template-columns:repeat(2,minmax(124px,1fr))}}
