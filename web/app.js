@@ -4,9 +4,10 @@ import { shouldOpenExternalLink } from './link-activation.js';
 import { previewMarkdown, needsPreview, renderDocumentHTML } from './vendor/renderer.js';
 import { beginFolderScan } from './folder-panel-state.js';
 import { getAgentPanel, restoreAgentPanel, setAgentPanel, syncAgentDock } from './agent-panel-state.js';
-import { initAI, isAIAvailable, toggleAIPanel, handleAICommand, setupSelectionToolbar, openAISettings, resetAIContext, moveAIContext, markAIDocumentChanged, syncPanelVisibility, ensureAgentPanelShell, mountAgentSwitch, toggleProposalSelection, focusProposal } from './ai.js';
+import { initAI, isAIAvailable, toggleAIPanel, handleAICommand, setupSelectionToolbar, openAISettings, resetAIContext, moveAIContext, markAIDocumentChanged, syncPanelVisibility, ensureAgentPanelShell, toggleProposalSelection, focusProposal } from './ai.js';
 import { getProposals, blockRanges, blocksIn, applyEditsToText, subscribe as subscribeProposals } from './proposals.js';
 import { initSearch, isSearchAvailable, toggleSearchPanel } from './search.js';
+import { APP_VERSION } from './version.js';
 
 const $ = (id) => document.getElementById(id);
 const editor = $('editor');
@@ -17,7 +18,7 @@ let desktopReady = false;
 let desktopBusy = false;
 let desktopPath = null;
 const SAMPLE = "# 让文字，也让公式成形\n\n这里是 **墨页 v0.9**。继续安静地写，也让更复杂的 Markdown 得到妥帖呈现。\n\n## 把信息，整理成表格\n\n| 语法 | 这次的变化 | 状态 |\n| :--- | :--- | :---: |\n| 图片 | 占位卡片、本地桥接与点击加载 | 已支持 |\n| 图片插入 | 粘贴或拖入，多图一次插入、一步撤销 | 已支持 |\n| 导出 PDF | 公式内嵌，未加载的本地图自动补齐 | 已支持 |\n| 表格与分割线 | 对齐、行内格式、转义竖线 | 已支持 |\n| 列表与任务 | 多级缩进、续行、退级 | 已支持 |\n| HTML 与公式 | 安全预览、本地数学排版 | 已支持 |\n\n点击表格可编辑原文，移开光标后恢复预览。Tab / Shift+Tab 在表格单元格之间移动。\n\n---\n\n## 从一行公式，到一个想法\n\n行内公式 $E = mc^2$，也可以自然地写在句子中。\n\n$$\n\\int_0^1 x^2\\,dx = \\frac{1}{3}\n$$\n\n## 给思路，多一点层次\n\n- 一个大方向\n  - 拆成可以行动的小步\n    - 再留意其中的细节\n- [x] 用 Tab 缩进，Shift+Tab 退级\n- [ ] 空列表项按 Enter，逐级退回正文\n\n## 原样表达，也自由排版\n\n转义字符：\\*这不是斜体\\*，\\# 这不是标题，AT&amp;T。\n\n<details>\n<summary>一小段安全的 HTML</summary>\n<p>支持 <mark>高亮</mark>、<kbd>键帽</kbd>、<sup>上标</sup> 等常用排版。脚本、表单、样式和嵌入内容不会执行。</p>\n</details>\n\n> 复杂的语法，依然可以拥有简单的写作体验。\n\n草稿只保存在当前浏览器、当前网址。Ctrl / ⌘ + S 保存，Ctrl / ⌘ + Shift + S 另存；工具栏可导出离线 HTML；原来的 v0.2 网站与草稿不受影响。\n"
-  .replace('这里是 **墨页 v0.9**。', desktop ? '这里是 **墨页 Windows v0.10**。' : isAndroid ? '这里是 **墨页 Android 适配预览**。' : '这里是 **墨页 v0.10**。')
+  .replace('这里是 **墨页 v0.9**。', desktop ? `这里是 **墨页 Windows v${APP_VERSION}**。` : isAndroid ? '这里是 **墨页 Android 适配预览**。' : `这里是 **墨页 v${APP_VERSION}**。`)
   .replace('草稿只保存在当前浏览器、当前网址。Ctrl / ⌘ + S 保存，Ctrl / ⌘ + Shift + S 另存；工具栏可导出离线 HTML；原来的 v0.2 网站与草稿不受影响。', desktop ? '文字留在你的电脑。Ctrl+O 打开本地文档，Ctrl+S 保存到原文件，Ctrl+Shift+S 另存为，「文件」菜单可导出 HTML 或 PDF。截图可直接粘贴或拖入编辑器，一次可粘贴多张，图片会保存到文档目录并插入相对路径；导出时未加载的本地图片也会自动内嵌，并提示导出路径。尚未保存的内容会自动保留恢复草稿；关闭窗口时会询问是否保存。「帮助」菜单可检查更新。' : isAndroid ? '文字留在此设备。点「导入」打开 Markdown，点「导出 .md」通过系统文件选择器保存新文件；工具栏可导出 HTML。草稿在应用内自动保留；请定期导出备份。' : '草稿只保存在当前浏览器、当前网址。Ctrl / ⌘ + S 保存，Ctrl / ⌘ + Shift + S 另存；工具栏可导出离线 HTML；粘贴截图会以 data URL 内嵌进文档，一次可粘贴多张；原来的 v0.2 网站与草稿不受影响。');
 let blocks = [];
 let doc = null;
@@ -116,7 +117,7 @@ function readBlock(node) {
       // An empty `.block-content` holds one filler BR; counting it as `\n` duplicates the line.
       if (n.classList.contains('block-content') && n.childNodes.length === 1 && n.firstChild.nodeName === 'BR') return '';
     }
-    return n.nodeType === Node.TEXT_NODE ? n.data : n.nodeName === 'BR' ? '\n' : [...n.childNodes].map(walk).join('');
+    return n.nodeType === Node.TEXT_NODE ? n.data : n.nodeName === 'BR' ? (n.dataset?.filler ? '' : '\n') : [...n.childNodes].map(walk).join('');
   };
   return walk(node);
 }
@@ -215,6 +216,62 @@ function visibleBefore(root, node, offset) {
   }
   return length;
 }
+// 行内标记的偏移映射（阶段 3，2026-12-03）：可见文本 ↔ 源文本的唯一换算入口。
+// 为什么要有它：行内标记改成「只在光标所在块显示」之后，非活动块的壳是 display:none，
+// 壳在 DOM 里既不占宽度也拿不到光标；任何靠壳的几何/兄弟结构反推偏移的写法都会失真
+// （实测：逐字符输入 `前**粗**后` 得到 `前**粗后**`）。这里只读渲染期记录的
+// data-at/data-end，与壳是否可见无关。
+function blockInlineMap(blockEl) {
+  const run = editableRun(blockEl);
+  const block = blockEl ? blocks.find((b) => b.id === blockEl.dataset.id) : null;
+  if (!run || !block) return null;
+  const base = contentNode(block).start;
+  const markers = [...run.querySelectorAll('.syntax-mark')]
+    .map((span) => ({ span, at: base + Number(span.dataset.at), end: base + Number(span.dataset.end) }))
+    .filter((m) => m.end > m.at)
+    .sort((a, b) => a.at - b.at);
+  // visible 是「跳过标记之后」的可见文本偏移（标记宽度恒为 0）。
+  // bias 只影响「可见位置正好落在标记边界」时标记算在光标前还是后：
+  // 默认 'before'（标记属于光标右侧），与阶段 2 comparePoint 的语义一致。
+  const toSource = (visible, bias = 'before') => {
+    let behind = 0;
+    for (const m of markers) {
+      const visAt = m.at - base - behind;
+      if (visible < visAt) break;
+      if (visible === visAt) {
+        if (bias === 'after') { behind += m.end - m.at; continue; }
+        break;
+      }
+      behind += m.end - m.at;
+    }
+    return Math.min(base + visible + behind, block.raw.length);
+  };
+  return { base, markers, toSource };
+}
+// 光标贴着壳的哪一侧。文本节点末尾且右边是壳 → 光标在标记之前；文本开头且左边是壳 →
+// 光标在标记之后。向上爬到可编辑 run 里再找兄弟，因为壳常与 `strong`/`em` 同级。
+function markerSide(node, offset, run) {
+  const isShell = (n) => Boolean(n && n.nodeType === Node.ELEMENT_NODE && n.classList?.contains('syntax-mark'));
+  const sibling = (n, dir) => {
+    let current = n;
+    while (current && current !== run) {
+      const next = dir === 'next' ? current.nextSibling : current.previousSibling;
+      if (next) return next;
+      current = current.parentNode;
+    }
+    return null;
+  };
+  if (node.nodeType === Node.TEXT_NODE) {
+    if (offset === node.data.length && isShell(sibling(node, 'next'))) return 'before';
+    if (offset === 0 && isShell(sibling(node, 'prev'))) return 'after';
+  } else if (node.nodeType === Node.ELEMENT_NODE) {
+    const after = node.childNodes[offset];
+    const before = node.childNodes[offset - 1];
+    if (isShell(after)) return 'before';
+    if (isShell(before)) return 'after';
+  }
+  return 'before';
+}
 function point(node, offset) {
   if (!node || !editor.contains(node)) return null;
   let el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
@@ -234,8 +291,18 @@ function point(node, offset) {
   const content = editableRun(block);
   const prior = [...editor.children].slice(0, index).reduce((n, b) => n + blockLength(b) + 1, 0);
   if (!content) {
-    // Plain blocks map their own DOM text directly; the clamp keeps `textContent`-based callers
-    // (which count hidden markers) from drifting off the source.
+    // 富块（code / table / math / html）把源文放在 `.block-source` 里，光标只可能落在那里。
+    // 只在源文壳内部量长度，不再用「整块 Range 长度 + 钳到 bounds.end」：storeDOM 时 DOM
+    // 已经比 blocks 多一个字符，钳到旧的 bounds.end 恰好把这个字符吞掉——输入 ```js 会变成
+    // ```s，收尾围栏被并进正文（内容损坏，不是显示问题）。
+    const sourceEl = block.querySelector('.block-source');
+    if (sourceEl && sourceEl.contains(node)) {
+      const range = document.createRange();
+      range.selectNodeContents(sourceEl);
+      try { range.setEnd(node, offset); } catch { return null; }
+      return prior + range.toString().length;
+    }
+    // 非富块（脚注/链接定义）的 DOM 文本直接铺在块上；仍按 bounds 钳位，避免把装饰壳算进去。
     const range = document.createRange();
     range.selectNodeContents(block);
     try { range.setEnd(node, offset); } catch { return null; }
@@ -268,24 +335,13 @@ function point(node, offset) {
   }
   // 块前缀（标题 `## `、任务 `- [ ] `、列表、引用）不在可编辑 run 里，但属于源文本；
   // 偏移统一按 contentNode().start 加上，不与 DOM 长度混淆。富块不进入这里。
-  const livePrefix = bounds.start;
-  // 阶段 2：装饰壳是 contenteditable=false 的原子元素，光标不可能落进标记内部；模型偏移 =
-  // 前缀 + 可见文本偏移 + 之前所有标记的源长度。comparePoint 严格小于 0 才计入——光标恰好
-  // 停在标记起点时标记不算「之前」，否则偏移会多出整个标记长度。
+  // 阶段 3：标记长度不再靠 comparePoint 逐个累加（壳一旦 display:none，比较就不成立），
+  // 改由渲染期区间驱动的 blockInlineMap 一次换算；bias 由光标贴壳的哪一侧决定。
   const visible = visibleBefore(content, node, offset);
   if (visible === null) return null;
-  const caret = document.createRange();
-  caret.selectNodeContents(content);
-  try { caret.setEnd(node, offset); } catch { return null; }
-  let source = livePrefix + visible;
-  for (const mark of content.querySelectorAll('.syntax-mark')) {
-    // comparePoint(mark, 终点) === 0 表示标记终点落在 caret range 内（含边界）——
-    // 即标记整段在光标之前，源长度要计入。用起点比较永远得 0/1，判不出「之前」。
-    if (caret.comparePoint(mark, mark.childNodes.length) === 0) {
-      source += Number(mark.dataset.end) - Number(mark.dataset.at);
-    }
-  }
-  return prior + source;
+  const map = blockInlineMap(block);
+  if (!map) return prior + bounds.start + visible;
+  return prior + map.toSource(visible, markerSide(node, offset, content));
 }
 function selection() {
   if (sourceMode) return { a: source.selectionStart, f: source.selectionEnd };
@@ -310,36 +366,50 @@ function domPoint(pos) {
   // range would swallow the marker's earlier sibling text nodes.
   const hasRun = Boolean(el.querySelector('.block-content'));
   const root = el.querySelector('.block-content') || el.querySelector('.block-source') || el;
-  // 目标偏移是**源**坐标（含标记字符）。走 DOM 时文本节点记可见长度、标记记源长度；
-  // 目标落在标记内部时吸附到较近的可见边界——光标进不去 contenteditable=false 的壳。
+  // 目标偏移是**源**坐标（含标记字符）。root 内的源坐标要扣掉块前缀（富块从 0 起）。
   let remaining = Math.max(0, offset - (hasRun ? bounds.start : 0));
-  const walker = document.createTreeWalker(root, NodeFilter.SHOW_ALL);
-  let node, acc = 0, lastText = null, lastShellIdx = -1;
-  while ((node = walker.nextNode())) {
-    if (node.nodeType === Node.TEXT_NODE) {
-      // 壳内文本节点不算可见流长度（标记长度已由壳元素单独计入）。
-      if (node.parentElement?.closest('.syntax-mark')) continue;
-      if (remaining <= acc + node.data.length) return [node, Math.max(0, remaining - acc)];
-      acc += node.data.length;
-      lastText = node;
-    } else if (node.nodeType === Node.ELEMENT_NODE && node.classList.contains('syntax-mark')) {
-      const span = Number(node.dataset.end) - Number(node.dataset.at);
-      if (remaining <= acc + span) {
-        // 落在标记前半段 → 光标停在标记前的文本末尾；后半段（含恰好在终点）→ 跳过标记继续走。
-        if ((remaining - acc) * 2 <= span && lastText) return [lastText, lastText.data.length];
-        acc += span;
-        lastShellIdx = [...root.childNodes].indexOf(node);
-        continue;
+  const indexIn = (parent, node) => [...parent.childNodes].indexOf(node);
+  // 阶段 3：递归走 DOM。文本记源长、装饰壳记渲染期区间；壳可能 display:none（非活动块），
+  // 所以只问「源偏移落在壳内哪一半」，不读宽度、不靠兄弟结构猜。
+  const walk = (parent) => {
+    for (const child of parent.childNodes) {
+      if (child.nodeType === Node.TEXT_NODE) {
+        // 壳内文本不算可编辑流长度（标记长度由壳的源区间单独计入）。
+        if (child.parentElement?.closest('.syntax-mark')) continue;
+        if (remaining <= child.data.length) {
+          // 尾随换行后的空行只有占位 BR 可站：停到 BR 之前，否则 Chromium 会把下一次输入
+          // 折回换行符之前（围栏语言串被污染）。BR 本身不占源长度，模型偏移不变。
+          if (remaining === child.data.length && child.nextSibling?.dataset?.filler) {
+            return [parent, indexIn(parent, child.nextSibling)];
+          }
+          return [child, remaining];
+        }
+        remaining -= child.data.length;
+      } else if (child.nodeType === Node.ELEMENT_NODE) {
+        if (child.classList.contains('syntax-mark')) {
+          const span = Number(child.dataset.end) - Number(child.dataset.at);
+          if (remaining <= span) {
+            // 落在标记内部：前半贴壳前、后半贴壳后。壳隐藏时两者视觉同点，源侧不同——
+            // 只有壳前后的子边界能表达这两种位置。
+            return remaining * 2 <= span ? [parent, indexIn(parent, child)] : [parent, indexIn(parent, child) + 1];
+          }
+          remaining -= span;
+        } else if (child.nodeName === 'BR') {
+          if (child.dataset?.filler && remaining === 0) return [parent, indexIn(parent, child)];
+        } else {
+          const hit = walk(child);
+          if (hit) return hit;
+        }
       }
-      acc += span;
-      lastShellIdx = [...root.childNodes].indexOf(node);
     }
-  }
-  // 光标在可见内容末尾：文本走完后停在最后一个文本节点末尾；内容以标记收尾时停在
-  // 壳之后的块级子边界（root, index+1）——「引用之后」的位置只有这里能表达。
-  if (lastText && lastShellIdx < 0) return [lastText, lastText.data.length];
-  if (lastShellIdx >= 0) return [root, lastShellIdx + 1];
-  return [root, 0];
+    return null;
+  };
+  const hit = walk(root);
+  if (hit) return hit;
+  // 走完 root：停在最后一个可见文本末尾；以壳收尾时停在壳之后（root 的子边界）。
+  const tail = root.lastChild;
+  if (tail?.nodeType === Node.TEXT_NODE && !tail.parentElement?.closest('.syntax-mark')) return [tail, tail.data.length];
+  return [root, root.childNodes.length];
 }
 // `reveal` pins the block the caret was just placed in: its marker stays visible for that
 // render only, so Backspace shows `## ` exactly as Typora does instead of deleting hidden text.
@@ -474,7 +544,10 @@ function decorate(block) {
     // The source only shows while editing. A typed character hides it again, so a block whose
     // caret merely passed through never stays stuck in source view.
     const live = block.id === activeId && revealedId === activeId;
-    return `${checkbox}<span class="block-source"${live ? ' data-live=""' : ''}>${esc(raw)}</span><div class="block-preview task-body" contenteditable="false">${head}${back}${previewMarkdown(previewRaw, block.type, { highlight, doc })}</div>`;
+    // 尾随换行没有文字宿主：不加占位 BR，Chromium 会把光标折回换行符之前，下一次输入就写进
+    // 上一行（```js 回车后输入 x 得到 ```jsx，语言串被污染）。BR 只服务光标，readBlock 跳过它。
+    const filler = block.id === activeId && raw.endsWith('\n') ? '<br data-filler="1">' : '';
+    return `${checkbox}<span class="block-source"${live ? ' data-live=""' : ''}>${esc(raw)}${filler}</span><div class="block-preview task-body" contenteditable="false">${head}${back}${previewMarkdown(previewRaw, block.type, { highlight, doc })}</div>`;
   }
   if (block.type === 'footnoteDef') {
     const { prefix, body, number } = footnoteDefParts(block);
@@ -895,31 +968,6 @@ function replace(start, end, value, cursor = start + value.length, kind = 'comma
   const old = text();
   apply(old.slice(0, start) + value + old.slice(end), { a: cursor, f: cursor }, kind, true, options);
 }
-// DOM 选区是否真的覆盖整个编辑器内容。用于把「全选替换」与「Shift 选半个标记」区分开：
-// 后者模型端点被吸附成折叠，绝不能被当成全选。
-function coversWholeEditor(dom) {
-  if (!dom.rangeCount) return false;
-  const range = dom.getRangeAt(0);
-  const startEl = range.startContainer.nodeType === Node.ELEMENT_NODE ? range.startContainer : range.startContainer.parentElement;
-  const endEl = range.endContainer.nodeType === Node.ELEMENT_NODE ? range.endContainer : range.endContainer.parentElement;
-  if (!startEl || !endEl || !editor.contains(startEl) || !editor.contains(endEl)) return false;
-  const first = editor.firstElementChild;
-  const last = editor.lastElementChild;
-  if (!first || !last) return false;
-  const startBlock = startEl.closest('.block');
-  const endBlock = endEl.closest('.block');
-  if (startBlock !== first || endBlock !== last) return false;
-  // 起点在第 1 块的最前、终点在最后一块的最后，且 DOM 选区覆盖全部 DOM 文本。
-  // 用严格相等，不用容差：`-1` 容差会把「只差一个隐藏标记字符」的选区误判成整篇替换
-  // （复审 M-3：Ctrl+A 后 Shift+← 输入得到 `Z**`）。
-  const pre = range.cloneRange();
-  pre.selectNodeContents(editor);
-  pre.setEnd(range.startContainer, range.startOffset);
-  const startText = pre.toString();
-  const selected = range.toString();
-  const total = editor.textContent || '';
-  return startText.length === 0 && selected.length === total.length;
-}
 function range() {
   const sel = selection() || beforeSelection || { a: text().length, f: text().length };
   const clamped = clampToInlineMarkers(sel);
@@ -932,14 +980,20 @@ function blockSourceStart(index) {
   for (let i = 0; i < index; i += 1) n += blocks[i].raw.length + 1;
   return n;
 }
-// 选区两端点同块时才做整对扩展：标记对不跨块，跨块选区交给合并语义自己处理。
-// 返回的区间已换算为全文坐标——inlineMarkerRanges 是块内 raw 坐标，直接与 sel 比较
-// 会把非首块的选区起点拽回前序块，替换时销毁跨块文本（复审 C2）。
+// 选区两端点在不同块时，两边的标记都要参与「整对扩展」：端点在块 A 贴着开标记、
+// 另一端在块 B，若不扩，替换会留下孤立标记（`**粗`）。区间一律换算成全文坐标，
+// 否则非首块的区间会把端点拽回前序块（复审 C2）。
 function inlineMarkerRangesOf(sel) {
-  const a = locate(sel.a), f = locate(sel.f);
-  if (a.block.id !== f.block.id) return [];
-  const base = blockSourceStart(blocks.indexOf(a.block));
-  return inlineMarkerRanges(blockElement(a.block.id)).map((r) => ({ span: r.span, at: base + r.at, end: base + r.end }));
+  const out = [];
+  const seen = new Set();
+  for (const point of [locate(sel.a), locate(sel.f)]) {
+    const index = blocks.indexOf(point.block);
+    if (seen.has(index)) continue;
+    seen.add(index);
+    const base = blockSourceStart(index);
+    for (const r of inlineMarkerRanges(blockElement(point.block.id))) out.push({ span: r.span, at: base + r.at, end: base + r.end });
+  }
+  return out.sort((x, y) => x.at - y.at);
 }
 // [from, from+length) 是否被标记区间完全覆盖（区间有序不重叠）。用于 Delete 拦截：
 // 光标之后只剩标记字符时按块末合并，而不是让原生删除啃掉原子标记。
@@ -1018,10 +1072,31 @@ function clampToInlineMarkers(sel) {
   // 整篇选区（Ctrl+A / 全选）必须能删掉包括标记在内的全部源文本，钳位会把它截短。
   const low0 = Math.min(sel.a, sel.f), high0 = Math.max(sel.a, sel.f);
   if (low0 === 0 && high0 >= text().length) return sel;
-  // 先扩整对再钳端点：扩完的端点已落在标记外，钳位不会把它们再推进标记里。
-  const extended = extendToMarkPairs(sel, inlineMarkerRangesOf(sel));
   const forward = sel.f >= sel.a;
-  const low = Math.min(extended.a, extended.f), high = Math.max(extended.a, extended.f);
+  const ranges = inlineMarkerRangesOf(sel);
+  // 选区整段落在同一个标记壳里（典型来源：行尾 End 后 Shift+←，原生选中一个不可编辑的
+  // 原子壳；或行首 Home 后 Shift+→）：选区里没有正文，只有标记字符。此时不能扩整对
+  // （会把 `**粗**` 整对删掉、替换成输入字符），要收回锚点位置——用户本来只是在原地输入。
+  for (const r of ranges) {
+    if (low0 >= r.at && high0 <= r.end) {
+      const at = sel.a <= r.at ? r.at : sel.a >= r.end ? r.end : (sel.a - r.at) * 2 <= r.end - r.at ? r.at : r.end;
+      return { a: at, f: at };
+    }
+  }
+  // 跨块选区的边界恰好落在壳内侧、整个壳都在选区里（合并段落时最常见）：把边界挪到壳外侧，
+  // 让标记字符整个退出选区。否则扩整对会把没被选中的正文一起删掉（选「粗」之后到下一段，
+  // 结果把「粗」也吃了）。只对跨块选区生效：同块整行拖选是「连标记一起换掉」的既有契约。
+  let low = low0, high = high0;
+  if (locate(low0).block.id !== locate(high0).block.id) {
+    const lowBlock = locate(low0).block.id, highBlock = locate(high0).block.id;
+    for (const r of ranges) {
+      if (low >= r.at && low < r.end && high > r.end && locate(r.at).block.id === lowBlock && lowBlock !== highBlock) low = r.end;
+      else if (high > r.at && high <= r.end && low < r.at && locate(r.at).block.id === highBlock && lowBlock !== highBlock) high = r.at;
+    }
+  }
+  // 先扩整对再钳端点：扩完的端点已落在标记外，钳位不会把它们再推进标记里。
+  const ordered = forward ? { a: low, f: high } : { a: high, f: low };
+  const extended = extendToMarkPairs(ordered, ranges);
   const clampSide = (position, isEnd) => {
     const p = locate(position);
     const el = blockElement(p.block.id);
@@ -1150,15 +1225,35 @@ function enter(soft = false) {
   const value = text();
   const lineStart = value.lastIndexOf('\n', s.start - 1) + 1;
   const line = value.slice(lineStart, s.start);
+  // 手打表格：表头行（起止都是 |、至少两列）回车只换软行，分隔行才会落进同一个块。
+  // 若照常插入空行，parseBlocks 永远看不到 header + separator 同块，表格就只能在工具栏
+  // 点按钮插入——这是「手打三段表格变成管道符汤」的根因。
+  const headerLike = /^\s*\|.*\|\s*$/.test(line) && (line.match(/(?<!\\)\|/g) || []).length >= 3;
+  if (block.type === 'paragraph' && headerLike) { replace(s.start, s.end, '\n'); return; }
   if (block.type === 'table') {
-    const cells = line.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).length;
-    replace(s.start, s.end, '\n| ' + Array(Math.max(1, cells)).fill(' ').join(' | ') + ' |');
+    // 表格里回车的两种意图：
+    // - 表头 + 分隔行刚齐、还没有数据行 → 用户正在逐行手打，回车只换行。插占位行会和他
+    //   手打的整行 `| a | b |` 叠成 `|  |  || a | b |`（手打表格变成管道符汤）。
+    // - 已经有数据行 → 延续旧约定，补一个等列空行，光标可以直接填格子。
+    // 块内行数只能从块自己的 raw 数：`locate()` 给的块没有全文 start/end 字段，
+    // `value.slice(undefined, undefined)` 会返回整篇全文——文档里只要有别的段落，
+    // 行数就恒 > 2，手打表格立刻退回插占位行（管道符汤）。
+    const lines = block.raw.split('\n');
+    if (lines.length > 2) {
+      const cells = line.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).length;
+      replace(s.start, s.end, '\n| ' + Array(Math.max(1, cells)).fill(' ').join(' | ') + ' |');
+      return;
+    }
+    replace(s.start, s.end, '\n');
     return;
   }
   const task = line.match(/^(\s*(?:[-+*]|\d+[.)])\s+)\[[ xX]\]\s(.*)$/);
   if (task && block.type === 'list') {
     if (!task[2].trim()) {
       const indent = task[1].match(/^\s*/)[0];
+      // 顶层空项 = 退出列表。必须留下一个**空行**：只删前缀会留下单换行，下一段就被
+      // 当成列表项的续行，整段正文继续被渲染成勾选框（任务清单单向门）。
+      if (!indent.length) { replace(lineStart, s.end, '\n'); return; }
       replace(lineStart, s.end, indent.length ? line.slice(Math.min(2, indent.length)) : '');
     } else {
       const prefix = task[1].replace(/(\d+)([.)])/, (_, n, mark) => `${Number(n) + 1}${mark}`);
@@ -1168,7 +1263,8 @@ function enter(soft = false) {
   }
   const match = line.match(/^(\s*)([-+*]|\d+[.)]|>)\s?(.*)$/);
   if (match && ['list', 'quote'].includes(block.type)) {
-    if (!match[3].trim()) { replace(lineStart, s.end, match[1].length ? line.slice(Math.min(2, match[1].length)) : ''); return; }
+    // 同上：顶层空项退出时补一个空行，否则后续正文会成为列表/引用的续行。
+    if (!match[3].trim()) { replace(lineStart, s.end, match[1].length ? line.slice(Math.min(2, match[1].length)) : '\n'); return; }
     let prefix = match[2];
     if (/^\d/.test(prefix)) prefix = `${parseInt(prefix, 10) + 1}${prefix.slice(-1)}`;
     replace(s.start, s.end, `\n${match[1]}${prefix} `);
@@ -1226,14 +1322,14 @@ editor.addEventListener('beforeinput', (event) => {
   else if (event.inputType === 'historyUndo' || event.inputType === 'historyRedo') { event.preventDefault(); undo(event.inputType === 'historyRedo'); }
   else if (s.start !== s.end && ['insertText', 'deleteContentBackward', 'deleteContentForward', 'deleteByCut'].includes(event.inputType)) {
     event.preventDefault(); replace(s.start, s.end, event.inputType === 'insertText' ? event.data || '' : '', undefined, 'typing');
-  } else if (event.inputType === 'insertText' && s.start === s.end) {
-    // `point()` 会把标记内的端点吸附，使 DOM 选区非空而模型选区坍缩。只有 DOM 选区真的
-    // 覆盖整个编辑器时才是「全选替换」；否则在吸附后的插入点替换（B2：旧判定只要 DOM
-    // 非空就替换全文，Shift+← 选半个标记再输入会把整篇文档变成一个字符）。
-    // 阶段 2：装饰壳是 contenteditable=false 的原子元素，原生输入不可能写进标记内部，
-    // 这一层拦截已无对象，保留整篇判定即可。
-    const dom = window.getSelection();
-    if (dom && !dom.isCollapsed && coversWholeEditor(dom)) { event.preventDefault(); replace(0, text().length, event.data || '', undefined, 'typing'); return; }
+  } else if (event.inputType === 'insertText' && event.data && s.start === s.end) {
+    // 内核映射（阶段 3）：普通文本输入一律写模型，DOM 只负责显示。标记壳在非活动块里是
+    // display:none，浏览器的插入点会落到壳的另一侧，靠 DOM 读回会把字符搬到错误位置
+    // （实测：逐字符输入 `前**粗**后` 得到 `前**粗后**`）。整篇替换也走这里——模型区间
+    // 就是全文，不需要再判 DOM 是否真覆盖整篇。
+    event.preventDefault();
+    replace(s.start, s.end, event.data, undefined, 'typing');
+    return;
   } else if (event.inputType === 'deleteContentBackward' && s.start === s.end) {
     const p = locate(s.start);
     if (isBlockMarker(p.block) && p.offset === contentNode(p.block).start) { event.preventDefault(); stripBlockMark(p.block); return; }
@@ -1967,6 +2063,56 @@ $('focus-toggle').onclick = () => focusMode(!document.body.classList.contains('f
 $('immersive-toggle').onclick = () => immersive(!document.body.classList.contains('immersive'));
 $('exit-focus').onclick = () => { immersive(false); focusMode(false); };
 $('syntax-toggle').onclick = () => { if (!composing) $('syntax-dialog').showModal(); };
+// 工具栏「⋯」：视图 / 导出 / 帮助 / Agent 收进菜单。规则是「工具栏只放改文字的动作，
+// 改视图和改环境的动作进菜单」（评审 2026-12-03）——否则 19 个格式按钮之外还要再挂
+// 11 个控件，内容宽 1150 以下必然折行。
+const moreToggle = $('more-toggle'), moreMenu = $('more-menu');
+const closeMore = (refocus = false) => {
+  if (moreMenu.hidden) return;
+  moreMenu.hidden = true;
+  moreToggle.setAttribute('aria-expanded', 'false');
+  if (refocus) moreToggle.focus();
+};
+moreToggle.onclick = () => {
+  const open = moreMenu.hidden;
+  if (open) {
+    // 工具栏自己会裁纵向溢出（横向滚动条 + overflow-y:hidden），绝对定位的菜单会被切掉，
+    // 所以菜单用 fixed 贴着按钮下沿，按视口坐标算位置。
+    const rect = moreToggle.getBoundingClientRect();
+    moreMenu.style.top = `${Math.round(rect.bottom + 6)}px`;
+    moreMenu.style.right = `${Math.max(8, Math.round(innerWidth - rect.right))}px`;
+  }
+  moreMenu.hidden = !open;
+  moreToggle.setAttribute('aria-expanded', String(open));
+  if (open) moreMenu.querySelector('[role="menuitem"]')?.focus();
+};
+// 选完即收；焦点还给 ⋯（否则点完菜单项，焦点落在被隐藏的按钮上，实际掉到 body，
+// 键盘用户再按 Tab 会从文档头重走）。严格沉浸会把工具栏一起收起，此时 focus() 落空，
+// 与「不还焦点」等价，不必额外分支。
+moreMenu.addEventListener('click', (event) => {
+  if (!event.target.closest('[role="menuitem"]')) return;
+  closeMore();
+  if (!moreMenu.hidden) return;
+  const active = document.activeElement;
+  if (!active || active === document.body || moreMenu.contains(active)) moreToggle.focus();
+});
+moreMenu.addEventListener('keydown', (event) => {
+  if (event.key === 'Escape') { event.preventDefault(); closeMore(true); return; }
+  // Tab 会离开菜单：先收起，别留下一个「看不见但仍展开」的菜单挡住后续焦点。
+  if (event.key === 'Tab') { closeMore(); return; }
+  const items = [...moreMenu.querySelectorAll('[role="menuitem"]')];
+  const at = items.indexOf(document.activeElement);
+  if (event.key === 'ArrowDown') { event.preventDefault(); items[(at + 1) % items.length].focus(); }
+  else if (event.key === 'ArrowUp') { event.preventDefault(); items[(at - 1 + items.length) % items.length].focus(); }
+  else if (event.key === 'Home') { event.preventDefault(); items[0].focus(); }
+  else if (event.key === 'End') { event.preventDefault(); items[items.length - 1].focus(); }
+});
+document.addEventListener('pointerdown', (event) => {
+  if (!moreMenu.hidden && !event.target.closest('.toolbar-menu-wrap') && !event.target.closest('#more-menu')) closeMore();
+});
+$('ai-panel-toggle').onclick = () => toggleAIPanel();
+// 菜单按视口定位：窗口一变就收起，避免跟着旧坐标漂。
+window.addEventListener('resize', () => closeMore());
 // Focus-mode outline handle: hover reveals, leaving hides, click pins.
 outlinePeek.onmouseenter = () => { if (!outlinePinned) document.body.classList.add('outline-peek'); };
 outlinePeek.onclick = () => {
@@ -2472,14 +2618,16 @@ let folderNameAction = null;
 // 失败时把两边原始值打出来才能判断是不是路径形式不一致。
 window.inkstone.getPath = () => desktopPath || '';
 window.inkstone.getFolderRoot = () => folderState.activeFolder || '';
+// 版本号只读 APP_VERSION（package.json 的镜像，tests/version.test.cjs 锁住一致性）。
+// 界面文案里不再各处写死 v0.10——评审时同一屏出现过四个互相矛盾的版本号。
+document.querySelector('.edition').innerHTML = `${desktop ? 'WINDOWS DESKTOP' : 'WEB PREVIEW'} <span>${APP_VERSION}</span>`;
+document.querySelector('.mvp').textContent = desktop ? `Windows v${APP_VERSION}` : `预览 v${APP_VERSION}`;
 if (desktop) {
   $('open').innerHTML = '打开 <kbd>Ctrl O</kbd>';
   $('save').innerHTML = '保存 <kbd>Ctrl S</kbd>';
   $('save').title = '保存到原文件 Ctrl+S；另存为 Ctrl+Shift+S';
   $('rename').title = '另存为新名称';
   $('dirty').setAttribute('aria-label', '尚未保存的修改');
-  document.querySelector('.edition').innerHTML = 'WINDOWS DESKTOP <span>10</span>';
-  document.querySelector('.mvp').textContent = 'Windows v0.10';
   $('help').innerHTML = '<strong>墨页 Windows · 文字留在你的电脑。</strong> Ctrl+N 新建，Ctrl+O 打开，Ctrl+S 保存到原文件，Ctrl+Shift+S 另存为；Ctrl+F 查找，Ctrl+H 替换，Ctrl+B / I 格式，Ctrl+K 链接，Ctrl+Z 撤销，Ctrl+Y / Ctrl+Shift+Z 重做；Ctrl+/ 源码视图，F8 专注，F11 全屏，Esc 退出专注。<br><small>支持表格与对齐、分割线、多级列表、任务、安全 HTML、转义字符与本地 KaTeX 数学排版。代码块支持离线语法高亮；Setext 标题、缩进代码块与裸 URL 也可用。脚注 [^标签] 与链接引用 [文字][标签] 可用，定义写在顶层行；点击角标跳到定义。点击复杂块编辑原文，离开后预览；Tab / Shift+Tab 缩进列表或移动表格单元格。Ctrl+点击链接在系统浏览器打开。截图可直接粘贴或拖入编辑器，一次可粘贴多张，自动保存为文档目录内的图片文件并插入相对路径（png / jpg / gif / webp 等常见格式，单张不超过 5 MB）。图片 ![说明](相对路径) 显示为占位卡片，保存文档后可读取同目录图片；网络图片（仅 https）点击后加载。「文件」菜单的「导出 HTML」生成离线单文件，内嵌公式与图片（未加载的本地图片在导出时自动读取嵌入）；「导出 PDF」用同一离线管线生成打印版式 PDF，导出中状态栏提示进度，完成后提示完整保存路径。纯离线，无云端上传；恢复草稿不代替保存文件。打开 UTF-8 / UTF-8 BOM 的 .md / .markdown / .txt（不超过 10 MB）；保留原换行方式。GBK 等编码请先转为 UTF-8。支持 Windows 10/11 64 位；真实中文输入法仍需设备验证。非完整 CommonMark。<span>开源组件许可见安装目录 THIRD-PARTY-NOTICES.txt。</span></small>';
   desktop.onCommand(nativeCommand);
   await runDesktop('restore');
@@ -2831,8 +2979,7 @@ restoreAgentPanel();
 syncAgentDock({ onDrawer: () => toast('窗口较窄，Agent 已切换为抽屉') });
 // Web / Android 没有 desktop.ai，initAI 不运行；补一个只含空态的壳，三态入口三端一致。
 if (!isAIAvailable()) ensureAgentPanelShell();
-// 工具栏末端那份控件在面板关着时可见；面板头部那份（ai.js 挂的）在面板开着时可见。
-mountAgentSwitch(document.querySelector('.toolbar-end'));
+// 三态控件只在面板头挂一次（工具栏那份已收进「⋯」，工具栏只显示一个「AI 面板」入口）。
 const syncAgentSwitch = (value) => {
   for (const button of document.querySelectorAll('.agent-switch [data-agent-value]')) {
     button.setAttribute('aria-pressed', String(button.dataset.agentValue === value));

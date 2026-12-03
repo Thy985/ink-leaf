@@ -42,9 +42,7 @@ STATE = """() => {
     panelVisible: panel ? !panel.hidden && getComputedStyle(panel).display !== 'none' : false,
     panel: panel ? rect(panel) : null, main: rect(main),
     viewport: window.innerWidth,
-    pressed: Array.from(document.querySelectorAll('.toolbar-end .agent-switch [data-agent-value]'))
-      .map((b) => [b.dataset.agentValue, b.getAttribute('aria-pressed')]),
-    pressedHeader: Array.from(document.querySelectorAll('#ai-panel .agent-switch [data-agent-value]'))
+    pressed: Array.from(document.querySelectorAll('#ai-panel .agent-switch [data-agent-value]'))
       .map((b) => [b.dataset.agentValue, b.getAttribute('aria-pressed')]),
     toast: document.getElementById('toast').classList.contains('show') ? document.getElementById('toast').textContent : null,
   };
@@ -80,10 +78,18 @@ def boot(page, clear=True):
         app_ready(page)
 
 
-def click_switch(page, value, where="toolbar"):
-    """Click the visible copy of the control: toolbar when the panel is closed, panel header when open."""
-    scope = ".toolbar-end .agent-switch" if where == "toolbar" else "#ai-panel .agent-switch"
-    page.locator(f'{scope} [data-agent-value="{value}"]:visible').click()
+def click_switch(page, value, where=None):
+    """Set the three-state control.
+
+    Since 2026-12-03 the toolbar keeps one entry only — 「⋯ → AI 面板」 — and the
+    three states live in the panel header, so open the panel first when it is shut.
+    `where` is kept for call-site compatibility and no longer changes the target.
+    """
+    if not page.locator('#ai-panel .agent-switch [data-agent-value="hidden"]').is_visible():
+        page.locator("#more-toggle").click()
+        page.locator("#ai-panel-toggle").click()
+        page.wait_for_timeout(150)
+    page.locator(f'#ai-panel .agent-switch [data-agent-value="{value}"]:visible').click()
 
 
 def resize(page, width, dock):
@@ -111,22 +117,22 @@ with sync_playwright() as playwright:
     page.on("dialog", lambda dialog: dialog.accept())
     boot(page)
     try:
-        # V1 — explicit three-state switching, entry always present, aria-pressed in sync.
+        # V1 — explicit three-state switching, entry reachable, aria-pressed in sync.
+        # Since 2026-12-03 the control exists once (panel header); the toolbar only
+        # carries the open/close entry 「⋯ → AI 面板」.
         s = state(page)
         assert s["agent"] == "hidden" and s["dock"] == "docked", s
         assert s["panelHidden"] is True and s["padRight"] == "0px", s
         assert s["pressed"] == [["hidden", "true"], ["right", "false"], ["left", "false"]], s
-        assert s["pressedHeader"] == s["pressed"], s
         click_switch(page, "right")
         s = state(page)
         assert s["agent"] == "right" and s["panelVisible"], s
         assert s["pressed"] == [["hidden", "false"], ["right", "true"], ["left", "false"]], s
-        assert s["pressedHeader"] == s["pressed"], s
         assert s["padRight"] == "340px" and s["padLeft"] == "0px", s
         # Geometry: docked right means the editor yields, the panel never covers it.
         assert s["main"]["right"] <= s["panel"]["left"] + 1, s
         assert abs(s["panel"]["right"] - s["viewport"]) <= 1, s
-        # The panel carries its own copy of the control: the entry stays reachable
+        # The panel carries the only copy of the control now, so it stays reachable
         # whenever the panel is open, whatever the dock form.
         assert page.locator('#ai-panel .agent-switch [data-agent-value="left"]').is_visible()
         click_switch(page, "left", where="header")
@@ -183,6 +189,7 @@ with sync_playwright() as playwright:
         # V3a — strict immersion hides the panel without changing the placement,
         # leaves no empty strip, and Esc restores the panel where it was.
         resize(page, 1440, "docked")
+        page.locator("#more-toggle").click()
         page.locator("#immersive-toggle").click()
         s = state(page)
         assert s["agent"] == "right" and not s["panelVisible"], s
@@ -223,27 +230,27 @@ with sync_playwright() as playwright:
         assert page.locator("#ai-question").count() == 0 and page.locator("#ai-panel .ai-tab").count() == 0
         cases.append("V4 Web 端面板为「仅桌面版可用」空态，关闭与重开可用")
 
-        # V5 — the Android back key closes the drawer first. On the compact layout
-        # (phones) the toolbar copy of the control is hidden: the panel is always
-        # the unavailable shell there and must not cost the action row 132px.
+        # V5 — the Android back key closes the drawer first. The toolbar no longer
+        # carries a copy of the control at all (it lives in the panel header, and
+        # the toolbar only has 「⋯ → AI 面板」): the panel is always the unavailable
+        # shell on Web and must not cost the action row 132px.
         resize(page, 600, "drawer")
-        assert page.locator('.toolbar-end .agent-switch').is_hidden()
+        assert page.locator('.toolbar .agent-switch').count() == 0
+        assert page.locator('#more-toggle').is_visible()
         assert page.locator('#ai-panel .agent-switch [data-agent-value="hidden"]').is_visible()
         handled = page.evaluate("() => { const e = new Event('inkleaf-back', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; }")
         assert handled is True and state(page)["panelHidden"] is True, state(page)
         # With the panel closed the same key is not consumed by the panel path.
         handled = page.evaluate("() => { const e = new Event('inkleaf-back', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; }")
         assert handled is False
-        cases.append("V5 返回键先关抽屉态面板；紧凑布局隐藏工具栏那份控件")
+        cases.append("V5 返回键先关抽屉态面板；工具栏不再挂三态控件副本")
 
         # V5b — strict immersion hides the drawer panel (CSS only, placement
         # unchanged). Back must then leave immersion, not be eaten by a panel
         # the user cannot see (review M3).
-        # Compact layout offers no visible control while the panel is closed
-        # (phones only ever get the empty shell); reopen at a non-compact
-        # drawer width where the toolbar copy is visible.
+        # At a non-compact drawer width there is a visible entry again (「⋯ → AI 面板」).
         resize(page, 800, "drawer")
-        click_switch(page, "right", "toolbar")
+        click_switch(page, "right")
         page.evaluate("() => document.getElementById('immersive-toggle').click()")
         assert state(page)["panelVisible"] is False and not state(page)["panelHidden"]
         handled = page.evaluate("() => { const e = new Event('inkleaf-back', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; }")

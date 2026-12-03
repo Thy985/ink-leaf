@@ -201,7 +201,9 @@ with sync_playwright() as playwright:
         if page.evaluate("() => !!window.desktop?.ai"):
             page.keyboard.press("Control+Space")
         else:
-            page.locator('.toolbar-end .agent-switch [data-agent-value="right"]').click()
+            # 三态控件只在面板头，工具栏只留「⋯ → AI 面板」这个开关。
+            page.locator("#more-toggle").click()
+            page.locator("#ai-panel-toggle").click()
         page.wait_for_timeout(200)
         openA = page.evaluate(
             """() => ({
