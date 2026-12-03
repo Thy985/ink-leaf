@@ -22,6 +22,7 @@ const RUNTIME_FILES = [
   'folder-panel-state.js',
   'agent-panel-state.js',
   'proposals.js',
+  'version.js',
 ];
 
 await rm(target, { recursive: true, force: true });
