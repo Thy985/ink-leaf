@@ -1576,7 +1576,13 @@ editor.addEventListener('keydown', (event) => {
     }
   }
 });
-document.addEventListener('selectionchange', () => {
+// 指针拖选期间不点亮块、也不搬动 DOM。
+// 非活动块的语法壳是 `display:none`，拖选一开始就切 activeId 会让壳凭空长出宽度，光标下的
+// 文字整体右移，浏览器仍按同一个屏幕坐标落点，选区就停在壳之前——CI 上 D14 只选中 "xx "，
+// 输入 Q 得到 "Q**bold** yy"，本地因为打开文档时该块恰好已是活动块而不复现。
+// 拖选中的 selectionchange 只记录选区；松手后再统一同步一次（点亮块、吸附壳内端点）。
+let pointerSelecting = false;
+function syncEditorSelection() {
   // 源码视图：富文本高亮逻辑不适用，但选区变更仍要广播给订阅者（H2 契约覆盖两种视图）。
   if (sourceMode) {
     if (composing) return;
@@ -1613,7 +1619,28 @@ document.addEventListener('selectionchange', () => {
   updateActive();
   // 渲染层订阅者：选区变更单独广播（条目 18），与文档变更（render 内）分开推送。
   notifyRender();
+}
+document.addEventListener('selectionchange', () => {
+  if (pointerSelecting && !sourceMode) {
+    // 拖选中：只记录选区，别点亮块、别 restore——两者都会在指针还按着时改布局或换节点。
+    const s = selection();
+    if (s) beforeSelection = s;
+    if (document.activeElement === editor) notifyRender();
+    return;
+  }
+  syncEditorSelection();
 });
+editor.addEventListener('pointerdown', (event) => {
+  if (event.button === 0 && !composing) pointerSelecting = true;
+});
+// 松手（含拖出窗口、被系统取消）后再同步一次，块点亮与壳内端点吸附都放到这一刻。
+const endPointerSelection = () => {
+  if (!pointerSelecting) return;
+  pointerSelecting = false;
+  syncEditorSelection();
+};
+window.addEventListener('pointerup', endPointerSelection, true);
+window.addEventListener('pointercancel', endPointerSelection, true);
 editor.addEventListener('blur', () => {
   revealedId = null;
   if (!composing) { activeId = null; updateActive(); }
