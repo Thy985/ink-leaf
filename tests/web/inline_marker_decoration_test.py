@@ -329,6 +329,63 @@ with sync_playwright() as playwright:
         assert after == "para one\n\nQ yy\n", repr(after)
         cases.append("D14 非首块拖选后替换不销毁前块文本")
 
+        # D14b — D14 again, with the syntax shells widened to the width CI's font gives them.
+        # While a pointer drag is in progress the app must not flip the active block: showing
+        # the hidden `**` shells shifts the text under a stationary pointer, and the selection
+        # stops before them (CI: typing Q gave `Q**bold** yy`). Pixel-luck decides whether a
+        # plain D14 catches it, so widen the shells instead of hoping.
+        page.evaluate(
+            """() => {
+              const style = document.createElement('style');
+              style.id = 'test-wide-markers';
+              style.textContent = '.syntax-mark{letter-spacing:7px}';
+              document.head.append(style);
+            }"""
+        )
+        try:
+            load(page, "para one\n\nxx **bold** yy\n")
+            page.evaluate(
+                """() => {
+                  const first = document.querySelector('#editor .block');
+                  const r = document.createRange(); r.selectNodeContents(first); r.collapse(true);
+                  const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+                  document.getElementById('editor').focus();
+                }"""
+            )
+            page.wait_for_timeout(150)
+            wide_box = page.evaluate(
+                """() => {
+                  const block = [...document.querySelectorAll('#editor .block')]
+                    .find((b) => b.textContent.includes('bold'));
+                  const box = block.getBoundingClientRect();
+                  const walker = document.createTreeWalker(block, NodeFilter.SHOW_TEXT);
+                  let node;
+                  while ((node = walker.nextNode())) {
+                    const i = node.data.indexOf('bold');
+                    if (i !== -1) {
+                      const r = document.createRange();
+                      r.setStart(node, i); r.setEnd(node, i + 4);
+                      const rect = r.getBoundingClientRect();
+                      return { startX: box.x + 2, startY: box.y + box.height / 2,
+                               x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 };
+                    }
+                  }
+                  return null;
+                }"""
+            )
+            page.mouse.move(wide_box["startX"], wide_box["startY"])
+            page.mouse.down()
+            page.mouse.move(wide_box["x"], wide_box["y"], steps=12)
+            page.mouse.up()
+            page.wait_for_timeout(200)
+            page.keyboard.type("Q")
+            page.wait_for_timeout(150)
+            wide_after = md(page)
+            assert wide_after == "para one\n\nQ yy\n", repr(wide_after)
+        finally:
+            page.evaluate("() => document.getElementById('test-wide-markers')?.remove()")
+        cases.append("D14b 加宽语法壳的拖选仍以「指针下的词」为锚，不被壳宽推移")
+
         assert not errors, errors
     finally:
         RESULTS.write_text(
