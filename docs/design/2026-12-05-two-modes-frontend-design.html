@@ -1,0 +1,1017 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>墨页 · 双形态前端设计稿</title>
+<style>
+:root {
+  --paper: #F6F3EC;
+  --paper-2: #EFEBE1;
+  --paper-3: #E7E2D6;
+  --ink: #191813;
+  --ink-2: #4A473E;
+  --ink-3: #7D786A;
+  --line: #D9D3C6;
+  --line-strong: #C2BAAB;
+  --jade: #2C5B46;
+  --jade-2: #E6EFE9;
+  --jade-3: #CBDDD2;
+  --cinnabar: #A9482D;
+  --cinnabar-2: #F3E5DF;
+  --white: #FCFAF5;
+  --serif: "Songti SC", "STSong", "Noto Serif CJK SC", "Source Han Serif SC", SimSun, serif;
+  --sans: "PingFang SC", "Microsoft YaHei", "Noto Sans CJK SC", "Segoe UI", sans-serif;
+  --mono: "Cascadia Mono", "SF Mono", "JetBrains Mono", Consolas, monospace;
+  --r: 10px;
+}
+* { box-sizing: border-box; }
+html { scroll-behavior: smooth; }
+body {
+  margin: 0;
+  background: var(--paper);
+  color: var(--ink);
+  font: 400 15px/1.85 var(--sans);
+  -webkit-font-smoothing: antialiased;
+}
+body::before {
+  content: "";
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  background-image: radial-gradient(rgba(25,24,19,.055) .5px, transparent .5px);
+  background-size: 4px 4px;
+  z-index: 0;
+}
+.sheet {
+  position: relative;
+  z-index: 1;
+  display: grid;
+  grid-template-columns: 210px minmax(0, 1fr);
+  max-width: 1320px;
+  margin: 0 auto;
+  gap: 0 56px;
+  padding: 0 40px;
+}
+.toc {
+  position: sticky;
+  top: 0;
+  align-self: start;
+  height: 100vh;
+  padding: 56px 0 32px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+  font-size: 12px;
+}
+.toc-brand {
+  font-family: var(--serif);
+  font-size: 20px;
+  letter-spacing: .18em;
+  color: var(--ink);
+}
+.toc-brand span { color: var(--jade); }
+.toc-meta {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: .08em;
+  color: var(--ink-3);
+  line-height: 1.9;
+}
+.toc nav { display: flex; flex-direction: column; gap: 1px; border-top: 1px solid var(--line); padding-top: 14px; }
+.toc nav a {
+  display: flex;
+  gap: 9px;
+  padding: 6px 8px 6px 0;
+  color: var(--ink-3);
+  text-decoration: none;
+  border-left: 2px solid transparent;
+  padding-left: 9px;
+  transition: color .16s, border-color .16s;
+}
+.toc nav a:hover { color: var(--ink); }
+.toc nav a.active { color: var(--jade); border-left-color: var(--jade); font-weight: 500; }
+.toc nav a i { font-family: var(--mono); font-style: normal; font-size: 10px; opacity: .7; padding-top: 2px; }
+.toc-foot { margin-top: auto; font-family: var(--mono); font-size: 10px; color: var(--ink-3); line-height: 1.8; }
+
+main { padding: 56px 0 96px; min-width: 0; }
+
+.cover { padding-bottom: 40px; border-bottom: 1px solid var(--line-strong); }
+.eyebrow {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: .16em;
+  text-transform: uppercase;
+  color: var(--jade);
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.eyebrow::before { content: ""; width: 26px; height: 1px; background: var(--jade); }
+.cover h1 {
+  margin: 22px 0 0;
+  font-family: var(--serif);
+  font-weight: 600;
+  font-size: clamp(42px, 6vw, 68px);
+  line-height: 1.12;
+  letter-spacing: -.01em;
+}
+.cover h1 em { font-style: normal; color: var(--jade); }
+.cover .lede {
+  margin: 22px 0 0;
+  max-width: 640px;
+  font-size: 16px;
+  color: var(--ink-2);
+}
+.cover .lede b { color: var(--ink); font-weight: 500; }
+.meta-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0;
+  margin-top: 34px;
+  border-top: 1px solid var(--line);
+  border-bottom: 1px solid var(--line);
+}
+.meta-strip div {
+  padding: 12px 22px 12px 0;
+  margin-right: 22px;
+  border-right: 1px solid var(--line);
+  font-size: 12px;
+  color: var(--ink-2);
+}
+.meta-strip div:last-child { border-right: 0; margin-right: 0; }
+.meta-strip b {
+  display: block;
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: .1em;
+  color: var(--ink-3);
+  font-weight: 400;
+  margin-bottom: 3px;
+}
+
+section { padding-top: 68px; scroll-margin-top: 24px; }
+.sec-head { display: flex; align-items: baseline; gap: 16px; border-bottom: 1px solid var(--line-strong); padding-bottom: 12px; margin-bottom: 28px; }
+.sec-num { font-family: var(--mono); font-size: 11px; color: var(--cinnabar); letter-spacing: .1em; }
+.sec-head h2 { margin: 0; font-family: var(--serif); font-size: 28px; font-weight: 600; letter-spacing: .01em; }
+.sec-head .sec-note { margin-left: auto; font-size: 12px; color: var(--ink-3); text-align: right; }
+.sec-lede { margin: -12px 0 28px; max-width: 660px; color: var(--ink-2); }
+
+h3 { font-family: var(--serif); font-size: 19px; font-weight: 600; margin: 34px 0 12px; }
+p { margin: 0 0 14px; }
+code, .mono { font-family: var(--mono); font-size: .88em; background: var(--paper-2); padding: 1px 5px; border-radius: 4px; color: var(--ink); }
+
+/* 对照表 */
+.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.panel {
+  background: var(--white);
+  border: 1px solid var(--line);
+  border-radius: var(--r);
+  padding: 22px 24px;
+}
+.panel h4 { margin: 0 0 4px; font-family: var(--serif); font-size: 18px; font-weight: 600; }
+.panel .kicker { font-family: var(--mono); font-size: 10px; letter-spacing: .12em; color: var(--ink-3); text-transform: uppercase; }
+.panel.ide { border-top: 3px solid var(--ink); }
+.panel.console { border-top: 3px solid var(--jade); }
+.panel ul { margin: 14px 0 0; padding: 0; list-style: none; }
+.panel li { display: flex; gap: 12px; padding: 7px 0; border-top: 1px dashed var(--line); font-size: 13.5px; }
+.panel li span { flex: 0 0 78px; color: var(--ink-3); font-size: 12px; }
+table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { font-family: var(--mono); font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-3); font-weight: 400; border-bottom: 1px solid var(--line-strong); }
+tbody tr:hover { background: var(--paper-2); }
+td.mono, th.mono { font-family: var(--mono); font-size: 12px; }
+.table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: var(--r); background: var(--white); }
+.table-wrap table { min-width: 620px; }
+.table-wrap th:first-child, .table-wrap td:first-child { padding-left: 20px; }
+.table-wrap tr:last-child td { border-bottom: 0; }
+
+/* 线框图 */
+.wire-scroll { overflow-x: auto; padding-bottom: 4px; }
+.wire {
+  min-width: 680px;
+  background: var(--white);
+  border: 1.5px solid var(--ink);
+  border-radius: var(--r);
+  overflow: hidden;
+  font-size: 11px;
+  line-height: 1.5;
+  color: var(--ink-2);
+  box-shadow: 0 1px 0 var(--line-strong), 0 18px 34px -28px rgba(25,24,19,.5);
+}
+.wire-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 38px;
+  padding: 0 12px;
+  border-bottom: 1px solid var(--line-strong);
+  background: var(--paper-2);
+  font-size: 10.5px;
+}
+.wire-bar .dot3 { display: flex; gap: 4px; }
+.wire-bar .dot3 i { width: 6px; height: 6px; border-radius: 50%; background: var(--line-strong); }
+.wire-bar .name { font-weight: 500; color: var(--ink); }
+.wire-bar .right { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.seg { display: inline-flex; border: 1px solid var(--line-strong); border-radius: 5px; overflow: hidden; background: var(--white); }
+.seg span { padding: 2px 8px; font-size: 9.5px; color: var(--ink-3); border-right: 1px solid var(--line); }
+.seg span:last-child { border-right: 0; }
+.seg span.on { background: var(--ink); color: var(--white); }
+.seg.jade span.on { background: var(--jade); }
+.pill { display: inline-block; padding: 1px 7px; border: 1px solid var(--line-strong); border-radius: 999px; font-size: 9.5px; color: var(--ink-3); background: var(--white); }
+.pill.jade { border-color: var(--jade-3); background: var(--jade-2); color: var(--jade); }
+.wire-body { display: grid; grid-template-columns: 168px minmax(0,1fr) 246px; min-height: 330px; }
+.wire-body.console { grid-template-columns: 228px minmax(0,1fr) 196px; min-height: 356px; }
+.wire-col { padding: 12px; border-right: 1px solid var(--line); min-width: 0; }
+.wire-col:last-child { border-right: 0; }
+.col-label {
+  font-family: var(--mono);
+  font-size: 8.5px;
+  letter-spacing: .12em;
+  color: var(--ink-3);
+  text-transform: uppercase;
+  margin-bottom: 9px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.col-label::after { content: ""; flex: 1; height: 1px; background: var(--line); }
+.tree-item { display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-radius: 4px; font-size: 10.5px; }
+.tree-item.on { background: var(--paper-3); color: var(--ink); font-weight: 500; }
+.tree-item i { width: 9px; height: 9px; border: 1px solid var(--line-strong); border-radius: 2px; flex: none; }
+.tree-item .indent { width: 10px; flex: none; }
+.doc-title { font-family: var(--serif); font-size: 21px; color: var(--ink); margin: 4px 0 12px; letter-spacing: .02em; }
+.para { display: flex; flex-direction: column; gap: 7px; margin-bottom: 14px; }
+.para i { display: block; height: 6px; border-radius: 3px; background: var(--paper-3); }
+.para i:nth-child(1) { width: 100%; }
+.para i:nth-child(2) { width: 94%; }
+.para i:nth-child(3) { width: 71%; }
+.sel-line { background: var(--jade-2); border-left: 2px solid var(--jade); padding: 5px 8px; color: var(--jade); font-size: 10.5px; border-radius: 0 4px 4px 0; }
+.ai-msg { background: var(--paper-2); border-radius: 6px; padding: 8px 10px; margin-bottom: 8px; font-size: 10px; }
+.ai-msg b { display: block; color: var(--ink); font-weight: 500; margin-bottom: 3px; }
+.proposal { border: 1px solid var(--line); border-radius: 6px; padding: 8px; margin-bottom: 8px; background: var(--white); }
+.proposal .tag { font-family: var(--mono); font-size: 8px; letter-spacing: .1em; color: var(--ink-3); }
+.proposal .row { display: flex; gap: 6px; font-size: 9.5px; padding: 3px 0; }
+.proposal .row s { color: var(--cinnabar); text-decoration: line-through; opacity: .75; }
+.proposal .row ins { color: var(--jade); text-decoration: none; }
+.input-row { display: flex; gap: 6px; margin-top: auto; padding-top: 8px; }
+.input-row .fake-input { flex: 1; border: 1px solid var(--line-strong); border-radius: 4px; padding: 4px 7px; color: var(--ink-3); font-size: 9.5px; background: var(--white); }
+.btn { border: 1px solid var(--ink); background: var(--ink); color: var(--white); border-radius: 4px; padding: 4px 9px; font-size: 9.5px; }
+.btn.ghost { background: var(--white); color: var(--ink); border-color: var(--line-strong); }
+.wire-foot { display: flex; gap: 16px; align-items: center; height: 26px; padding: 0 12px; border-top: 1px solid var(--line); background: var(--paper-2); font-family: var(--mono); font-size: 8.5px; color: var(--ink-3); letter-spacing: .04em; }
+
+/* 控制台线框内部 */
+.task-item { padding: 7px 8px; border-radius: 5px; border: 1px solid transparent; margin-bottom: 5px; }
+.task-item.on { background: var(--jade-2); border-color: var(--jade-3); }
+.task-item .ti-top { display: flex; align-items: center; gap: 5px; font-size: 10px; color: var(--ink); font-weight: 500; }
+.task-item .ti-sub { font-family: var(--mono); font-size: 8px; color: var(--ink-3); margin-top: 3px; }
+.state { width: 6px; height: 6px; border-radius: 50%; flex: none; }
+.state.run { background: var(--jade); box-shadow: 0 0 0 3px var(--jade-2); }
+.state.done { background: var(--ink-3); }
+.state.err { background: var(--cinnabar); }
+.detail-head { font-family: var(--serif); font-size: 15px; color: var(--ink); margin-bottom: 6px; }
+.chips { display: flex; gap: 5px; flex-wrap: wrap; margin-bottom: 12px; }
+.trace { position: relative; padding-left: 14px; margin-bottom: 12px; }
+.trace::before { content: ""; position: absolute; left: 3px; top: 4px; bottom: 4px; width: 1px; background: var(--line-strong); }
+.trace-row { position: relative; display: flex; gap: 6px; align-items: baseline; padding: 3px 0; font-family: var(--mono); font-size: 8.5px; color: var(--ink-3); }
+.trace-row::before { content: ""; position: absolute; left: -14px; top: 7px; width: 7px; height: 7px; border-radius: 50%; background: var(--white); border: 1px solid var(--jade); }
+.trace-row .tool { color: var(--ink); font-family: var(--sans); font-size: 9.5px; }
+.side-doc { border-left: 1px dashed var(--line-strong); padding-left: 10px; height: 100%; display: flex; flex-direction: column; }
+.side-doc .doc-title { font-size: 13px; }
+
+.wire-cap { display: flex; gap: 14px; flex-wrap: wrap; margin: 12px 0 0; padding: 0; list-style: none; font-size: 12px; color: var(--ink-3); }
+.wire-cap li { display: flex; gap: 7px; }
+.wire-cap b { font-family: var(--mono); font-size: 10px; color: var(--cinnabar); font-weight: 400; padding-top: 2px; }
+
+/* 组件树 */
+.tree-box { background: var(--white); border: 1px solid var(--line); border-radius: var(--r); padding: 18px 20px; overflow-x: auto; }
+.tree-box h4 { margin: 0 0 10px; font-size: 12px; font-family: var(--mono); letter-spacing: .08em; color: var(--ink-3); font-weight: 400; text-transform: uppercase; }
+pre.tree { margin: 0; font-family: var(--mono); font-size: 11.5px; line-height: 1.8; color: var(--ink-2); white-space: pre; }
+pre.tree .k { color: var(--ink); font-weight: 500; }
+pre.tree .c { color: var(--ink-3); }
+pre.tree .n { color: var(--jade); }
+pre.tree .w { color: var(--cinnabar); }
+
+/* 架构 SVG */
+.figure { background: var(--white); border: 1px solid var(--line); border-radius: var(--r); padding: 22px; }
+.figure svg { display: block; width: 100%; height: auto; }
+.fig-cap { margin-top: 14px; font-family: var(--mono); font-size: 10px; color: var(--ink-3); letter-spacing: .04em; }
+
+/* 三层交互示意 */
+.inline-demo { background: var(--white); border: 1px solid var(--line); border-radius: var(--r); padding: 28px 28px 30px; }
+.demo-doc { max-width: 540px; margin: 0 auto; font-family: var(--serif); font-size: 17px; line-height: 2.15; color: var(--ink-2); }
+.demo-doc .sel { background: var(--jade-2); box-shadow: 0 0 0 2px var(--jade-2); border-radius: 2px; color: var(--ink); }
+.demo-anchor { max-width: 380px; margin: -2px 0 0 auto; padding-right: 8px; }
+.demo-float { display: inline-flex; gap: 2px; padding: 3px; margin-bottom: 7px; background: var(--ink); border-radius: 6px; box-shadow: 0 10px 22px -14px rgba(25,24,19,.7); }
+.demo-float span { padding: 4px 9px; border-radius: 4px; font-size: 10.5px; color: var(--white); }
+.demo-float span.on { background: var(--white); color: var(--ink); font-weight: 500; }
+.demo-card { background: var(--white); border: 1px solid var(--line-strong); border-radius: 8px; box-shadow: 0 20px 42px -26px rgba(25,24,19,.6); padding: 12px 14px; }
+.demo-card .tag { font-family: var(--mono); font-size: 8.5px; letter-spacing: .1em; color: var(--ink-3); }
+.demo-card .tagrow { display: flex; align-items: center; gap: 8px; }
+.demo-card .cand { margin-left: auto; font-family: var(--mono); font-size: 8.5px; color: var(--jade); letter-spacing: .04em; }
+.demo-card .row { display: flex; gap: 7px; font-size: 12px; padding: 5px 0; border-top: 1px dashed var(--line); }
+.demo-card .row:first-of-type { border-top: 0; }
+.demo-card .row s { color: var(--cinnabar); text-decoration: line-through; opacity: .75; }
+.demo-card .row ins { color: var(--jade); text-decoration: none; }
+.demo-card .ops { display: flex; gap: 6px; align-items: center; margin-top: 9px; padding-top: 9px; border-top: 1px solid var(--line); }
+.demo-card .ops .btn { font-size: 10px; }
+.demo-card .ops .hint { margin-left: auto; font-family: var(--mono); font-size: 8.5px; color: var(--ink-3); }
+.demo-note { margin-top: 14px; font-family: var(--mono); font-size: 9.5px; color: var(--ink-3); letter-spacing: .03em; line-height: 1.8; }
+.d-th { fill: var(--ink); font: 500 14px var(--sans); }
+.d-ts { fill: var(--ink-3); font: 400 12px var(--sans); }
+.d-brand { fill: var(--jade); font: 500 13px var(--sans); }
+.d-card { fill: var(--paper); stroke: var(--line-strong); }
+.d-chip { fill: var(--paper-2); }
+.d-core { fill: var(--paper); stroke: var(--jade); stroke-dasharray: 6 4; }
+.d-bound { fill: var(--paper); stroke: var(--line-strong); stroke-dasharray: 6 4; }
+.d-arr { stroke: var(--ink-3); stroke-width: 1.4; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+
+/* 不变量 */
+.rules { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.rule { background: var(--white); border: 1px solid var(--line); border-radius: var(--r); padding: 18px 20px; position: relative; }
+.rule::before { content: attr(data-n); position: absolute; top: 16px; right: 18px; font-family: var(--mono); font-size: 10px; color: var(--line-strong); }
+.rule h5 { margin: 0 0 6px; font-size: 14px; font-weight: 500; color: var(--ink); }
+.rule p { margin: 0; font-size: 12.5px; color: var(--ink-2); }
+.rule .src { display: block; margin-top: 10px; font-family: var(--mono); font-size: 9.5px; color: var(--ink-3); }
+
+/* 待决 */
+.decisions { counter-reset: d; border-top: 1px solid var(--line-strong); }
+.decision { display: grid; grid-template-columns: 34px 1fr; gap: 14px; padding: 16px 0; border-bottom: 1px solid var(--line); }
+.decision::before { counter-increment: d; content: "0" counter(d); font-family: var(--mono); font-size: 10px; color: var(--cinnabar); padding-top: 4px; }
+.decision h5 { margin: 0 0 4px; font-size: 14px; font-weight: 500; }
+.decision p { margin: 0; font-size: 12.5px; color: var(--ink-2); }
+.decision .note { font-family: var(--mono); font-size: 9.5px; color: var(--jade); margin-top: 5px; display: block; }
+
+.notice {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  background: var(--cinnabar-2);
+  border-left: 2px solid var(--cinnabar);
+  padding: 14px 18px;
+  font-size: 13px;
+  color: #6E2E1C;
+  margin-top: 22px;
+  border-radius: 0 6px 6px 0;
+}
+.notice b { font-family: var(--mono); font-size: 10px; letter-spacing: .08em; padding-top: 3px; flex: none; }
+
+footer { margin-top: 72px; padding-top: 20px; border-top: 1px solid var(--line-strong); display: flex; justify-content: space-between; gap: 20px; flex-wrap: wrap; font-family: var(--mono); font-size: 10px; color: var(--ink-3); letter-spacing: .04em; }
+
+.reveal { opacity: 0; transform: translateY(10px); transition: opacity .5s ease, transform .5s ease; }
+.reveal.in { opacity: 1; transform: none; }
+
+@media (max-width: 1000px) {
+  .sheet { grid-template-columns: 1fr; padding: 0 24px; gap: 0; }
+  .toc { position: static; height: auto; padding: 28px 0 0; }
+  .toc nav { flex-direction: row; flex-wrap: wrap; gap: 4px 14px; }
+  .toc nav a { border-left: 0; padding-left: 0; }
+  .toc nav a.active { border-left: 0; }
+  .toc-foot { display: none; }
+  main { padding-top: 34px; }
+  .grid-2, .rules { grid-template-columns: 1fr; }
+  .sec-head .sec-note { display: none; }
+}
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  .reveal { opacity: 1; transform: none; transition: none; }
+}
+@media print {
+  body::before, .toc { display: none; }
+  .sheet { grid-template-columns: 1fr; padding: 0; }
+  .wire { box-shadow: none; }
+}
+</style>
+</head>
+<body>
+<div class="sheet">
+  <aside class="toc">
+    <div class="toc-brand">墨页<span>·</span></div>
+    <div class="toc-meta">双形态前端设计稿<br>2026-12-05 · DRAFT v1</div>
+    <nav id="toc">
+      <a href="#premise"><i>00</i>前提</a>
+      <a href="#modes"><i>01</i>两种形态</a>
+      <a href="#ide"><i>02</i>IDE 形态线框</a>
+      <a href="#console"><i>03</i>控制台线框</a>
+      <a href="#tree"><i>04</i>组件树</a>
+      <a href="#state"><i>05</i>状态矩阵</a>
+      <a href="#layers"><i>06</i>分层架构</a>
+      <a href="#flow"><i>07</i>切换流</a>
+      <a href="#interaction"><i>08</i>三层交互</a>
+      <a href="#invariants"><i>09</i>不变量</a>
+      <a href="#decisions"><i>10</i>待拍板</a>
+      <a href="#files"><i>11</i>文件映射</a>
+    </nav>
+    <div class="toc-foot">本稿只做设计<br>不改任何代码</div>
+  </aside>
+
+  <main>
+    <header class="cover reveal">
+      <div class="eyebrow">Ink Leaf · Frontend Design Spec</div>
+      <h1>两种形态，<br>一套<em>渲染核心</em></h1>
+      <p class="lede">IDE 形态以<b>文件</b>为一级对象，任务控制台形态以<b>任务</b>为一级对象。两者不是同一个面板的左右镜像，而是两种工作视图；它们共用唯一的编辑器、提案仓库与 AI 交互层。</p>
+      <div class="meta-strip">
+        <div><b>STATUS</b>草案 v1 · 待拍板</div>
+        <div><b>SCOPE</b>仅 web/ 视图层</div>
+        <div><b>BASIS</b>双视图架构稿 · 条目 17 / 22 / 24</div>
+        <div><b>CONSTRAINT</b>AGENTS.md 原则 1–4</div>
+      </div>
+    </header>
+
+    <section id="premise" class="reveal">
+      <div class="sec-head"><span class="sec-num">00</span><h2>前提：位置承载不了形态</h2><span class="sec-note">现状盘点</span></div>
+      <p class="sec-lede">当前 <code>body[data-agent]</code> 的 <code>left</code> 与 <code>right</code> 只有三条 CSS 规则之差：body 让位方向、面板贴边方向、边框与阴影方向。全仓库没有任何一处按这两个值做分支判断，面板内容也与位置无关。</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>现状事实</th><th>位置</th><th>对设计的约束</th></tr></thead>
+          <tbody>
+            <tr><td>位置只影响布局方向</td><td class="mono">web/styles.css:183-185</td><td>位置枚举长不出第二种形态</td></tr>
+            <tr><td>状态只写入 <code>data-agent</code> 并被记忆</td><td class="mono">web/agent-panel-state.js:30-39</td><td>可复用为形态内的位置状态</td></tr>
+            <tr><td>面板四个 tab 与位置无关</td><td class="mono">web/ai.js:160-214</td><td>控制台需要独立的内容结构</td></tr>
+            <tr><td><code>left</code> 下文档未收起，只是变窄</td><td class="mono">web/styles.css:184</td><td>「仅 Agent」文案名不副实</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="notice"><b>结论</b><span>新增正交的形态属性 <code>data-mode = ide | console</code>，与 <code>data-agent</code>（面板位置）、<code>data-dock</code>（视口派生的停靠形态）三者互不覆盖。形态是视图层的一级切换，不是面板位置的一个值。</span></div>
+    </section>
+
+    <section id="modes" class="reveal">
+      <div class="sec-head"><span class="sec-num">01</span><h2>两种形态的定义</h2><span class="sec-note">一级对象决定一切</span></div>
+      <div class="grid-2">
+        <div class="panel ide">
+          <div class="kicker">data-mode = ide</div>
+          <h4>IDE 形态</h4>
+          <p style="margin:6px 0 0;font-size:12.5px;color:var(--ink-3)">Document-centric · 人为主导，AI 辅助</p>
+          <ul>
+            <li><span>一级对象</span>文件</li>
+            <li><span>主界面</span>编辑器</li>
+            <li><span>上下文</span>当前文档、选区</li>
+            <li><span>AI 行为</span>局部辅助</li>
+            <li><span>交付物</span>文档内提案条目</li>
+            <li><span>人的角色</span>作者</li>
+          </ul>
+        </div>
+        <div class="panel console">
+          <div class="kicker">data-mode = console</div>
+          <h4>任务控制台形态</h4>
+          <p style="margin:6px 0 0;font-size:12.5px;color:var(--ink-3)">Agent-centric · 目标为主导，人做审查</p>
+          <ul>
+            <li><span>一级对象</span>任务</li>
+            <li><span>主界面</span>任务列表 + 详情</li>
+            <li><span>上下文</span>已导入文件夹、多篇文档</li>
+            <li><span>AI 行为</span>多步骤执行</li>
+            <li><span>交付物</span>成果条目，仍走逐条确认</li>
+            <li><span>人的角色</span>任务负责人 / 审查者</li>
+          </ul>
+        </div>
+      </div>
+      <p style="margin-top:20px;font-size:13px;color:var(--ink-2)">命名上刻意使用「任务控制台」而不是「Agent 平台」：AGENTS.md 的非目标仍排除多 Agent 协作、任务间编排、后台常驻与云端队列。控制台只是单任务的可视化容器。</p>
+    </section>
+
+    <section id="ide" class="reveal">
+      <div class="sec-head"><span class="sec-num">02</span><h2>IDE 形态线框</h2><span class="sec-note">图 1 · 1440px 桌面</span></div>
+      <p class="sec-lede">侧栏 + 编辑器 + Agent 面板三栏。Agent 面板的位置由 <code>data-agent</code> 决定，但面板内部仍是问答 / 审阅 / 任务 / 分析四个 tab。文档始终是绝对主角。</p>
+      <div class="wire-scroll">
+        <div class="wire" role="img" aria-label="IDE 形态线框图：左侧文件树、中间编辑器、右侧 Agent 面板">
+          <div class="wire-bar">
+            <span class="dot3"><i></i><i></i><i></i></span>
+            <span class="name">墨页</span>
+            <span style="color:var(--ink-3)">未命名.md</span>
+            <span class="right">
+              <span class="mono" style="font-size:9px;color:var(--ink-3)">已保存</span>
+              <span class="seg"><span>仅文档</span><span class="on">并排</span><span>仅 Agent</span></span>
+              <span class="pill">⋯</span>
+            </span>
+          </div>
+          <div class="wire-body">
+            <div class="wire-col">
+              <div class="col-label">文件夹</div>
+              <div class="tree-item"><i></i>笔记</div>
+              <div class="tree-item"><span class="indent"></span><i></i>实验记录.md</div>
+              <div class="tree-item on"><span class="indent"></span><i></i>一页之间.md</div>
+              <div class="tree-item"><span class="indent"></span><i></i>索引.md</div>
+              <div class="col-label" style="margin-top:16px">大纲</div>
+              <div class="tree-item" style="font-size:9.5px">一 · 纸的边界</div>
+              <div class="tree-item" style="font-size:9.5px">二 · 墨的停顿</div>
+            </div>
+            <div class="wire-col">
+              <div class="col-label">编辑区 · contenteditable</div>
+              <div class="doc-title">一页之间</div>
+              <div class="para"><i></i><i></i><i></i></div>
+              <div class="para"><i></i><i></i></div>
+              <div class="sel-line">选中这一段：AI 只提出修改建议，不会直接写入。</div>
+              <div class="para" style="margin-top:12px"><i></i><i></i><i style="width:52%"></i></div>
+            </div>
+            <div class="wire-col">
+              <div class="col-label">Agent 面板 · aside</div>
+              <div style="display:flex;gap:4px;margin-bottom:9px">
+                <span class="pill jade">问答</span><span class="pill">修改审阅</span><span class="pill">任务</span><span class="pill">分析</span>
+              </div>
+              <div class="ai-msg"><b>墨页</b>这段可以更紧凑，两处重复可合并。</div>
+              <div class="proposal">
+                <span class="tag">变更提案 · 1/2</span>
+                <div class="row"><s>纸的边界并不存在。</s></div>
+                <div class="row"><ins>纸没有边界，只有停顿。</ins></div>
+              </div>
+              <div class="input-row">
+                <span class="fake-input">就当前文档提问…</span>
+                <span class="btn">发送</span>
+              </div>
+            </div>
+          </div>
+          <div class="wire-foot"><span>data-mode=ide</span><span>data-agent=right</span><span>data-dock=docked</span><span style="margin-left:auto">120 字 · 中文</span></div>
+        </div>
+      </div>
+      <ul class="wire-cap">
+        <li><b>01</b>三段控件是位置开关，不是形态开关</li>
+        <li><b>02</b>提案卡来自统一提案仓库，勾选后才写入</li>
+        <li><b>03</b>状态栏如实显示三个 data 属性，便于调试</li>
+      </ul>
+    </section>
+
+    <section id="console" class="reveal">
+      <div class="sec-head"><span class="sec-num">03</span><h2>任务控制台线框</h2><span class="sec-note">图 2 · 1440px 桌面</span></div>
+      <p class="sec-lede">任务列表为主视图，中间是任务详情与步骤轨迹，右侧是可拉出的文档侧页。同一时间只有一个任务运行，第二个任务会被明确拒绝而不是排队。</p>
+      <div class="wire-scroll">
+        <div class="wire" role="img" aria-label="任务控制台线框图：左侧任务列表、中间任务详情与轨迹、右侧文档侧页">
+          <div class="wire-bar">
+            <span class="dot3"><i></i><i></i><i></i></span>
+            <span class="name">墨页</span>
+            <span class="seg jade"><span>IDE</span><span class="on">控制台</span></span>
+            <span class="pill jade" style="margin-left:4px">运行中 · 可中断</span>
+            <span class="right"><span class="btn">+ 新建任务</span></span>
+          </div>
+          <div class="wire-body console">
+            <div class="wire-col">
+              <div class="col-label">任务列表</div>
+              <div class="input-row" style="margin:0 0 8px;padding:0"><span class="fake-input">搜索任务…</span></div>
+              <div class="task-item on">
+                <div class="ti-top"><span class="state run"></span>整理实验记录为综述</div>
+                <div class="ti-sub">运行中 · 3 步 · 12 条检索</div>
+              </div>
+              <div class="task-item">
+                <div class="ti-top"><span class="state done"></span>检查全文逻辑漏洞</div>
+                <div class="ti-sub">完成 · 6 条建议 · 12-04</div>
+              </div>
+              <div class="task-item">
+                <div class="ti-top"><span class="state err"></span>跨文件夹链接检查</div>
+                <div class="ti-sub">失败 · 服务超时 · 12-03</div>
+              </div>
+            </div>
+            <div class="wire-col">
+              <div class="col-label">任务详情</div>
+              <div class="detail-head">整理实验记录为综述</div>
+              <div class="chips"><span class="pill jade">当前文档</span><span class="pill jade">已导入文件夹</span><span class="pill">单任务</span></div>
+              <div class="col-label">步骤轨迹</div>
+              <div class="trace">
+                <div class="trace-row"><span class="tool">search_folder</span>实验 / 12 条 · 0.8s</div>
+                <div class="trace-row"><span class="tool">search_document</span>当前文档 / 4 条 · 0.3s</div>
+                <div class="trace-row"><span class="tool">find_links</span>反向链接 / 7 条 · 0.1s</div>
+                <div class="trace-row"><span class="tool">生成建议</span>等待中 · 首字计时</div>
+              </div>
+              <div class="col-label">成果 · 提案 2 条</div>
+              <div class="proposal">
+                <span class="tag">建议 1 · 第 3 段</span>
+                <div class="row"><s>实验数据表明效果很好。</s></div>
+                <div class="row"><ins>三次重复实验中，处理组均值提升 12%。</ins></div>
+              </div>
+              <div class="proposal">
+                <span class="tag">建议 2 · 结论</span>
+                <div class="row"><s>因此可以推广。</s></div>
+                <div class="row"><ins>在样本范围内可谨慎推广。</ins></div>
+              </div>
+              <div class="wire-foot" style="margin:0 -12px -12px;padding:0 12px;border-top:1px solid var(--line)">
+                <span>已选 1/2</span><span class="btn" style="padding:2px 8px">应用所选</span>
+                <span style="margin-left:auto">成果仍是提案，不是写盘</span>
+              </div>
+            </div>
+            <div class="wire-col">
+              <div class="col-label">文档侧页</div>
+              <div class="side-doc">
+                <div style="display:flex;align-items:center;gap:6px;margin-bottom:8px">
+                  <span class="doc-title" style="margin:0">实验记录</span>
+                  <span class="pill" style="margin-left:auto">收起</span>
+                </div>
+                <div class="para"><i></i><i></i><i></i></div>
+                <div class="para"><i></i><i style="width:64%"></i></div>
+                <div class="sel-line" style="margin-top:4px">定位到「第 3 段」</div>
+                <div class="para" style="margin-top:12px"><i></i><i></i></div>
+              </div>
+            </div>
+          </div>
+          <div class="wire-foot"><span>data-mode=console</span><span>data-agent=left</span><span>data-dock=docked</span><span style="margin-left:auto">1 个任务 · 可中断</span></div>
+        </div>
+      </div>
+      <ul class="wire-cap">
+        <li><b>01</b>列表是主视图，详情是当前任务的展开</li>
+        <li><b>02</b>轨迹含工具名、目标、结果条数与耗时</li>
+        <li><b>03</b>点成果可在侧页定位，也可切回 IDE 形态</li>
+      </ul>
+    </section>
+
+    <section id="tree" class="reveal">
+      <div class="sec-head"><span class="sec-num">04</span><h2>组件树</h2><span class="sec-note">新增用绿色，复用为灰色</span></div>
+      <p class="sec-lede">两种形态共用 <code>body</code> 下的根容器与编辑器挂载点，只在形态壳这一层分叉。控制台不新建编辑器实例，只复用同一个 <code>#paper-scroll</code>。</p>
+      <div class="grid-2">
+        <div class="tree-box">
+          <h4>IDE 形态 · data-mode=ide</h4>
+<pre class="tree"><span class="k">body</span>[data-mode=ide]
+├─ <span class="c">#sidebar</span>                  <span class="c">// 文件树 / 大纲</span>
+├─ <span class="c">.toolbar</span>                 <span class="c">// 三段位置控件</span>
+├─ <span class="c">.main</span>
+│  ├─ <span class="c">#paper-scroll</span>        <span class="c">// 唯一编辑器实例</span>
+│  │  └─ <span class="c">#editor</span>
+│  └─ <span class="c">#proposal-layer</span>      <span class="c">// 正文高亮与勾选</span>
+├─ <span class="c">#ai-panel</span>
+│  ├─ <span class="c">.agent-switch</span>        <span class="c">// 位置：右/左/收起</span>
+│  ├─ <span class="c">.ai-panel-tabs</span>       <span class="c">// 问答/审阅/任务/分析</span>
+│  └─ <span class="c">.ai-panel-body</span>
+└─ <span class="c">#toast</span> / <span class="c">#find-panel</span></pre>
+        </div>
+        <div class="tree-box">
+          <h4>控制台形态 · data-mode=console</h4>
+<pre class="tree"><span class="k">body</span>[data-mode=console]
+├─ <span class="n">#console-shell</span>           <span class="w">// 新增：形态壳</span>
+│  ├─ <span class="n">.console-rail</span>        <span class="w">// 任务列表</span>
+│  │  ├─ <span class="n">.task-search</span>
+│  │  └─ <span class="n">.task-item</span>[data-status]
+│  ├─ <span class="n">.console-detail</span>      <span class="w">// 任务详情</span>
+│  │  ├─ <span class="n">.task-scope</span>      <span class="w">// 范围 chips</span>
+│  │  ├─ <span class="n">.task-trace</span>      <span class="w">// 步骤轨迹</span>
+│  │  └─ <span class="n">.task-output</span>     <span class="w">// 成果提案卡</span>
+│  └─ <span class="n">.doc-drawer</span>         <span class="w">// 文档侧页</span>
+│     └─ <span class="c">#paper-scroll</span>     <span class="c">// 复用同一编辑器</span>
+├─ <span class="c">#ai-panel</span>                <span class="c">// 复用，控制台内降为输入区</span>
+└─ <span class="c">#toast</span></pre>
+        </div>
+      </div>
+      <p style="margin-top:16px;font-size:13px;color:var(--ink-2)">硬约束：<code>#paper-scroll</code> 在任一时刻只有一个挂载点。切换形态时移动的是它的父容器，而不是复制 DOM。</p>
+    </section>
+
+    <section id="state" class="reveal">
+      <div class="sec-head"><span class="sec-num">05</span><h2>状态矩阵</h2><span class="sec-note">三个正交属性</span></div>
+      <p class="sec-lede">形态、面板位置、停靠形态互不覆盖。前两者由用户选择，<code>data-dock</code> 由视口宽度派生且用户不可选；严格沉浸态优先级最高，覆盖前三者。</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th class="mono">data-mode</th><th class="mono">data-agent</th><th class="mono">data-dock</th><th>布局表现</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">ide</td><td class="mono">hidden</td><td class="mono">docked</td><td>侧栏 + 编辑器</td><td>纯文档</td></tr>
+            <tr><td class="mono">ide</td><td class="mono">right</td><td class="mono">docked</td><td>编辑器让位，面板在右</td><td>并排，默认记忆值</td></tr>
+            <tr><td class="mono">ide</td><td class="mono">left</td><td class="mono">docked</td><td>编辑器让位，面板在左</td><td>仍属 IDE 形态</td></tr>
+            <tr><td class="mono">ide</td><td class="mono">right / left</td><td class="mono">floating</td><td>面板浮在文档上</td><td>不占布局宽度</td></tr>
+            <tr><td class="mono">ide</td><td class="mono">right / left</td><td class="mono">drawer</td><td>面板覆盖全宽</td><td>窄视口，返回键关闭</td></tr>
+            <tr style="background:var(--jade-2)"><td class="mono">console</td><td class="mono">—</td><td class="mono">docked</td><td>任务列表 + 详情 + 文档侧页</td><td>控制台主布局</td></tr>
+            <tr><td class="mono">console</td><td class="mono">—</td><td class="mono">floating</td><td>列表 + 详情，侧页浮出</td><td>侧页可临时覆盖</td></tr>
+            <tr><td class="mono">console</td><td class="mono">—</td><td class="mono">drawer</td><td>单列：详情优先</td><td>侧页禁用，点成果回 IDE</td></tr>
+            <tr><td class="mono">任意</td><td class="mono">任意</td><td class="mono">任意</td><td>仅编辑器</td><td>严格沉浸覆盖一切，Esc 恢复</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="grid-2" style="margin-top:20px">
+        <div class="panel"><div class="kicker">属性职责</div>
+          <ul style="margin-top:10px">
+            <li><span>data-mode</span>用户显式选择，记入 sessionStorage</li>
+            <li><span>data-agent</span>IDE 形态内的面板位置，独立记忆</li>
+            <li><span>data-dock</span>由 matchMedia 派生，阈值只在 JS 定义一次</li>
+          </ul>
+        </div>
+        <div class="panel"><div class="kicker">切换不变量</div>
+          <ul style="margin-top:10px">
+            <li><span>不新建</span>切换不创建新会话，上下文保留</li>
+            <li><span>不复制</span>编辑器实例与提案仓库只有一份</li>
+            <li><span>不自动</span>不按任务性质替用户切换，入口常驻可发现</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+
+    <section id="layers" class="reveal">
+      <div class="sec-head"><span class="sec-num">06</span><h2>分层架构</h2><span class="sec-note">图 3 · 共享核心</span></div>
+      <p class="sec-lede">形态层并列分叉，共享渲染层收口，经唯一受限桥接落到主进程。控制台不新增 IPC 面，也不引入第二套 AI 调度。</p>
+      <div class="figure">
+        <svg viewBox="0 0 720 660" role="img" aria-label="前端分层架构图：两种形态共用渲染层，经 window.desktop 桥接到主进程">
+          <defs>
+            <marker id="arw-layers" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
+              <path d="M1 1 L7 4 L1 7 Z" fill="var(--ink-3)"></path>
+            </marker>
+          </defs>
+          <rect class="d-card" x="34" y="10" width="300" height="176" rx="10"></rect>
+          <text class="d-th" x="52" y="38">IDE 形态</text>
+          <text class="d-ts" x="52" y="56">一级对象：文件</text>
+          <rect class="d-chip" x="52" y="68" width="264" height="26" rx="6"></rect>
+          <text class="d-ts" x="63" y="86">侧栏 · 编辑器 · 源码视图</text>
+          <rect class="d-chip" x="52" y="102" width="264" height="26" rx="6"></rect>
+          <text class="d-ts" x="63" y="120">Agent 面板：右 / 左 / 收起</text>
+          <rect class="d-chip" x="52" y="136" width="264" height="26" rx="6"></rect>
+          <text class="d-ts" x="63" y="154">选区改写 · 当前文档问答</text>
+
+          <rect class="d-card" x="386" y="10" width="300" height="176" rx="10"></rect>
+          <text class="d-th" x="404" y="38">任务控制台形态</text>
+          <text class="d-ts" x="404" y="56">一级对象：任务</text>
+          <rect class="d-chip" x="404" y="68" width="264" height="26" rx="6"></rect>
+          <text class="d-ts" x="415" y="86">任务列表 · 任务详情</text>
+          <rect class="d-chip" x="404" y="102" width="264" height="26" rx="6"></rect>
+          <text class="d-ts" x="415" y="120">步骤轨迹 · 成果审查</text>
+          <rect class="d-chip" x="404" y="136" width="264" height="26" rx="6"></rect>
+          <text class="d-ts" x="415" y="154">文档侧页 · 按需拉出</text>
+
+          <path class="d-arr" d="M184 186 V226" marker-end="url(#arw-layers)"></path>
+          <path class="d-arr" d="M536 186 V226" marker-end="url(#arw-layers)"></path>
+
+          <rect class="d-core" x="34" y="232" width="652" height="146" rx="10"></rect>
+          <text class="d-brand" x="52" y="260">共享渲染层 · 单一事实来源</text>
+
+          <rect class="d-chip" x="52" y="276" width="145" height="76" rx="7"></rect>
+          <text class="d-th" x="64" y="299">编辑器</text>
+          <text class="d-ts" x="64" y="317">app.js</text>
+          <text class="d-ts" x="64" y="333">单一实例</text>
+
+          <rect class="d-chip" x="217" y="276" width="145" height="76" rx="7"></rect>
+          <text class="d-th" x="229" y="299">提案仓库</text>
+          <text class="d-ts" x="229" y="317">proposals.js</text>
+          <text class="d-ts" x="229" y="333">按 docKey 分桶</text>
+
+          <rect class="d-chip" x="382" y="276" width="145" height="76" rx="7"></rect>
+          <text class="d-th" x="394" y="299">形态状态</text>
+          <text class="d-ts" x="394" y="317">data-mode</text>
+          <text class="d-ts" x="394" y="333">位置 · 停靠</text>
+
+          <rect class="d-chip" x="547" y="276" width="127" height="76" rx="7"></rect>
+          <text class="d-th" x="559" y="299">AI 交互</text>
+          <text class="d-ts" x="559" y="317">ai.js</text>
+          <text class="d-ts" x="559" y="333">面板与任务</text>
+
+          <path class="d-arr" d="M360 378 V406" marker-end="url(#arw-layers)"></path>
+
+          <rect class="d-bound" x="196" y="412" width="328" height="42" rx="21"></rect>
+          <text class="d-th" x="360" y="438" text-anchor="middle">window.desktop · 受限桥接</text>
+
+          <path class="d-arr" d="M360 454 V482" marker-end="url(#arw-layers)"></path>
+
+          <rect class="d-bound" x="34" y="488" width="652" height="98" rx="10"></rect>
+          <text class="d-th" x="52" y="512">主进程 · Electron</text>
+          <rect class="d-chip" x="52" y="522" width="196" height="46" rx="7"></rect>
+          <text class="d-brand" x="64" y="542" style="font-size:12px">ai.cjs</text>
+          <text class="d-ts" x="64" y="558">Provider 调用</text>
+          <rect class="d-chip" x="268" y="522" width="196" height="46" rx="7"></rect>
+          <text class="d-brand" x="280" y="542" style="font-size:12px">task-runtime.cjs</text>
+          <text class="d-ts" x="280" y="558">单任务 · 可中断</text>
+          <rect class="d-chip" x="484" y="522" width="190" height="46" rx="7"></rect>
+          <text class="d-brand" x="496" y="542" style="font-size:12px">tools · workspace</text>
+          <text class="d-ts" x="496" y="558">只读</text>
+
+          <line class="d-arr" x1="34" y1="626" x2="58" y2="626"></line>
+          <text class="d-ts" x="66" y="630">调用 / 数据流</text>
+          <rect x="186" y="619" width="18" height="13" rx="4" fill="none" stroke="var(--line-strong)" stroke-dasharray="4 3"></rect>
+          <text class="d-ts" x="212" y="630">逻辑边界</text>
+          <circle cx="306" cy="625" r="5" fill="var(--jade)"></circle>
+          <text class="d-ts" x="318" y="630">唯一共享核心</text>
+        </svg>
+        <div class="fig-cap">图 3 · 形态层并列分叉，共享层收口；桥接与主进程边界不变</div>
+      </div>
+    </section>
+
+    <section id="flow" class="reveal">
+      <div class="sec-head"><span class="sec-num">07</span><h2>形态切换流</h2><span class="sec-note">图 4 · 三个入口</span></div>
+      <p class="sec-lede">切换由用户显式发起，不做按任务性质的自动切换。典型路径是从文档里说「帮我整理这些记录」，识别出涉及多篇文档后提示升级到控制台，原上下文跟随进入。</p>
+      <div class="figure">
+        <svg viewBox="0 0 720 210" role="img" aria-label="形态切换流程图：文档视图经交给 Agent 进入控制台，点成果定位回文档">
+          <defs>
+            <marker id="arw-flow" viewBox="0 0 8 8" refX="7" refY="4" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
+              <path d="M1 1 L7 4 L1 7 Z" fill="var(--ink-3)"></path>
+            </marker>
+            <marker id="arw-flow-back" viewBox="0 0 8 8" refX="4" refY="1" markerWidth="8" markerHeight="8" markerUnits="userSpaceOnUse" orient="auto">
+              <path d="M1 7 L4 1 L7 7 Z" fill="var(--jade)"></path>
+            </marker>
+          </defs>
+          <rect class="d-card" x="34" y="34" width="196" height="62" rx="9"></rect>
+          <text class="d-th" x="50" y="59">IDE · 文档视图</text>
+          <text class="d-ts" x="50" y="77">编辑器 + 面板</text>
+
+          <rect class="d-core" x="262" y="34" width="196" height="62" rx="9"></rect>
+          <text class="d-brand" x="278" y="59">任务控制台</text>
+          <text class="d-ts" x="278" y="77">列表 + 详情 + 侧页</text>
+
+          <rect class="d-card" x="490" y="34" width="196" height="62" rx="9"></rect>
+          <text class="d-th" x="506" y="59">成果 · 提案条目</text>
+          <text class="d-ts" x="506" y="77">逐条确认后应用</text>
+
+          <path class="d-arr" d="M230 65 H254" marker-end="url(#arw-flow)"></path>
+          <text class="d-ts" x="242" y="24" text-anchor="middle">交给 Agent</text>
+          <path class="d-arr" d="M458 65 H482" marker-end="url(#arw-flow)"></path>
+          <text class="d-ts" x="470" y="24" text-anchor="middle">产出</text>
+
+          <path d="M588 96 V152 H132 V104" fill="none" stroke="var(--jade)" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="5 4" marker-end="url(#arw-flow-back)"></path>
+          <text class="d-ts" x="360" y="170" text-anchor="middle" fill="var(--jade)">点成果定位回文档 · 上下文不丢</text>
+        </svg>
+        <div class="fig-cap">图 4 · 文档 → 控制台 → 成果 → 回到文档，全程同一会话</div>
+      </div>
+    </section>
+
+    <section id="interaction" class="reveal">
+      <div class="sec-head"><span class="sec-num">08</span><h2>三层交互：浮条不是面板的替代</h2><span class="sec-note">图 5 · L1 / L2 / L3</span></div>
+      <p class="sec-lede">选区浮条解决「快」，面板解决「多与久」。今天缺少的是中间层：单条结果的原地预览。因此点「改写」后视线被强制拽进右侧面板，这才是体验别扭的根因，而不是面板本身多余。</p>
+      <div class="inline-demo">
+        <div class="demo-doc">
+          纸的边界并不存在，<span class="sel">它只是墨停下时留下的空隙</span>，而不是一页纸的形状。
+        </div>
+        <div class="demo-anchor">
+          <div class="demo-float"><span>改写</span><span>精简</span><span>扩写</span><span>解释</span></div>
+          <div class="demo-card">
+            <div class="tagrow"><span class="tag">L2 · 改写</span><span class="cand">‹ 1 / 3 ›</span></div>
+            <div class="row"><s>它只是墨停下时留下的空隙。</s></div>
+            <div class="row"><ins>那只是墨停下时留下的空隙。</ins></div>
+            <div class="ops">
+              <span class="btn">采纳</span>
+              <span class="btn ghost">忽略</span>
+              <span class="btn ghost">重新生成</span>
+              <span class="hint">Enter 采纳 · Esc 关闭</span>
+            </div>
+            <div class="ops" style="border-top:0;padding-top:2px;margin-top:0">
+              <span class="hint" style="margin-left:0">↑ 上一版 · 在面板中查看</span>
+            </div>
+          </div>
+        </div>
+        <div class="demo-note">L1 浮条贴选区；L2 卡落在右侧页边距空白，空间不足时落选区下方并避开当前行与选区正上方；Esc 或点击外部关闭。候选是瞬时状态，只有「采纳」的那一条进入提案仓库。</div>
+      </div>
+      <p style="margin-top:16px;font-size:12.5px;color:var(--ink-3)">图 5 · L1 发起 → L2 原地预览 → 记录留在 L3</p>
+
+      <h3>调研修正了什么</h3>
+      <p style="font-size:13px;color:var(--ink-2)">核对 8 个产品的选区改写后，原设计有三处需要改：L2 不能只给一条结果，必须有升级到面板的入口，浮层位置要主动避让正文。</p>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>产品</th><th>选区改写的结果落点</th><th>对我们的修正</th></tr></thead>
+          <tbody>
+            <tr><td>Google Docs</td><td>内联 suggestion，逐条接受 + 全部接受</td><td>支持 L2；但墨页一次选区只产出一条，批量仍归 L3</td></tr>
+            <tr><td>Word Copilot</td><td>一次生成多个改写选项，箭头切换</td><td>L2 要候选集，不是单条</td></tr>
+            <tr><td>Apple Writing Tools</td><td>原地替换，可切原文 / 新版、可重试</td><td>采纳前必须能对比与回退上一版</td></tr>
+            <tr><td>Notion AI</td><td>直接写入页面，无 diff</td><td>不采纳：墨页必须保留 diff 与逐条确认</td></tr>
+            <tr><td>Cursor / VS Code</td><td>行内 diff + Keep / Undo，可升级进 Chat</td><td>L2 必须有「在面板中查看」；术语要与面板一致</td></tr>
+            <tr><td>Mem / Lex</td><td>整篇或行级 diff；历史锚在正文或版本</td><td>支持：历史留在 L3，但每条采纳可回查</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="panel" style="margin-top:16px">
+        <div class="kicker">三处修正</div>
+        <ul style="margin-top:10px">
+          <li><span>候选集</span>L2 展示 ‹ 1/3 › 并保留上一版；只给一条会逼用户反复重抽，而重抽通常丢掉上一版</li>
+          <li><span>升级入口</span>L2 提供「在面板中查看 / 继续追问」。行内流程普遍不留历史，历史只活在 L3</li>
+          <li><span>位置避让</span>优先落在右侧页边距，空间不足才落选区下方；避开选区正上方与当前行，始终可 Esc 关闭</li>
+        </ul>
+      </div>
+      <p style="margin-top:14px;font-size:12.5px;color:var(--ink-3)">不改的部分：L2 采用整段接受而非 diff hunk 级接受；批量采纳仍归 L3，因为墨页一次选区操作只产出一条建议，与 Google 文档级 suggestion 的形态不同。</p>
+
+      <h3>动作落点</h3>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>动作</th><th>发起层</th><th>结果显示</th><th>候选与落库</th><th>是否会写盘</th></tr></thead>
+          <tbody>
+            <tr><td>改写 / 精简 / 扩写</td><td class="mono">L1 → L2</td><td>行内建议卡</td><td>3 候选，采纳 1 条落库</td><td>采纳后经保存入口</td></tr>
+            <tr><td>解释 / 检查逻辑</td><td class="mono">L1 → L2</td><td>只读气泡</td><td>无候选，气泡直出</td><td>否</td></tr>
+            <tr><td>整篇审阅</td><td class="mono">L3</td><td>并列建议卡</td><td>多条并列，可批量采纳</td><td>采纳后经保存入口</td></tr>
+            <tr><td>文档问答</td><td class="mono">L3</td><td>多轮消息</td><td>不进仓库</td><td>否</td></tr>
+            <tr><td>任务</td><td class="mono">L3</td><td>轨迹 + 成果卡</td><td>成果逐条，可批量</td><td>采纳后经保存入口</td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <h3>四条约束</h3>
+      <div class="grid-2">
+        <div class="panel">
+          <div class="kicker">现有行为要改</div>
+          <h4 style="font-size:15px">L1 不再强制开面板</h4>
+          <p style="margin:8px 0 0;font-size:12.5px;color:var(--ink-2)">今天 <code>runAISelection</code> 在拿到结果后固定执行 <code>toggleAIPanel(true)</code> 并切到「修改审阅」。L2 落地后，改写类动作默认留在原地，只有用户点「在面板中查看」才跳转。</p>
+        </div>
+        <div class="panel">
+          <div class="kicker">复用而非新造</div>
+          <h4 style="font-size:15px">L2 复用覆盖层</h4>
+          <p style="margin:8px 0 0;font-size:12.5px;color:var(--ink-2)">正文高亮与定位沿用 17B 的 <code>#proposal-layer</code>：按块矩形定位、块元素挂 <code>data-proposal</code>，不往 contenteditable 里插入任何 DOM。</p>
+        </div>
+        <div class="panel">
+          <div class="kicker">调研：遮挡是真实缺陷</div>
+          <h4 style="font-size:15px">位置主动避让</h4>
+          <p style="margin:8px 0 0;font-size:12.5px;color:var(--ink-2)">优先右侧页边距，空间不足才落选区下方；避开选区正上方与当前行。<code>Esc</code> 或点击外部关闭，窗口缩放时重新计算位置。</p>
+        </div>
+        <div class="panel">
+          <div class="kicker">调研：术语不一致会让人找不到按钮</div>
+          <h4 style="font-size:15px">全链路一套词</h4>
+          <p style="margin:8px 0 0;font-size:12.5px;color:var(--ink-2)">行内与面板共用「采纳 / 忽略 / 重新生成 / 在面板中查看」，不再出现「应用 / 拒绝 / 关闭」混用。</p>
+        </div>
+      </div>
+      <p style="margin-top:16px;font-size:13px;color:var(--ink-2)"><b>与形态的关系：</b>IDE 形态的主力是 L1 + L2，面板默认可收起；任务控制台形态的主力才是 L3，因为它的对象是任务而非某段文字。L2 是瞬时浮层，不改变 <code>data-mode</code>、<code>data-agent</code>、<code>data-dock</code>；Esc 依次关闭 L2 → 面板 → 沉浸态。从 L2 点「在面板中查看」后，面板或控制台侧页定位到同一段原文；候选数组不落库，只有采纳的那一条成为提案。</p>
+    </section>
+
+    <section id="invariants" class="reveal">
+      <div class="sec-head"><span class="sec-num">09</span><h2>不可让步的四条</h2><span class="sec-note">来自 AGENTS.md</span></div>
+      <div class="rules">
+        <div class="rule" data-n="01">
+          <h5>编辑器只有一份</h5>
+          <p>控制台的文档侧页必须复用同一个编辑器与渲染管线，不得出现第二份解析或渲染实现。</p>
+          <span class="src">AGENTS.md · 原则 1</span>
+        </div>
+        <div class="rule" data-n="02">
+          <h5>AI 永不绕过流水线写盘</h5>
+          <p>成果只以提案形式进入仓库，用户逐条确认后才经保存入口落盘。控制台不得新增写通道。</p>
+          <span class="src">AGENTS.md · 原则 3</span>
+        </div>
+        <div class="rule" data-n="03">
+          <h5>单任务、可中断、不排队</h5>
+          <p>同一时间一个任务；第二个任务被明确拒绝。不做自动编排、后台常驻与定时执行。</p>
+          <span class="src">条目 24 · Agent 范围决策</span>
+        </div>
+        <div class="rule" data-n="04">
+          <h5>范围由主进程固定</h5>
+          <p>渲染层不发路径。文件夹取自 sessionState，任务只认「当前文档 / 已导入文件夹」两个开关。</p>
+          <span class="src">desktop/ai/task-runtime.cjs</span>
+        </div>
+      </div>
+    </section>
+
+    <section id="decisions" class="reveal">
+      <div class="sec-head"><span class="sec-num">10</span><h2>需要拍板的七件事</h2><span class="sec-note">未决不下代码</span></div>
+      <div class="decisions">
+        <div class="decision">
+          <div><h5>形态的命名与入口</h5><p>「任务控制台」这个叫法是否接受？形态切换放工具栏、面板头部，还是全局顶栏。</p><span class="note">建议：工具栏常驻，与现有三段控件并列但视觉区分</span></div>
+        </div>
+        <div class="decision">
+          <div><h5>AGENTS.md 是否补一句</h5><p>形态切换是否会被视作「完整 Agent 平台」的一部分，需要在非目标段落里明确排除。</p><span class="note">风险：不写清，后续需求会拿控制台当扩张理由</span></div>
+        </div>
+        <div class="decision">
+          <div><h5>成果形态：提案还是新文件</h5><p>现状只存元数据与摘要；架构稿写过成果落成新文件，AGENTS.md 写过「成果路径」。若落盘，必须走保存入口。</p><span class="note">建议：本期仍只做提案，落盘另立条目</span></div>
+        </div>
+        <div class="decision">
+          <div><h5>任务与文档是否多对多</h5><p>当前 scope 只有两个布尔开关、documentPath 单一。多对多涉及三处校验口径与 tasks.json 迁移。</p><span class="note">建议：控制台首版维持单文档，多对多次版</span></div>
+        </div>
+        <div class="decision">
+          <div><h5>上下文服务是否先增强</h5><p>工具层单次只回传 12 篇文档、每篇 2 个片段。不增强，控制台会退化成更大的对话框。</p><span class="note">建议：列为前置项，先做分页或按文档聚合</span></div>
+        </div>
+        <div class="decision">
+          <div><h5>过渡期文案</h5><p>形态落地前，「仅 Agent」按钮是继续保留、改成「靠左」，还是直接移除第三个值。</p><span class="note">建议：先改成「靠左」，承认它只是位置</span></div>
+        </div>
+        <div class="decision">
+          <div><h5>L2 行内建议的落地顺序</h5><p>三层模型是否先于形态切换落地。L2 只动 <code>ai.js</code>、样式与既有覆盖层，风险明显低于 <code>data-mode</code> 迁移。</p><span class="note">建议：L2 先行，它本身就能改善 IDE 形态，且不依赖形态属性</span></div>
+        </div>
+      </div>
+    </section>
+
+    <section id="files" class="reveal">
+      <div class="sec-head"><span class="sec-num">11</span><h2>文件映射</h2><span class="sec-note">设计到代码的落点</span></div>
+      <div class="table-wrap">
+        <table>
+          <thead><tr><th>现有文件</th><th>角色</th><th>本次设计的动作</th></tr></thead>
+          <tbody>
+            <tr><td class="mono">web/agent-panel-state.js</td><td>面板位置与停靠状态</td><td>新增 <code>data-mode</code> 的读写与记忆，位置值语义改回「位置」</td></tr>
+            <tr><td class="mono">web/ai.js</td><td>面板、提案卡、任务 tab</td><td>L1 结果不再强制开面板；新增 L2 行内建议卡与只读气泡</td></tr>
+            <tr><td class="mono">web/app.js</td><td>编辑器编排与形态接线</td><td>新增形态切换接线；编辑器挂载点可被移动到侧页</td></tr>
+            <tr><td class="mono">web/proposals.js</td><td>提案仓库</td><td>不改数据结构；L2 复用覆盖层定位与 <code>planEdits</code></td></tr>
+            <tr><td class="mono">web/styles.css</td><td>布局</td><td>新增 <code>[data-mode="console"]</code> 布局组与 L2 行内浮层样式，不写数值断点</td></tr>
+            <tr><td class="mono">desktop/ai/task-runtime.cjs</td><td>单任务运行时</td><td>不改。控制台只消费现有事件流</td></tr>
+            <tr><td class="mono">desktop/ai/task-store.cjs</td><td>任务持久化</td><td>不改。首版维持单文档与现有 schema</td></tr>
+            <tr><td class="mono">desktop/ai/tools.mjs</td><td>只读工具</td><td>前置项：检索分页 / 聚合能力评估</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <footer>
+      <span>INK LEAF · 双形态前端设计稿 · DRAFT v1</span>
+      <span>依据 docs/superpowers/specs/2026-12-05-two-modes-ide-console.md</span>
+      <span>本稿不改代码 · 2026-12-05</span>
+    </footer>
+  </main>
+</div>
+
+<script>
+(function () {
+  var links = Array.prototype.slice.call(document.querySelectorAll('#toc a'));
+  var sections = links.map(function (a) { return document.querySelector(a.getAttribute('href')); }).filter(Boolean);
+  var byId = {};
+  links.forEach(function (a) { byId[a.getAttribute('href').slice(1)] = a; });
+
+  if ('IntersectionObserver' in window) {
+    var spy = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (!entry.isIntersecting) return;
+        links.forEach(function (a) { a.classList.remove('active'); });
+        var current = byId[entry.target.id];
+        if (current) current.classList.add('active');
+      });
+    }, { rootMargin: '-20% 0px -70% 0px' });
+    sections.forEach(function (s) { spy.observe(s); });
+
+    var reveal = new IntersectionObserver(function (entries) {
+      entries.forEach(function (entry) {
+        if (entry.isIntersecting) {
+          entry.target.classList.add('in');
+          reveal.unobserve(entry.target);
+        }
+      });
+    }, { rootMargin: '0px 0px -8% 0px' });
+    document.querySelectorAll('.reveal').forEach(function (el) { reveal.observe(el); });
+  } else {
+    document.querySelectorAll('.reveal').forEach(function (el) { el.classList.add('in'); });
+  }
+})();
+</script>
+</body>
+</html>
