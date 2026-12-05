@@ -243,6 +243,27 @@ body.focus-mode.immersive{padding-left:0!important;padding-right:0!important}
 .ai-task-run[data-state="cancelled"]{border-color:#a37a3e}
 .ai-task-run[data-state="error"] .ai-task-status{color:#a34c3e}
 .ai-task-run[data-state="done"]{border-color:color-mix(in srgb,var(--accent) 40%,var(--line))}
+.ai-task-history{margin:10px 14px 0;border-top:1px solid var(--line);padding-top:10px}
+.ai-task-history-head{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.ai-task-history-label{font-size:11px;color:var(--muted);white-space:nowrap}
+#ai-task-search{flex:1;min-width:0;height:26px;font:inherit;font-size:11px;padding:2px 7px;border:1px solid var(--line);border-radius:4px;background:var(--paper);color:var(--ink);outline:none}
+#ai-task-search:focus{border-color:var(--accent)}
+.ai-task-history-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:6px;max-height:260px;overflow:auto}
+.ai-task-history-item{padding:6px 8px;border:1px solid var(--line);border-radius:5px;background:var(--paper);font-size:12px}
+.ai-task-history-item[data-status="error"]{border-left:2px solid #a34c3e}
+.ai-task-history-item[data-status="cancelled"]{border-left:2px solid #a37a3e}
+.ai-task-history-row{display:flex;flex-direction:column;gap:2px;min-width:0}
+.ai-task-history-title{font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ai-task-history-meta{color:var(--muted);font-size:10.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ai-task-history-actions{display:flex;gap:6px;margin-top:4px}
+.ai-task-history-actions button{font-size:10.5px;padding:2px 7px;border:1px solid var(--line);border-radius:4px;background:transparent;color:var(--ink)}
+.ai-task-history-actions button:hover{background:var(--wash);border-color:var(--accent)}
+.ai-task-history-actions button.is-confirm{color:#a34c3e;border-color:#a34c3e}
+.ai-task-rename{font:inherit;font-size:12px;width:100%;padding:2px 5px;border:1px solid var(--accent);border-radius:4px;background:var(--paper);color:var(--ink);outline:none}
+.ai-task-history-detail{margin-top:6px;padding-top:6px;border-top:1px dashed var(--line);font-size:11.5px}
+.ai-task-history-goal{margin:0 0 4px;color:var(--muted);line-height:1.6;white-space:pre-wrap}
+.ai-task-history-summary{margin:4px 0 0;line-height:1.6;white-space:pre-wrap;color:var(--ink)}
+.ai-task-history-nosteps,.ai-task-history-empty{margin:0;color:var(--muted);font-size:11px;list-style:none}
 /* 结构化审阅：每条建议独立成卡，原文与建议并排可对比。 */
 .ai-review-items{display:flex;flex-direction:column;gap:10px}
 .ai-review-item{display:flex;flex-direction:column;gap:6px;padding:12px;border:1px solid var(--line);border-radius:8px;background:var(--paper);font-size:13px;line-height:1.7}

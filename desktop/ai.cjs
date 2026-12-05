@@ -522,6 +522,7 @@ module.exports = {
   // 17C 任务运行时：单任务、可中断，成果是提案条目。
   runTask,
   createTaskRuntime,
+  createTaskStore,
   // H2 工作区：本地索引查询，不经过模型。
   describeWorkspace,
   documentLinks,
@@ -633,9 +634,16 @@ async function runTask({ goal, scope, document = null, folders = [], signal, onS
 }
 
 // main.cjs 只做接线：send → webContents，文件夹 → sessionState。逻辑在 task-runtime.cjs 里，可单测。
-function createTaskRuntime({ send, resolveFolders }) {
+function createTaskRuntime({ send, resolveFolders, store = null }) {
   const { createTaskRuntime: make } = require('./ai/task-runtime.cjs');
-  return make({ run: runTask, send, resolveFolders });
+  return make({ run: runTask, send, resolveFolders, store });
+}
+
+// 条目 22：任务历史的读写由 main 注入（同一套原子写队列），这里只做工厂转接。
+// hasActiveTask 必须透传：main 用它判定磁盘上的 running 是不是崩溃残留。
+function createTaskStore({ read, write, hasActiveTask }) {
+  const { createTaskStore: make } = require('./ai/task-store.cjs');
+  return make({ read, write, hasActiveTask });
 }
 
 // ---------------------------------------------------------------------------
