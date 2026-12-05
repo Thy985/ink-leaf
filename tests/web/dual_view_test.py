@@ -93,7 +93,7 @@ def click_switch(page, value, where=None):
 
 
 def resize(page, width, dock):
-    """Resize and wait until the dock attribute catches up (matchMedia is async)."""
+    """Resize and wait until the dock attribute catches up (the resize listener is async)."""
     page.set_viewport_size({"width": width, "height": 900})
     for _ in range(100):
         if page.evaluate("() => document.body.dataset.dock") == dock:
@@ -185,6 +185,38 @@ with sync_playwright() as playwright:
         assert state(page)["agent"] == "right" and state(page)["dock"] == "drawer", state(page)
         assert state(page)["toast"] is None, state(page)
         cases.append("V2b 抽屉提示每会话一次，仅在面板可见时出，刷新后不重复")
+
+        # V2c — 条目 20：停靠按文档栏可用宽度判定（视口 − 面板宽 − 侧栏宽 ≥ 598），不再只看视口宽度。
+        # 侧栏展开（默认 242px）时阈值恰为 1180，与 17A 初值一致——V2a 的断言因此全部仍成立。
+        resize(page, 1180, "docked")
+        resize(page, 1179, "floating")
+        # 侧栏开合本身要重新判定：不改视口，收起侧栏即从 floating 变 docked。
+        page.locator("#sidebar-toggle").click()
+        for _ in range(100):
+            if page.evaluate("() => document.body.dataset.dock") == "docked":
+                break
+            page.wait_for_timeout(50)
+        else:
+            raise AssertionError("侧栏收起后未重新判定为 docked")
+        # 侧栏收起时阈值降到 938：1024 停靠后文档栏 624px（实测每行 37.4 个中文字）。
+        resize(page, 1024, "docked")
+        s = state(page)
+        assert s["padRight"] == "340px" and s["main"]["right"] <= s["panel"]["left"] + 1, s
+        editor_width = page.evaluate("() => Math.round(document.getElementById('editor').getBoundingClientRect().width)")
+        assert editor_width >= 600, editor_width
+        resize(page, 938, "docked")
+        resize(page, 937, "floating")
+        resize(page, 1024, "docked")
+        # 反向：同一个视口宽度下重新展开侧栏，回到 floating。
+        page.locator("#sidebar-toggle").click()
+        for _ in range(100):
+            if page.evaluate("() => document.body.dataset.dock") == "floating":
+                break
+            page.wait_for_timeout(50)
+        else:
+            raise AssertionError("侧栏展开后未重新判定为 floating")
+        resize(page, 1440, "docked")
+        cases.append("V2c 条目 20：停靠按文档栏可用宽度判定，侧栏收起 938 起停靠、开合即时重判")
 
         # V3a — strict immersion hides the panel without changing the placement,
         # leaves no empty strip, and Esc restores the panel where it was.
