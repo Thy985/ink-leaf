@@ -1,0 +1,6904 @@
+{
+  "url": "http://127.0.0.1:4173/",
+  "widths": [
+    899,
+    900,
+    960,
+    1000,
+    1024,
+    1080,
+    1100,
+    1150,
+    1180,
+    1200,
+    1250,
+    1280,
+    1440
+  ],
+  "height": 900,
+  "breakpoints": {
+    "docked": 1180,
+    "drawer": 900
+  },
+  "samples": [
+    {
+      "viewport": 899,
+      "dock": "drawer",
+      "agent": "hidden",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 206,
+      "noSidebar": false,
+      "main": {
+        "width": 693,
+        "left": 206,
+        "right": 899
+      },
+      "paperScroll": {
+        "width": 693,
+        "clientWidth": 693,
+        "scrollWidth": 693
+      },
+      "editor": {
+        "width": 633,
+        "left": 236,
+        "right": 869
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 39,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 5,
+        "charsPerLine": 37.4,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 693,
+        "height": 68,
+        "compact": true,
+        "formatToggleVisible": true,
+        "barFormatButtons": 7,
+        "barEndButtons": 4,
+        "menuItems": 11,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": null,
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "基线（面板收起·侧栏展开）",
+      "forcedDock": null,
+      "naturalDock": "drawer"
+    },
+    {
+      "viewport": 899,
+      "dock": "drawer",
+      "agent": "right",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 206,
+      "noSidebar": false,
+      "main": {
+        "width": 693,
+        "left": 206,
+        "right": 899
+      },
+      "paperScroll": {
+        "width": 693,
+        "clientWidth": 693,
+        "scrollWidth": 693
+      },
+      "editor": {
+        "width": 633,
+        "left": 236,
+        "right": 869
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 39,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 5,
+        "charsPerLine": 37.4,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 693,
+        "height": 68,
+        "compact": true,
+        "formatToggleVisible": true,
+        "barFormatButtons": 7,
+        "barEndButtons": 4,
+        "menuItems": 11,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 899,
+        "left": 0,
+        "right": 899
+      },
+      "panelCoversEditor": 633,
+      "panelCoversToolbar": 693,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏展开·按实现",
+      "forcedDock": null,
+      "naturalDock": "drawer"
+    },
+    {
+      "viewport": 899,
+      "dock": "docked",
+      "agent": "right",
+      "padRight": "340px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 206,
+      "noSidebar": false,
+      "main": {
+        "width": 353,
+        "left": 206,
+        "right": 559
+      },
+      "paperScroll": {
+        "width": 353,
+        "clientWidth": 353,
+        "scrollWidth": 353
+      },
+      "editor": {
+        "width": 293,
+        "left": 236,
+        "right": 529
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 18,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 11,
+        "charsPerLine": 17,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 9,
+        "charsPerLine": 36.44444444444444,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 353,
+        "height": 68,
+        "compact": true,
+        "formatToggleVisible": true,
+        "barFormatButtons": 3,
+        "barEndButtons": 4,
+        "menuItems": 15,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 559,
+        "right": 899
+      },
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏展开·强制 docked",
+      "forcedDock": "docked",
+      "naturalDock": "drawer"
+    },
+    {
+      "viewport": 899,
+      "dock": "floating",
+      "agent": "right",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 206,
+      "noSidebar": false,
+      "main": {
+        "width": 693,
+        "left": 206,
+        "right": 899
+      },
+      "paperScroll": {
+        "width": 693,
+        "clientWidth": 693,
+        "scrollWidth": 693
+      },
+      "editor": {
+        "width": 633,
+        "left": 236,
+        "right": 869
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 39,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 5,
+        "charsPerLine": 37.4,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 693,
+        "height": 68,
+        "compact": true,
+        "formatToggleVisible": true,
+        "barFormatButtons": 7,
+        "barEndButtons": 4,
+        "menuItems": 11,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 559,
+        "right": 899
+      },
+      "panelCoversEditor": 310,
+      "panelCoversToolbar": 340,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏展开·强制 floating",
+      "forcedDock": "floating",
+      "naturalDock": "drawer"
+    },
+    {
+      "viewport": 899,
+      "dock": "drawer",
+      "agent": "right",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": false,
+      "sidebarWidth": 0,
+      "noSidebar": true,
+      "main": {
+        "width": 899,
+        "left": 0,
+        "right": 899
+      },
+      "paperScroll": {
+        "width": 899,
+        "clientWidth": 899,
+        "scrollWidth": 899
+      },
+      "editor": {
+        "width": 780,
+        "left": 60,
+        "right": 840
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 899,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 899,
+        "left": 0,
+        "right": 899
+      },
+      "panelCoversEditor": 780,
+      "panelCoversToolbar": 899,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏收起·按实现",
+      "forcedDock": null,
+      "naturalDock": "drawer"
+    },
+    {
+      "viewport": 899,
+      "dock": "docked",
+      "agent": "right",
+      "padRight": "340px",
+      "padLeft": "0px",
+      "sidebarVisible": false,
+      "sidebarWidth": 0,
+      "noSidebar": true,
+      "main": {
+        "width": 559,
+        "left": 0,
+        "right": 559
+      },
+      "paperScroll": {
+        "width": 559,
+        "clientWidth": 559,
+        "scrollWidth": 559
+      },
+      "editor": {
+        "width": 499,
+        "left": 30,
+        "right": 529
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 31,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 7,
+        "charsPerLine": 26.714285714285715,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 5,
+        "charsPerLine": 65.6,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 559,
+        "height": 68,
+        "compact": true,
+        "formatToggleVisible": true,
+        "barFormatButtons": 7,
+        "barEndButtons": 4,
+        "menuItems": 11,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 559,
+        "right": 899
+      },
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏收起·强制 docked",
+      "forcedDock": "docked",
+      "naturalDock": "drawer"
+    },
+    {
+      "viewport": 899,
+      "dock": "floating",
+      "agent": "right",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": false,
+      "sidebarWidth": 0,
+      "noSidebar": true,
+      "main": {
+        "width": 899,
+        "left": 0,
+        "right": 899
+      },
+      "paperScroll": {
+        "width": 899,
+        "clientWidth": 899,
+        "scrollWidth": 899
+      },
+      "editor": {
+        "width": 780,
+        "left": 60,
+        "right": 840
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 899,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 559,
+        "right": 899
+      },
+      "panelCoversEditor": 281,
+      "panelCoversToolbar": 340,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏收起·强制 floating",
+      "forcedDock": "floating",
+      "naturalDock": "drawer"
+    },
+    {
+      "viewport": 900,
+      "dock": "floating",
+      "agent": "hidden",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 206,
+      "noSidebar": false,
+      "main": {
+        "width": 694,
+        "left": 206,
+        "right": 900
+      },
+      "paperScroll": {
+        "width": 694,
+        "clientWidth": 694,
+        "scrollWidth": 694
+      },
+      "editor": {
+        "width": 634,
+        "left": 236,
+        "right": 870
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 39,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 5,
+        "charsPerLine": 37.4,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 694,
+        "height": 68,
+        "compact": true,
+        "formatToggleVisible": true,
+        "barFormatButtons": 7,
+        "barEndButtons": 4,
+        "menuItems": 11,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": null,
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "基线（面板收起·侧栏展开）",
+      "forcedDock": null,
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 900,
+      "dock": "floating",
+      "agent": "right",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 206,
+      "noSidebar": false,
+      "main": {
+        "width": 694,
+        "left": 206,
+        "right": 900
+      },
+      "paperScroll": {
+        "width": 694,
+        "clientWidth": 694,
+        "scrollWidth": 694
+      },
+      "editor": {
+        "width": 634,
+        "left": 236,
+        "right": 870
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 39,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 5,
+        "charsPerLine": 37.4,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 694,
+        "height": 68,
+        "compact": true,
+        "formatToggleVisible": true,
+        "barFormatButtons": 7,
+        "barEndButtons": 4,
+        "menuItems": 11,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 560,
+        "right": 900
+      },
+      "panelCoversEditor": 310,
+      "panelCoversToolbar": 340,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏展开·按实现",
+      "forcedDock": null,
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 900,
+      "dock": "docked",
+      "agent": "right",
+      "padRight": "340px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 206,
+      "noSidebar": false,
+      "main": {
+        "width": 354,
+        "left": 206,
+        "right": 560
+      },
+      "paperScroll": {
+        "width": 354,
+        "clientWidth": 354,
+        "scrollWidth": 354
+      },
+      "editor": {
+        "width": 294,
+        "left": 236,
+        "right": 530
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 18,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 11,
+        "charsPerLine": 17,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 9,
+        "charsPerLine": 36.44444444444444,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 354,
+        "height": 68,
+        "compact": true,
+        "formatToggleVisible": true,
+        "barFormatButtons": 3,
+        "barEndButtons": 4,
+        "menuItems": 15,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 560,
+        "right": 900
+      },
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏展开·强制 docked",
+      "forcedDock": "docked",
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 900,
+      "dock": "floating",
+      "agent": "right",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 206,
+      "noSidebar": false,
+      "main": {
+        "width": 694,
+        "left": 206,
+        "right": 900
+      },
+      "paperScroll": {
+        "width": 694,
+        "clientWidth": 694,
+        "scrollWidth": 694
+      },
+      "editor": {
+        "width": 634,
+        "left": 236,
+        "right": 870
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 39,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 5,
+        "charsPerLine": 37.4,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 694,
+        "height": 68,
+        "compact": true,
+        "formatToggleVisible": true,
+        "barFormatButtons": 7,
+        "barEndButtons": 4,
+        "menuItems": 11,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 560,
+        "right": 900
+      },
+      "panelCoversEditor": 310,
+      "panelCoversToolbar": 340,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏展开·强制 floating",
+      "forcedDock": "floating",
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 900,
+      "dock": "floating",
+      "agent": "right",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": false,
+      "sidebarWidth": 0,
+      "noSidebar": true,
+      "main": {
+        "width": 900,
+        "left": 0,
+        "right": 900
+      },
+      "paperScroll": {
+        "width": 900,
+        "clientWidth": 900,
+        "scrollWidth": 900
+      },
+      "editor": {
+        "width": 780,
+        "left": 60,
+        "right": 840
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 900,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 560,
+        "right": 900
+      },
+      "panelCoversEditor": 280,
+      "panelCoversToolbar": 340,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏收起·按实现",
+      "forcedDock": null,
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 900,
+      "dock": "docked",
+      "agent": "right",
+      "padRight": "340px",
+      "padLeft": "0px",
+      "sidebarVisible": false,
+      "sidebarWidth": 0,
+      "noSidebar": true,
+      "main": {
+        "width": 560,
+        "left": 0,
+        "right": 560
+      },
+      "paperScroll": {
+        "width": 560,
+        "clientWidth": 560,
+        "scrollWidth": 560
+      },
+      "editor": {
+        "width": 500,
+        "left": 30,
+        "right": 530
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 31,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 7,
+        "charsPerLine": 26.714285714285715,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 5,
+        "charsPerLine": 65.6,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 560,
+        "height": 68,
+        "compact": true,
+        "formatToggleVisible": true,
+        "barFormatButtons": 7,
+        "barEndButtons": 4,
+        "menuItems": 11,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 560,
+        "right": 900
+      },
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏收起·强制 docked",
+      "forcedDock": "docked",
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 900,
+      "dock": "floating",
+      "agent": "right",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": false,
+      "sidebarWidth": 0,
+      "noSidebar": true,
+      "main": {
+        "width": 900,
+        "left": 0,
+        "right": 900
+      },
+      "paperScroll": {
+        "width": 900,
+        "clientWidth": 900,
+        "scrollWidth": 900
+      },
+      "editor": {
+        "width": 780,
+        "left": 60,
+        "right": 840
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 900,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 560,
+        "right": 900
+      },
+      "panelCoversEditor": 280,
+      "panelCoversToolbar": 340,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏收起·强制 floating",
+      "forcedDock": "floating",
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 960,
+      "dock": "floating",
+      "agent": "hidden",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 206,
+      "noSidebar": false,
+      "main": {
+        "width": 754,
+        "left": 206,
+        "right": 960
+      },
+      "paperScroll": {
+        "width": 754,
+        "clientWidth": 754,
+        "scrollWidth": 754
+      },
+      "editor": {
+        "width": 694,
+        "left": 236,
+        "right": 930
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 43,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 5,
+        "charsPerLine": 37.4,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 754,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": null,
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "基线（面板收起·侧栏展开）",
+      "forcedDock": null,
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 960,
+      "dock": "floating",
+      "agent": "right",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 206,
+      "noSidebar": false,
+      "main": {
+        "width": 754,
+        "left": 206,
+        "right": 960
+      },
+      "paperScroll": {
+        "width": 754,
+        "clientWidth": 754,
+        "scrollWidth": 754
+      },
+      "editor": {
+        "width": 694,
+        "left": 236,
+        "right": 930
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 43,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 5,
+        "charsPerLine": 37.4,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 754,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 620,
+        "right": 960
+      },
+      "panelCoversEditor": 310,
+      "panelCoversToolbar": 340,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏展开·按实现",
+      "forcedDock": null,
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 960,
+      "dock": "docked",
+      "agent": "right",
+      "padRight": "340px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 206,
+      "noSidebar": false,
+      "main": {
+        "width": 414,
+        "left": 206,
+        "right": 620
+      },
+      "paperScroll": {
+        "width": 414,
+        "clientWidth": 414,
+        "scrollWidth": 414
+      },
+      "editor": {
+        "width": 354,
+        "left": 236,
+        "right": 590
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 22,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 9,
+        "charsPerLine": 20.77777777777778,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 8,
+        "charsPerLine": 41,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 414,
+        "height": 68,
+        "compact": true,
+        "formatToggleVisible": true,
+        "barFormatButtons": 3,
+        "barEndButtons": 4,
+        "menuItems": 15,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 620,
+        "right": 960
+      },
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏展开·强制 docked",
+      "forcedDock": "docked",
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 960,
+      "dock": "floating",
+      "agent": "right",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 206,
+      "noSidebar": false,
+      "main": {
+        "width": 754,
+        "left": 206,
+        "right": 960
+      },
+      "paperScroll": {
+        "width": 754,
+        "clientWidth": 754,
+        "scrollWidth": 754
+      },
+      "editor": {
+        "width": 694,
+        "left": 236,
+        "right": 930
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 43,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 5,
+        "charsPerLine": 37.4,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 754,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 620,
+        "right": 960
+      },
+      "panelCoversEditor": 310,
+      "panelCoversToolbar": 340,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏展开·强制 floating",
+      "forcedDock": "floating",
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 960,
+      "dock": "floating",
+      "agent": "right",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": false,
+      "sidebarWidth": 0,
+      "noSidebar": true,
+      "main": {
+        "width": 960,
+        "left": 0,
+        "right": 960
+      },
+      "paperScroll": {
+        "width": 960,
+        "clientWidth": 960,
+        "scrollWidth": 960
+      },
+      "editor": {
+        "width": 780,
+        "left": 90,
+        "right": 870
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 960,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 620,
+        "right": 960
+      },
+      "panelCoversEditor": 250,
+      "panelCoversToolbar": 340,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏收起·按实现",
+      "forcedDock": null,
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 960,
+      "dock": "docked",
+      "agent": "right",
+      "padRight": "340px",
+      "padLeft": "0px",
+      "sidebarVisible": false,
+      "sidebarWidth": 0,
+      "noSidebar": true,
+      "main": {
+        "width": 620,
+        "left": 0,
+        "right": 620
+      },
+      "paperScroll": {
+        "width": 620,
+        "clientWidth": 620,
+        "scrollWidth": 620
+      },
+      "editor": {
+        "width": 560,
+        "left": 30,
+        "right": 590
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 35,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 6,
+        "charsPerLine": 31.166666666666668,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 5,
+        "charsPerLine": 65.6,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 620,
+        "height": 68,
+        "compact": true,
+        "formatToggleVisible": true,
+        "barFormatButtons": 7,
+        "barEndButtons": 4,
+        "menuItems": 11,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 620,
+        "right": 960
+      },
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏收起·强制 docked",
+      "forcedDock": "docked",
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 960,
+      "dock": "floating",
+      "agent": "right",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": false,
+      "sidebarWidth": 0,
+      "noSidebar": true,
+      "main": {
+        "width": 960,
+        "left": 0,
+        "right": 960
+      },
+      "paperScroll": {
+        "width": 960,
+        "clientWidth": 960,
+        "scrollWidth": 960
+      },
+      "editor": {
+        "width": 780,
+        "left": 90,
+        "right": 870
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 960,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 620,
+        "right": 960
+      },
+      "panelCoversEditor": 250,
+      "panelCoversToolbar": 340,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏收起·强制 floating",
+      "forcedDock": "floating",
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 1000,
+      "dock": "floating",
+      "agent": "hidden",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 206,
+      "noSidebar": false,
+      "main": {
+        "width": 794,
+        "left": 206,
+        "right": 1000
+      },
+      "paperScroll": {
+        "width": 794,
+        "clientWidth": 794,
+        "scrollWidth": 794
+      },
+      "editor": {
+        "width": 734,
+        "left": 236,
+        "right": 970
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 45,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 5,
+        "charsPerLine": 37.4,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 794,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": null,
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "基线（面板收起·侧栏展开）",
+      "forcedDock": null,
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 1000,
+      "dock": "floating",
+      "agent": "right",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 206,
+      "noSidebar": false,
+      "main": {
+        "width": 794,
+        "left": 206,
+        "right": 1000
+      },
+      "paperScroll": {
+        "width": 794,
+        "clientWidth": 794,
+        "scrollWidth": 794
+      },
+      "editor": {
+        "width": 734,
+        "left": 236,
+        "right": 970
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 45,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 5,
+        "charsPerLine": 37.4,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 794,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 660,
+        "right": 1000
+      },
+      "panelCoversEditor": 310,
+      "panelCoversToolbar": 340,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏展开·按实现",
+      "forcedDock": null,
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 1000,
+      "dock": "docked",
+      "agent": "right",
+      "padRight": "340px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 206,
+      "noSidebar": false,
+      "main": {
+        "width": 454,
+        "left": 206,
+        "right": 660
+      },
+      "paperScroll": {
+        "width": 454,
+        "clientWidth": 454,
+        "scrollWidth": 454
+      },
+      "editor": {
+        "width": 394,
+        "left": 236,
+        "right": 630
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 24,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 8,
+        "charsPerLine": 23.375,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 7,
+        "charsPerLine": 46.857142857142854,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 454,
+        "height": 68,
+        "compact": true,
+        "formatToggleVisible": true,
+        "barFormatButtons": 7,
+        "barEndButtons": 4,
+        "menuItems": 11,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 660,
+        "right": 1000
+      },
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏展开·强制 docked",
+      "forcedDock": "docked",
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 1000,
+      "dock": "floating",
+      "agent": "right",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 206,
+      "noSidebar": false,
+      "main": {
+        "width": 794,
+        "left": 206,
+        "right": 1000
+      },
+      "paperScroll": {
+        "width": 794,
+        "clientWidth": 794,
+        "scrollWidth": 794
+      },
+      "editor": {
+        "width": 734,
+        "left": 236,
+        "right": 970
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 45,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 5,
+        "charsPerLine": 37.4,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 794,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 660,
+        "right": 1000
+      },
+      "panelCoversEditor": 310,
+      "panelCoversToolbar": 340,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏展开·强制 floating",
+      "forcedDock": "floating",
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 1000,
+      "dock": "floating",
+      "agent": "right",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": false,
+      "sidebarWidth": 0,
+      "noSidebar": true,
+      "main": {
+        "width": 1000,
+        "left": 0,
+        "right": 1000
+      },
+      "paperScroll": {
+        "width": 1000,
+        "clientWidth": 1000,
+        "scrollWidth": 1000
+      },
+      "editor": {
+        "width": 780,
+        "left": 110,
+        "right": 890
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 1000,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 660,
+        "right": 1000
+      },
+      "panelCoversEditor": 230,
+      "panelCoversToolbar": 340,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏收起·按实现",
+      "forcedDock": null,
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 1000,
+      "dock": "docked",
+      "agent": "right",
+      "padRight": "340px",
+      "padLeft": "0px",
+      "sidebarVisible": false,
+      "sidebarWidth": 0,
+      "noSidebar": true,
+      "main": {
+        "width": 660,
+        "left": 0,
+        "right": 660
+      },
+      "paperScroll": {
+        "width": 660,
+        "clientWidth": 660,
+        "scrollWidth": 660
+      },
+      "editor": {
+        "width": 600,
+        "left": 30,
+        "right": 630
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 37,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 6,
+        "charsPerLine": 31.166666666666668,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 5,
+        "charsPerLine": 65.6,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 660,
+        "height": 68,
+        "compact": true,
+        "formatToggleVisible": true,
+        "barFormatButtons": 7,
+        "barEndButtons": 4,
+        "menuItems": 11,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 660,
+        "right": 1000
+      },
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏收起·强制 docked",
+      "forcedDock": "docked",
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 1000,
+      "dock": "floating",
+      "agent": "right",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": false,
+      "sidebarWidth": 0,
+      "noSidebar": true,
+      "main": {
+        "width": 1000,
+        "left": 0,
+        "right": 1000
+      },
+      "paperScroll": {
+        "width": 1000,
+        "clientWidth": 1000,
+        "scrollWidth": 1000
+      },
+      "editor": {
+        "width": 780,
+        "left": 110,
+        "right": 890
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 1000,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 660,
+        "right": 1000
+      },
+      "panelCoversEditor": 230,
+      "panelCoversToolbar": 340,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏收起·强制 floating",
+      "forcedDock": "floating",
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 1024,
+      "dock": "floating",
+      "agent": "hidden",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 206,
+      "noSidebar": false,
+      "main": {
+        "width": 818,
+        "left": 206,
+        "right": 1024
+      },
+      "paperScroll": {
+        "width": 818,
+        "clientWidth": 818,
+        "scrollWidth": 818
+      },
+      "editor": {
+        "width": 758,
+        "left": 236,
+        "right": 994
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 47,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 818,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": null,
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "基线（面板收起·侧栏展开）",
+      "forcedDock": null,
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 1024,
+      "dock": "floating",
+      "agent": "right",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 206,
+      "noSidebar": false,
+      "main": {
+        "width": 818,
+        "left": 206,
+        "right": 1024
+      },
+      "paperScroll": {
+        "width": 818,
+        "clientWidth": 818,
+        "scrollWidth": 818
+      },
+      "editor": {
+        "width": 758,
+        "left": 236,
+        "right": 994
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 47,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 818,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 684,
+        "right": 1024
+      },
+      "panelCoversEditor": 310,
+      "panelCoversToolbar": 340,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏展开·按实现",
+      "forcedDock": null,
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 1024,
+      "dock": "docked",
+      "agent": "right",
+      "padRight": "340px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 206,
+      "noSidebar": false,
+      "main": {
+        "width": 478,
+        "left": 206,
+        "right": 684
+      },
+      "paperScroll": {
+        "width": 478,
+        "clientWidth": 478,
+        "scrollWidth": 478
+      },
+      "editor": {
+        "width": 418,
+        "left": 236,
+        "right": 654
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 26,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 8,
+        "charsPerLine": 23.375,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 6,
+        "charsPerLine": 54.666666666666664,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 478,
+        "height": 68,
+        "compact": true,
+        "formatToggleVisible": true,
+        "barFormatButtons": 7,
+        "barEndButtons": 4,
+        "menuItems": 11,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 684,
+        "right": 1024
+      },
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏展开·强制 docked",
+      "forcedDock": "docked",
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 1024,
+      "dock": "floating",
+      "agent": "right",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 206,
+      "noSidebar": false,
+      "main": {
+        "width": 818,
+        "left": 206,
+        "right": 1024
+      },
+      "paperScroll": {
+        "width": 818,
+        "clientWidth": 818,
+        "scrollWidth": 818
+      },
+      "editor": {
+        "width": 758,
+        "left": 236,
+        "right": 994
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 47,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 818,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 684,
+        "right": 1024
+      },
+      "panelCoversEditor": 310,
+      "panelCoversToolbar": 340,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏展开·强制 floating",
+      "forcedDock": "floating",
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 1024,
+      "dock": "floating",
+      "agent": "right",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": false,
+      "sidebarWidth": 0,
+      "noSidebar": true,
+      "main": {
+        "width": 1024,
+        "left": 0,
+        "right": 1024
+      },
+      "paperScroll": {
+        "width": 1024,
+        "clientWidth": 1024,
+        "scrollWidth": 1024
+      },
+      "editor": {
+        "width": 780,
+        "left": 122,
+        "right": 902
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 1024,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 684,
+        "right": 1024
+      },
+      "panelCoversEditor": 218,
+      "panelCoversToolbar": 340,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏收起·按实现",
+      "forcedDock": null,
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 1024,
+      "dock": "docked",
+      "agent": "right",
+      "padRight": "340px",
+      "padLeft": "0px",
+      "sidebarVisible": false,
+      "sidebarWidth": 0,
+      "noSidebar": true,
+      "main": {
+        "width": 684,
+        "left": 0,
+        "right": 684
+      },
+      "paperScroll": {
+        "width": 684,
+        "clientWidth": 684,
+        "scrollWidth": 684
+      },
+      "editor": {
+        "width": 624,
+        "left": 30,
+        "right": 654
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 39,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 5,
+        "charsPerLine": 37.4,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 684,
+        "height": 68,
+        "compact": true,
+        "formatToggleVisible": true,
+        "barFormatButtons": 7,
+        "barEndButtons": 4,
+        "menuItems": 11,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 684,
+        "right": 1024
+      },
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏收起·强制 docked",
+      "forcedDock": "docked",
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 1024,
+      "dock": "floating",
+      "agent": "right",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": false,
+      "sidebarWidth": 0,
+      "noSidebar": true,
+      "main": {
+        "width": 1024,
+        "left": 0,
+        "right": 1024
+      },
+      "paperScroll": {
+        "width": 1024,
+        "clientWidth": 1024,
+        "scrollWidth": 1024
+      },
+      "editor": {
+        "width": 780,
+        "left": 122,
+        "right": 902
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 1024,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 684,
+        "right": 1024
+      },
+      "panelCoversEditor": 218,
+      "panelCoversToolbar": 340,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏收起·强制 floating",
+      "forcedDock": "floating",
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 1080,
+      "dock": "floating",
+      "agent": "hidden",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 206,
+      "noSidebar": false,
+      "main": {
+        "width": 874,
+        "left": 206,
+        "right": 1080
+      },
+      "paperScroll": {
+        "width": 874,
+        "clientWidth": 874,
+        "scrollWidth": 874
+      },
+      "editor": {
+        "width": 780,
+        "left": 253,
+        "right": 1033
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 874,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": null,
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "基线（面板收起·侧栏展开）",
+      "forcedDock": null,
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 1080,
+      "dock": "floating",
+      "agent": "right",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 206,
+      "noSidebar": false,
+      "main": {
+        "width": 874,
+        "left": 206,
+        "right": 1080
+      },
+      "paperScroll": {
+        "width": 874,
+        "clientWidth": 874,
+        "scrollWidth": 874
+      },
+      "editor": {
+        "width": 780,
+        "left": 253,
+        "right": 1033
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 874,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 740,
+        "right": 1080
+      },
+      "panelCoversEditor": 293,
+      "panelCoversToolbar": 340,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏展开·按实现",
+      "forcedDock": null,
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 1080,
+      "dock": "docked",
+      "agent": "right",
+      "padRight": "340px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 206,
+      "noSidebar": false,
+      "main": {
+        "width": 534,
+        "left": 206,
+        "right": 740
+      },
+      "paperScroll": {
+        "width": 534,
+        "clientWidth": 534,
+        "scrollWidth": 534
+      },
+      "editor": {
+        "width": 474,
+        "left": 236,
+        "right": 710
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 29,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 7,
+        "charsPerLine": 26.714285714285715,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 6,
+        "charsPerLine": 54.666666666666664,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 534,
+        "height": 68,
+        "compact": true,
+        "formatToggleVisible": true,
+        "barFormatButtons": 7,
+        "barEndButtons": 4,
+        "menuItems": 11,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 740,
+        "right": 1080
+      },
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏展开·强制 docked",
+      "forcedDock": "docked",
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 1080,
+      "dock": "floating",
+      "agent": "right",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 206,
+      "noSidebar": false,
+      "main": {
+        "width": 874,
+        "left": 206,
+        "right": 1080
+      },
+      "paperScroll": {
+        "width": 874,
+        "clientWidth": 874,
+        "scrollWidth": 874
+      },
+      "editor": {
+        "width": 780,
+        "left": 253,
+        "right": 1033
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 874,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 740,
+        "right": 1080
+      },
+      "panelCoversEditor": 293,
+      "panelCoversToolbar": 340,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏展开·强制 floating",
+      "forcedDock": "floating",
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 1080,
+      "dock": "floating",
+      "agent": "right",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": false,
+      "sidebarWidth": 0,
+      "noSidebar": true,
+      "main": {
+        "width": 1080,
+        "left": 0,
+        "right": 1080
+      },
+      "paperScroll": {
+        "width": 1080,
+        "clientWidth": 1080,
+        "scrollWidth": 1080
+      },
+      "editor": {
+        "width": 780,
+        "left": 150,
+        "right": 930
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 1080,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 740,
+        "right": 1080
+      },
+      "panelCoversEditor": 190,
+      "panelCoversToolbar": 340,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏收起·按实现",
+      "forcedDock": null,
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 1080,
+      "dock": "docked",
+      "agent": "right",
+      "padRight": "340px",
+      "padLeft": "0px",
+      "sidebarVisible": false,
+      "sidebarWidth": 0,
+      "noSidebar": true,
+      "main": {
+        "width": 740,
+        "left": 0,
+        "right": 740
+      },
+      "paperScroll": {
+        "width": 740,
+        "clientWidth": 740,
+        "scrollWidth": 740
+      },
+      "editor": {
+        "width": 680,
+        "left": 30,
+        "right": 710
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 42,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 5,
+        "charsPerLine": 37.4,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 740,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 740,
+        "right": 1080
+      },
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏收起·强制 docked",
+      "forcedDock": "docked",
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 1080,
+      "dock": "floating",
+      "agent": "right",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": false,
+      "sidebarWidth": 0,
+      "noSidebar": true,
+      "main": {
+        "width": 1080,
+        "left": 0,
+        "right": 1080
+      },
+      "paperScroll": {
+        "width": 1080,
+        "clientWidth": 1080,
+        "scrollWidth": 1080
+      },
+      "editor": {
+        "width": 780,
+        "left": 150,
+        "right": 930
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 1080,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 740,
+        "right": 1080
+      },
+      "panelCoversEditor": 190,
+      "panelCoversToolbar": 340,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏收起·强制 floating",
+      "forcedDock": "floating",
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 1100,
+      "dock": "floating",
+      "agent": "hidden",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 206,
+      "noSidebar": false,
+      "main": {
+        "width": 894,
+        "left": 206,
+        "right": 1100
+      },
+      "paperScroll": {
+        "width": 894,
+        "clientWidth": 894,
+        "scrollWidth": 894
+      },
+      "editor": {
+        "width": 780,
+        "left": 263,
+        "right": 1043
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 894,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": null,
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "基线（面板收起·侧栏展开）",
+      "forcedDock": null,
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 1100,
+      "dock": "floating",
+      "agent": "right",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 206,
+      "noSidebar": false,
+      "main": {
+        "width": 894,
+        "left": 206,
+        "right": 1100
+      },
+      "paperScroll": {
+        "width": 894,
+        "clientWidth": 894,
+        "scrollWidth": 894
+      },
+      "editor": {
+        "width": 780,
+        "left": 263,
+        "right": 1043
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 894,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 760,
+        "right": 1100
+      },
+      "panelCoversEditor": 283,
+      "panelCoversToolbar": 340,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏展开·按实现",
+      "forcedDock": null,
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 1100,
+      "dock": "docked",
+      "agent": "right",
+      "padRight": "340px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 206,
+      "noSidebar": false,
+      "main": {
+        "width": 554,
+        "left": 206,
+        "right": 760
+      },
+      "paperScroll": {
+        "width": 554,
+        "clientWidth": 554,
+        "scrollWidth": 554
+      },
+      "editor": {
+        "width": 494,
+        "left": 236,
+        "right": 730
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 30,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 7,
+        "charsPerLine": 26.714285714285715,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 5,
+        "charsPerLine": 65.6,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 554,
+        "height": 68,
+        "compact": true,
+        "formatToggleVisible": true,
+        "barFormatButtons": 7,
+        "barEndButtons": 4,
+        "menuItems": 11,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 760,
+        "right": 1100
+      },
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏展开·强制 docked",
+      "forcedDock": "docked",
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 1100,
+      "dock": "floating",
+      "agent": "right",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 206,
+      "noSidebar": false,
+      "main": {
+        "width": 894,
+        "left": 206,
+        "right": 1100
+      },
+      "paperScroll": {
+        "width": 894,
+        "clientWidth": 894,
+        "scrollWidth": 894
+      },
+      "editor": {
+        "width": 780,
+        "left": 263,
+        "right": 1043
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 894,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 760,
+        "right": 1100
+      },
+      "panelCoversEditor": 283,
+      "panelCoversToolbar": 340,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏展开·强制 floating",
+      "forcedDock": "floating",
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 1100,
+      "dock": "floating",
+      "agent": "right",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": false,
+      "sidebarWidth": 0,
+      "noSidebar": true,
+      "main": {
+        "width": 1100,
+        "left": 0,
+        "right": 1100
+      },
+      "paperScroll": {
+        "width": 1100,
+        "clientWidth": 1100,
+        "scrollWidth": 1100
+      },
+      "editor": {
+        "width": 780,
+        "left": 160,
+        "right": 940
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 1100,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 760,
+        "right": 1100
+      },
+      "panelCoversEditor": 180,
+      "panelCoversToolbar": 340,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏收起·按实现",
+      "forcedDock": null,
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 1100,
+      "dock": "docked",
+      "agent": "right",
+      "padRight": "340px",
+      "padLeft": "0px",
+      "sidebarVisible": false,
+      "sidebarWidth": 0,
+      "noSidebar": true,
+      "main": {
+        "width": 760,
+        "left": 0,
+        "right": 760
+      },
+      "paperScroll": {
+        "width": 760,
+        "clientWidth": 760,
+        "scrollWidth": 760
+      },
+      "editor": {
+        "width": 700,
+        "left": 30,
+        "right": 730
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 43,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 5,
+        "charsPerLine": 37.4,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 760,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 760,
+        "right": 1100
+      },
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏收起·强制 docked",
+      "forcedDock": "docked",
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 1100,
+      "dock": "floating",
+      "agent": "right",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": false,
+      "sidebarWidth": 0,
+      "noSidebar": true,
+      "main": {
+        "width": 1100,
+        "left": 0,
+        "right": 1100
+      },
+      "paperScroll": {
+        "width": 1100,
+        "clientWidth": 1100,
+        "scrollWidth": 1100
+      },
+      "editor": {
+        "width": 780,
+        "left": 160,
+        "right": 940
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 1100,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 760,
+        "right": 1100
+      },
+      "panelCoversEditor": 180,
+      "panelCoversToolbar": 340,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏收起·强制 floating",
+      "forcedDock": "floating",
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 1150,
+      "dock": "floating",
+      "agent": "hidden",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 242,
+      "noSidebar": false,
+      "main": {
+        "width": 908,
+        "left": 242,
+        "right": 1150
+      },
+      "paperScroll": {
+        "width": 908,
+        "clientWidth": 908,
+        "scrollWidth": 908
+      },
+      "editor": {
+        "width": 780,
+        "left": 306,
+        "right": 1086
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 908,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": null,
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "基线（面板收起·侧栏展开）",
+      "forcedDock": null,
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 1150,
+      "dock": "floating",
+      "agent": "right",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 242,
+      "noSidebar": false,
+      "main": {
+        "width": 908,
+        "left": 242,
+        "right": 1150
+      },
+      "paperScroll": {
+        "width": 908,
+        "clientWidth": 908,
+        "scrollWidth": 908
+      },
+      "editor": {
+        "width": 780,
+        "left": 306,
+        "right": 1086
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 908,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 810,
+        "right": 1150
+      },
+      "panelCoversEditor": 276,
+      "panelCoversToolbar": 340,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏展开·按实现",
+      "forcedDock": null,
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 1150,
+      "dock": "docked",
+      "agent": "right",
+      "padRight": "340px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 242,
+      "noSidebar": false,
+      "main": {
+        "width": 568,
+        "left": 242,
+        "right": 810
+      },
+      "paperScroll": {
+        "width": 568,
+        "clientWidth": 568,
+        "scrollWidth": 568
+      },
+      "editor": {
+        "width": 508,
+        "left": 272,
+        "right": 780
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 31,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 7,
+        "charsPerLine": 26.714285714285715,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 5,
+        "charsPerLine": 65.6,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 568,
+        "height": 68,
+        "compact": true,
+        "formatToggleVisible": true,
+        "barFormatButtons": 7,
+        "barEndButtons": 4,
+        "menuItems": 11,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 810,
+        "right": 1150
+      },
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏展开·强制 docked",
+      "forcedDock": "docked",
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 1150,
+      "dock": "floating",
+      "agent": "right",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 242,
+      "noSidebar": false,
+      "main": {
+        "width": 908,
+        "left": 242,
+        "right": 1150
+      },
+      "paperScroll": {
+        "width": 908,
+        "clientWidth": 908,
+        "scrollWidth": 908
+      },
+      "editor": {
+        "width": 780,
+        "left": 306,
+        "right": 1086
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 908,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 810,
+        "right": 1150
+      },
+      "panelCoversEditor": 276,
+      "panelCoversToolbar": 340,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏展开·强制 floating",
+      "forcedDock": "floating",
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 1150,
+      "dock": "floating",
+      "agent": "right",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": false,
+      "sidebarWidth": 0,
+      "noSidebar": true,
+      "main": {
+        "width": 1150,
+        "left": 0,
+        "right": 1150
+      },
+      "paperScroll": {
+        "width": 1150,
+        "clientWidth": 1150,
+        "scrollWidth": 1150
+      },
+      "editor": {
+        "width": 780,
+        "left": 185,
+        "right": 965
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 1150,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 810,
+        "right": 1150
+      },
+      "panelCoversEditor": 155,
+      "panelCoversToolbar": 340,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏收起·按实现",
+      "forcedDock": null,
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 1150,
+      "dock": "docked",
+      "agent": "right",
+      "padRight": "340px",
+      "padLeft": "0px",
+      "sidebarVisible": false,
+      "sidebarWidth": 0,
+      "noSidebar": true,
+      "main": {
+        "width": 810,
+        "left": 0,
+        "right": 810
+      },
+      "paperScroll": {
+        "width": 810,
+        "clientWidth": 810,
+        "scrollWidth": 810
+      },
+      "editor": {
+        "width": 750,
+        "left": 30,
+        "right": 780
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 46,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 5,
+        "charsPerLine": 37.4,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 810,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 810,
+        "right": 1150
+      },
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏收起·强制 docked",
+      "forcedDock": "docked",
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 1150,
+      "dock": "floating",
+      "agent": "right",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": false,
+      "sidebarWidth": 0,
+      "noSidebar": true,
+      "main": {
+        "width": 1150,
+        "left": 0,
+        "right": 1150
+      },
+      "paperScroll": {
+        "width": 1150,
+        "clientWidth": 1150,
+        "scrollWidth": 1150
+      },
+      "editor": {
+        "width": 780,
+        "left": 185,
+        "right": 965
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 1150,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 810,
+        "right": 1150
+      },
+      "panelCoversEditor": 155,
+      "panelCoversToolbar": 340,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏收起·强制 floating",
+      "forcedDock": "floating",
+      "naturalDock": "floating"
+    },
+    {
+      "viewport": 1180,
+      "dock": "docked",
+      "agent": "hidden",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 242,
+      "noSidebar": false,
+      "main": {
+        "width": 938,
+        "left": 242,
+        "right": 1180
+      },
+      "paperScroll": {
+        "width": 938,
+        "clientWidth": 938,
+        "scrollWidth": 938
+      },
+      "editor": {
+        "width": 780,
+        "left": 321,
+        "right": 1101
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 938,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": null,
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "基线（面板收起·侧栏展开）",
+      "forcedDock": null,
+      "naturalDock": "docked"
+    },
+    {
+      "viewport": 1180,
+      "dock": "docked",
+      "agent": "right",
+      "padRight": "340px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 242,
+      "noSidebar": false,
+      "main": {
+        "width": 598,
+        "left": 242,
+        "right": 840
+      },
+      "paperScroll": {
+        "width": 598,
+        "clientWidth": 598,
+        "scrollWidth": 598
+      },
+      "editor": {
+        "width": 538,
+        "left": 272,
+        "right": 810
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 33,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 6,
+        "charsPerLine": 31.166666666666668,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 5,
+        "charsPerLine": 65.6,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 598,
+        "height": 68,
+        "compact": true,
+        "formatToggleVisible": true,
+        "barFormatButtons": 7,
+        "barEndButtons": 4,
+        "menuItems": 11,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 840,
+        "right": 1180
+      },
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏展开·按实现",
+      "forcedDock": null,
+      "naturalDock": "docked"
+    },
+    {
+      "viewport": 1180,
+      "dock": "docked",
+      "agent": "right",
+      "padRight": "340px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 242,
+      "noSidebar": false,
+      "main": {
+        "width": 598,
+        "left": 242,
+        "right": 840
+      },
+      "paperScroll": {
+        "width": 598,
+        "clientWidth": 598,
+        "scrollWidth": 598
+      },
+      "editor": {
+        "width": 538,
+        "left": 272,
+        "right": 810
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 33,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 6,
+        "charsPerLine": 31.166666666666668,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 5,
+        "charsPerLine": 65.6,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 598,
+        "height": 68,
+        "compact": true,
+        "formatToggleVisible": true,
+        "barFormatButtons": 7,
+        "barEndButtons": 4,
+        "menuItems": 11,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 840,
+        "right": 1180
+      },
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏展开·强制 docked",
+      "forcedDock": "docked",
+      "naturalDock": "docked"
+    },
+    {
+      "viewport": 1180,
+      "dock": "floating",
+      "agent": "right",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 242,
+      "noSidebar": false,
+      "main": {
+        "width": 938,
+        "left": 242,
+        "right": 1180
+      },
+      "paperScroll": {
+        "width": 938,
+        "clientWidth": 938,
+        "scrollWidth": 938
+      },
+      "editor": {
+        "width": 780,
+        "left": 321,
+        "right": 1101
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 938,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 840,
+        "right": 1180
+      },
+      "panelCoversEditor": 261,
+      "panelCoversToolbar": 340,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏展开·强制 floating",
+      "forcedDock": "floating",
+      "naturalDock": "docked"
+    },
+    {
+      "viewport": 1180,
+      "dock": "docked",
+      "agent": "right",
+      "padRight": "340px",
+      "padLeft": "0px",
+      "sidebarVisible": false,
+      "sidebarWidth": 0,
+      "noSidebar": true,
+      "main": {
+        "width": 840,
+        "left": 0,
+        "right": 840
+      },
+      "paperScroll": {
+        "width": 840,
+        "clientWidth": 840,
+        "scrollWidth": 840
+      },
+      "editor": {
+        "width": 780,
+        "left": 30,
+        "right": 810
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 840,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 840,
+        "right": 1180
+      },
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏收起·按实现",
+      "forcedDock": null,
+      "naturalDock": "docked"
+    },
+    {
+      "viewport": 1180,
+      "dock": "docked",
+      "agent": "right",
+      "padRight": "340px",
+      "padLeft": "0px",
+      "sidebarVisible": false,
+      "sidebarWidth": 0,
+      "noSidebar": true,
+      "main": {
+        "width": 840,
+        "left": 0,
+        "right": 840
+      },
+      "paperScroll": {
+        "width": 840,
+        "clientWidth": 840,
+        "scrollWidth": 840
+      },
+      "editor": {
+        "width": 780,
+        "left": 30,
+        "right": 810
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 840,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 840,
+        "right": 1180
+      },
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏收起·强制 docked",
+      "forcedDock": "docked",
+      "naturalDock": "docked"
+    },
+    {
+      "viewport": 1180,
+      "dock": "floating",
+      "agent": "right",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": false,
+      "sidebarWidth": 0,
+      "noSidebar": true,
+      "main": {
+        "width": 1180,
+        "left": 0,
+        "right": 1180
+      },
+      "paperScroll": {
+        "width": 1180,
+        "clientWidth": 1180,
+        "scrollWidth": 1180
+      },
+      "editor": {
+        "width": 780,
+        "left": 200,
+        "right": 980
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 1180,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 840,
+        "right": 1180
+      },
+      "panelCoversEditor": 140,
+      "panelCoversToolbar": 340,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏收起·强制 floating",
+      "forcedDock": "floating",
+      "naturalDock": "docked"
+    },
+    {
+      "viewport": 1200,
+      "dock": "docked",
+      "agent": "hidden",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 242,
+      "noSidebar": false,
+      "main": {
+        "width": 958,
+        "left": 242,
+        "right": 1200
+      },
+      "paperScroll": {
+        "width": 958,
+        "clientWidth": 958,
+        "scrollWidth": 958
+      },
+      "editor": {
+        "width": 780,
+        "left": 331,
+        "right": 1111
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 958,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": null,
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "基线（面板收起·侧栏展开）",
+      "forcedDock": null,
+      "naturalDock": "docked"
+    },
+    {
+      "viewport": 1200,
+      "dock": "docked",
+      "agent": "right",
+      "padRight": "340px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 242,
+      "noSidebar": false,
+      "main": {
+        "width": 618,
+        "left": 242,
+        "right": 860
+      },
+      "paperScroll": {
+        "width": 618,
+        "clientWidth": 618,
+        "scrollWidth": 618
+      },
+      "editor": {
+        "width": 558,
+        "left": 272,
+        "right": 830
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 34,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 6,
+        "charsPerLine": 31.166666666666668,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 5,
+        "charsPerLine": 65.6,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 618,
+        "height": 68,
+        "compact": true,
+        "formatToggleVisible": true,
+        "barFormatButtons": 7,
+        "barEndButtons": 4,
+        "menuItems": 11,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 860,
+        "right": 1200
+      },
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏展开·按实现",
+      "forcedDock": null,
+      "naturalDock": "docked"
+    },
+    {
+      "viewport": 1200,
+      "dock": "docked",
+      "agent": "right",
+      "padRight": "340px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 242,
+      "noSidebar": false,
+      "main": {
+        "width": 618,
+        "left": 242,
+        "right": 860
+      },
+      "paperScroll": {
+        "width": 618,
+        "clientWidth": 618,
+        "scrollWidth": 618
+      },
+      "editor": {
+        "width": 558,
+        "left": 272,
+        "right": 830
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 34,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 6,
+        "charsPerLine": 31.166666666666668,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 5,
+        "charsPerLine": 65.6,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 618,
+        "height": 68,
+        "compact": true,
+        "formatToggleVisible": true,
+        "barFormatButtons": 7,
+        "barEndButtons": 4,
+        "menuItems": 11,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 860,
+        "right": 1200
+      },
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏展开·强制 docked",
+      "forcedDock": "docked",
+      "naturalDock": "docked"
+    },
+    {
+      "viewport": 1200,
+      "dock": "floating",
+      "agent": "right",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 242,
+      "noSidebar": false,
+      "main": {
+        "width": 958,
+        "left": 242,
+        "right": 1200
+      },
+      "paperScroll": {
+        "width": 958,
+        "clientWidth": 958,
+        "scrollWidth": 958
+      },
+      "editor": {
+        "width": 780,
+        "left": 331,
+        "right": 1111
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 958,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 860,
+        "right": 1200
+      },
+      "panelCoversEditor": 251,
+      "panelCoversToolbar": 340,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏展开·强制 floating",
+      "forcedDock": "floating",
+      "naturalDock": "docked"
+    },
+    {
+      "viewport": 1200,
+      "dock": "docked",
+      "agent": "right",
+      "padRight": "340px",
+      "padLeft": "0px",
+      "sidebarVisible": false,
+      "sidebarWidth": 0,
+      "noSidebar": true,
+      "main": {
+        "width": 860,
+        "left": 0,
+        "right": 860
+      },
+      "paperScroll": {
+        "width": 860,
+        "clientWidth": 860,
+        "scrollWidth": 860
+      },
+      "editor": {
+        "width": 780,
+        "left": 40,
+        "right": 820
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 860,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 860,
+        "right": 1200
+      },
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏收起·按实现",
+      "forcedDock": null,
+      "naturalDock": "docked"
+    },
+    {
+      "viewport": 1200,
+      "dock": "docked",
+      "agent": "right",
+      "padRight": "340px",
+      "padLeft": "0px",
+      "sidebarVisible": false,
+      "sidebarWidth": 0,
+      "noSidebar": true,
+      "main": {
+        "width": 860,
+        "left": 0,
+        "right": 860
+      },
+      "paperScroll": {
+        "width": 860,
+        "clientWidth": 860,
+        "scrollWidth": 860
+      },
+      "editor": {
+        "width": 780,
+        "left": 40,
+        "right": 820
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 860,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 860,
+        "right": 1200
+      },
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏收起·强制 docked",
+      "forcedDock": "docked",
+      "naturalDock": "docked"
+    },
+    {
+      "viewport": 1200,
+      "dock": "floating",
+      "agent": "right",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": false,
+      "sidebarWidth": 0,
+      "noSidebar": true,
+      "main": {
+        "width": 1200,
+        "left": 0,
+        "right": 1200
+      },
+      "paperScroll": {
+        "width": 1200,
+        "clientWidth": 1200,
+        "scrollWidth": 1200
+      },
+      "editor": {
+        "width": 780,
+        "left": 210,
+        "right": 990
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 1200,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 860,
+        "right": 1200
+      },
+      "panelCoversEditor": 130,
+      "panelCoversToolbar": 340,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏收起·强制 floating",
+      "forcedDock": "floating",
+      "naturalDock": "docked"
+    },
+    {
+      "viewport": 1250,
+      "dock": "docked",
+      "agent": "hidden",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 242,
+      "noSidebar": false,
+      "main": {
+        "width": 1008,
+        "left": 242,
+        "right": 1250
+      },
+      "paperScroll": {
+        "width": 1008,
+        "clientWidth": 1008,
+        "scrollWidth": 1008
+      },
+      "editor": {
+        "width": 780,
+        "left": 356,
+        "right": 1136
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 1008,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": null,
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "基线（面板收起·侧栏展开）",
+      "forcedDock": null,
+      "naturalDock": "docked"
+    },
+    {
+      "viewport": 1250,
+      "dock": "docked",
+      "agent": "right",
+      "padRight": "340px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 242,
+      "noSidebar": false,
+      "main": {
+        "width": 668,
+        "left": 242,
+        "right": 910
+      },
+      "paperScroll": {
+        "width": 668,
+        "clientWidth": 668,
+        "scrollWidth": 668
+      },
+      "editor": {
+        "width": 608,
+        "left": 272,
+        "right": 880
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 38,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 5,
+        "charsPerLine": 37.4,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 5,
+        "charsPerLine": 65.6,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 668,
+        "height": 68,
+        "compact": true,
+        "formatToggleVisible": true,
+        "barFormatButtons": 7,
+        "barEndButtons": 4,
+        "menuItems": 11,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 910,
+        "right": 1250
+      },
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏展开·按实现",
+      "forcedDock": null,
+      "naturalDock": "docked"
+    },
+    {
+      "viewport": 1250,
+      "dock": "docked",
+      "agent": "right",
+      "padRight": "340px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 242,
+      "noSidebar": false,
+      "main": {
+        "width": 668,
+        "left": 242,
+        "right": 910
+      },
+      "paperScroll": {
+        "width": 668,
+        "clientWidth": 668,
+        "scrollWidth": 668
+      },
+      "editor": {
+        "width": 608,
+        "left": 272,
+        "right": 880
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 38,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 5,
+        "charsPerLine": 37.4,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 5,
+        "charsPerLine": 65.6,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 668,
+        "height": 68,
+        "compact": true,
+        "formatToggleVisible": true,
+        "barFormatButtons": 7,
+        "barEndButtons": 4,
+        "menuItems": 11,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 910,
+        "right": 1250
+      },
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏展开·强制 docked",
+      "forcedDock": "docked",
+      "naturalDock": "docked"
+    },
+    {
+      "viewport": 1250,
+      "dock": "floating",
+      "agent": "right",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 242,
+      "noSidebar": false,
+      "main": {
+        "width": 1008,
+        "left": 242,
+        "right": 1250
+      },
+      "paperScroll": {
+        "width": 1008,
+        "clientWidth": 1008,
+        "scrollWidth": 1008
+      },
+      "editor": {
+        "width": 780,
+        "left": 356,
+        "right": 1136
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 1008,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 910,
+        "right": 1250
+      },
+      "panelCoversEditor": 226,
+      "panelCoversToolbar": 340,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏展开·强制 floating",
+      "forcedDock": "floating",
+      "naturalDock": "docked"
+    },
+    {
+      "viewport": 1250,
+      "dock": "docked",
+      "agent": "right",
+      "padRight": "340px",
+      "padLeft": "0px",
+      "sidebarVisible": false,
+      "sidebarWidth": 0,
+      "noSidebar": true,
+      "main": {
+        "width": 910,
+        "left": 0,
+        "right": 910
+      },
+      "paperScroll": {
+        "width": 910,
+        "clientWidth": 910,
+        "scrollWidth": 910
+      },
+      "editor": {
+        "width": 780,
+        "left": 65,
+        "right": 845
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 910,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 910,
+        "right": 1250
+      },
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏收起·按实现",
+      "forcedDock": null,
+      "naturalDock": "docked"
+    },
+    {
+      "viewport": 1250,
+      "dock": "docked",
+      "agent": "right",
+      "padRight": "340px",
+      "padLeft": "0px",
+      "sidebarVisible": false,
+      "sidebarWidth": 0,
+      "noSidebar": true,
+      "main": {
+        "width": 910,
+        "left": 0,
+        "right": 910
+      },
+      "paperScroll": {
+        "width": 910,
+        "clientWidth": 910,
+        "scrollWidth": 910
+      },
+      "editor": {
+        "width": 780,
+        "left": 65,
+        "right": 845
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 910,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 910,
+        "right": 1250
+      },
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏收起·强制 docked",
+      "forcedDock": "docked",
+      "naturalDock": "docked"
+    },
+    {
+      "viewport": 1250,
+      "dock": "floating",
+      "agent": "right",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": false,
+      "sidebarWidth": 0,
+      "noSidebar": true,
+      "main": {
+        "width": 1250,
+        "left": 0,
+        "right": 1250
+      },
+      "paperScroll": {
+        "width": 1250,
+        "clientWidth": 1250,
+        "scrollWidth": 1250
+      },
+      "editor": {
+        "width": 780,
+        "left": 235,
+        "right": 1015
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 1250,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 910,
+        "right": 1250
+      },
+      "panelCoversEditor": 105,
+      "panelCoversToolbar": 340,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏收起·强制 floating",
+      "forcedDock": "floating",
+      "naturalDock": "docked"
+    },
+    {
+      "viewport": 1280,
+      "dock": "docked",
+      "agent": "hidden",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 242,
+      "noSidebar": false,
+      "main": {
+        "width": 1038,
+        "left": 242,
+        "right": 1280
+      },
+      "paperScroll": {
+        "width": 1038,
+        "clientWidth": 1038,
+        "scrollWidth": 1038
+      },
+      "editor": {
+        "width": 780,
+        "left": 371,
+        "right": 1151
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 1038,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": null,
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "基线（面板收起·侧栏展开）",
+      "forcedDock": null,
+      "naturalDock": "docked"
+    },
+    {
+      "viewport": 1280,
+      "dock": "docked",
+      "agent": "right",
+      "padRight": "340px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 242,
+      "noSidebar": false,
+      "main": {
+        "width": 698,
+        "left": 242,
+        "right": 940
+      },
+      "paperScroll": {
+        "width": 698,
+        "clientWidth": 698,
+        "scrollWidth": 698
+      },
+      "editor": {
+        "width": 638,
+        "left": 272,
+        "right": 910
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 39,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 5,
+        "charsPerLine": 37.4,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 698,
+        "height": 68,
+        "compact": true,
+        "formatToggleVisible": true,
+        "barFormatButtons": 7,
+        "barEndButtons": 4,
+        "menuItems": 11,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 940,
+        "right": 1280
+      },
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏展开·按实现",
+      "forcedDock": null,
+      "naturalDock": "docked"
+    },
+    {
+      "viewport": 1280,
+      "dock": "docked",
+      "agent": "right",
+      "padRight": "340px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 242,
+      "noSidebar": false,
+      "main": {
+        "width": 698,
+        "left": 242,
+        "right": 940
+      },
+      "paperScroll": {
+        "width": 698,
+        "clientWidth": 698,
+        "scrollWidth": 698
+      },
+      "editor": {
+        "width": 638,
+        "left": 272,
+        "right": 910
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 39,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 5,
+        "charsPerLine": 37.4,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 698,
+        "height": 68,
+        "compact": true,
+        "formatToggleVisible": true,
+        "barFormatButtons": 7,
+        "barEndButtons": 4,
+        "menuItems": 11,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 940,
+        "right": 1280
+      },
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏展开·强制 docked",
+      "forcedDock": "docked",
+      "naturalDock": "docked"
+    },
+    {
+      "viewport": 1280,
+      "dock": "floating",
+      "agent": "right",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 242,
+      "noSidebar": false,
+      "main": {
+        "width": 1038,
+        "left": 242,
+        "right": 1280
+      },
+      "paperScroll": {
+        "width": 1038,
+        "clientWidth": 1038,
+        "scrollWidth": 1038
+      },
+      "editor": {
+        "width": 780,
+        "left": 371,
+        "right": 1151
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 1038,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 940,
+        "right": 1280
+      },
+      "panelCoversEditor": 211,
+      "panelCoversToolbar": 340,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏展开·强制 floating",
+      "forcedDock": "floating",
+      "naturalDock": "docked"
+    },
+    {
+      "viewport": 1280,
+      "dock": "docked",
+      "agent": "right",
+      "padRight": "340px",
+      "padLeft": "0px",
+      "sidebarVisible": false,
+      "sidebarWidth": 0,
+      "noSidebar": true,
+      "main": {
+        "width": 940,
+        "left": 0,
+        "right": 940
+      },
+      "paperScroll": {
+        "width": 940,
+        "clientWidth": 940,
+        "scrollWidth": 940
+      },
+      "editor": {
+        "width": 780,
+        "left": 80,
+        "right": 860
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 940,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 940,
+        "right": 1280
+      },
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏收起·按实现",
+      "forcedDock": null,
+      "naturalDock": "docked"
+    },
+    {
+      "viewport": 1280,
+      "dock": "docked",
+      "agent": "right",
+      "padRight": "340px",
+      "padLeft": "0px",
+      "sidebarVisible": false,
+      "sidebarWidth": 0,
+      "noSidebar": true,
+      "main": {
+        "width": 940,
+        "left": 0,
+        "right": 940
+      },
+      "paperScroll": {
+        "width": 940,
+        "clientWidth": 940,
+        "scrollWidth": 940
+      },
+      "editor": {
+        "width": 780,
+        "left": 80,
+        "right": 860
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 940,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 940,
+        "right": 1280
+      },
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏收起·强制 docked",
+      "forcedDock": "docked",
+      "naturalDock": "docked"
+    },
+    {
+      "viewport": 1280,
+      "dock": "floating",
+      "agent": "right",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": false,
+      "sidebarWidth": 0,
+      "noSidebar": true,
+      "main": {
+        "width": 1280,
+        "left": 0,
+        "right": 1280
+      },
+      "paperScroll": {
+        "width": 1280,
+        "clientWidth": 1280,
+        "scrollWidth": 1280
+      },
+      "editor": {
+        "width": 780,
+        "left": 250,
+        "right": 1030
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 1280,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 940,
+        "right": 1280
+      },
+      "panelCoversEditor": 90,
+      "panelCoversToolbar": 340,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏收起·强制 floating",
+      "forcedDock": "floating",
+      "naturalDock": "docked"
+    },
+    {
+      "viewport": 1440,
+      "dock": "docked",
+      "agent": "hidden",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 242,
+      "noSidebar": false,
+      "main": {
+        "width": 1198,
+        "left": 242,
+        "right": 1440
+      },
+      "paperScroll": {
+        "width": 1198,
+        "clientWidth": 1198,
+        "scrollWidth": 1198
+      },
+      "editor": {
+        "width": 780,
+        "left": 451,
+        "right": 1231
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 1198,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": null,
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "基线（面板收起·侧栏展开）",
+      "forcedDock": null,
+      "naturalDock": "docked"
+    },
+    {
+      "viewport": 1440,
+      "dock": "docked",
+      "agent": "right",
+      "padRight": "340px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 242,
+      "noSidebar": false,
+      "main": {
+        "width": 858,
+        "left": 242,
+        "right": 1100
+      },
+      "paperScroll": {
+        "width": 858,
+        "clientWidth": 858,
+        "scrollWidth": 858
+      },
+      "editor": {
+        "width": 780,
+        "left": 281,
+        "right": 1061
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 858,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 1100,
+        "right": 1440
+      },
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏展开·按实现",
+      "forcedDock": null,
+      "naturalDock": "docked"
+    },
+    {
+      "viewport": 1440,
+      "dock": "docked",
+      "agent": "right",
+      "padRight": "340px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 242,
+      "noSidebar": false,
+      "main": {
+        "width": 858,
+        "left": 242,
+        "right": 1100
+      },
+      "paperScroll": {
+        "width": 858,
+        "clientWidth": 858,
+        "scrollWidth": 858
+      },
+      "editor": {
+        "width": 780,
+        "left": 281,
+        "right": 1061
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 858,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 1100,
+        "right": 1440
+      },
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏展开·强制 docked",
+      "forcedDock": "docked",
+      "naturalDock": "docked"
+    },
+    {
+      "viewport": 1440,
+      "dock": "floating",
+      "agent": "right",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": true,
+      "sidebarWidth": 242,
+      "noSidebar": false,
+      "main": {
+        "width": 1198,
+        "left": 242,
+        "right": 1440
+      },
+      "paperScroll": {
+        "width": 1198,
+        "clientWidth": 1198,
+        "scrollWidth": 1198
+      },
+      "editor": {
+        "width": 780,
+        "left": 451,
+        "right": 1231
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 1198,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 1100,
+        "right": 1440
+      },
+      "panelCoversEditor": 131,
+      "panelCoversToolbar": 340,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏展开·强制 floating",
+      "forcedDock": "floating",
+      "naturalDock": "docked"
+    },
+    {
+      "viewport": 1440,
+      "dock": "docked",
+      "agent": "right",
+      "padRight": "340px",
+      "padLeft": "0px",
+      "sidebarVisible": false,
+      "sidebarWidth": 0,
+      "noSidebar": true,
+      "main": {
+        "width": 1100,
+        "left": 0,
+        "right": 1100
+      },
+      "paperScroll": {
+        "width": 1100,
+        "clientWidth": 1100,
+        "scrollWidth": 1100
+      },
+      "editor": {
+        "width": 780,
+        "left": 160,
+        "right": 940
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 1100,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 1100,
+        "right": 1440
+      },
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏收起·按实现",
+      "forcedDock": null,
+      "naturalDock": "docked"
+    },
+    {
+      "viewport": 1440,
+      "dock": "docked",
+      "agent": "right",
+      "padRight": "340px",
+      "padLeft": "0px",
+      "sidebarVisible": false,
+      "sidebarWidth": 0,
+      "noSidebar": true,
+      "main": {
+        "width": 1100,
+        "left": 0,
+        "right": 1100
+      },
+      "paperScroll": {
+        "width": 1100,
+        "clientWidth": 1100,
+        "scrollWidth": 1100
+      },
+      "editor": {
+        "width": 780,
+        "left": 160,
+        "right": 940
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 1100,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 1100,
+        "right": 1440
+      },
+      "panelCoversEditor": 0,
+      "panelCoversToolbar": 0,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏收起·强制 docked",
+      "forcedDock": "docked",
+      "naturalDock": "docked"
+    },
+    {
+      "viewport": 1440,
+      "dock": "floating",
+      "agent": "right",
+      "padRight": "0px",
+      "padLeft": "0px",
+      "sidebarVisible": false,
+      "sidebarWidth": 0,
+      "noSidebar": true,
+      "main": {
+        "width": 1440,
+        "left": 0,
+        "right": 1440
+      },
+      "paperScroll": {
+        "width": 1440,
+        "clientWidth": 1440,
+        "scrollWidth": 1440
+      },
+      "editor": {
+        "width": 780,
+        "left": 330,
+        "right": 1110
+      },
+      "cjkCharWidth": 16,
+      "cjkCharsPerLineEstimate": 48,
+      "cjkParagraph": {
+        "chars": 187,
+        "lines": 4,
+        "charsPerLine": 46.75,
+        "ratio": 0.9144385026737968,
+        "cls": "block paragraph",
+        "head": "写作软件的可读性很少由单个数值决"
+      },
+      "latinParagraph": {
+        "chars": 328,
+        "lines": 4,
+        "charsPerLine": 82,
+        "ratio": 0,
+        "cls": "block paragraph",
+        "head": "Readability in a"
+      },
+      "toolbar": {
+        "width": 1440,
+        "height": 68,
+        "compact": false,
+        "formatToggleVisible": false,
+        "barFormatButtons": 17,
+        "barEndButtons": 4,
+        "menuItems": 0,
+        "rows": 1,
+        "clipped": [],
+        "overlaps": 0,
+        "overlapPairs": [],
+        "horizontalOverflow": 0,
+        "formatMenuOpen": false,
+        "moreMenuOpen": false,
+        "toolbarEndButtons": [
+          "focus-toggle",
+          "find-toggle",
+          "source-toggle",
+          "more-toggle"
+        ]
+      },
+      "panel": {
+        "width": 340,
+        "left": 1100,
+        "right": 1440
+      },
+      "panelCoversEditor": 10,
+      "panelCoversToolbar": 340,
+      "blocksOverflowing": [],
+      "label": "面板并排·侧栏收起·强制 floating",
+      "forcedDock": "floating",
+      "naturalDock": "docked"
+    }
+  ],
+  "screenshots": [
+    "1024-natural-floating.png",
+    "1024-docked.png",
+    "1024-floating.png",
+    "1180-natural-docked.png",
+    "1180-docked.png",
+    "1180-floating.png",
+    "1280-natural-docked.png",
+    "1280-docked.png",
+    "1280-floating.png",
+    "1440-natural-docked.png",
+    "1440-docked.png",
+    "1440-floating.png"
+  ],
+  "pageErrors": []
+}
