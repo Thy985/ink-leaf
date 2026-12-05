@@ -191,6 +191,13 @@ function createAIPanel() {
           <label><input type="checkbox" id="ai-task-scope-folders"> 已导入文件夹</label>
         </div>
         <div class="ai-context-notice">Agent 只读取所选范围、只提出修改建议，不会直接改文档；进行中可随时中断。勾选「当前文档」时，文档正文（超长只发送开头）与文件名会发送到已配置的 AI 服务；勾选「已导入文件夹」时按需检索文件夹里的 Markdown 片段</div>
+        <div class="ai-task-history" id="ai-task-history-wrap" hidden>
+          <div class="ai-task-history-head">
+            <span class="ai-task-history-label">历史任务</span>
+            <input type="search" id="ai-task-search" placeholder="搜索历史…" aria-label="搜索任务历史">
+          </div>
+          <ul class="ai-task-history-list" id="ai-task-history"></ul>
+        </div>
       </div>
       <div class="ai-tab-page" data-page="analysis">
         <div class="ai-analysis-stale" id="ai-analysis-stale" hidden>
@@ -225,6 +232,13 @@ function createAIPanel() {
   // 事件流只在桌面端存在；Web/Android 的面板是空态壳，不订阅。
   // 订阅在应用生命周期内只做一次、面板不重建，所以不留存取消订阅函数；若将来面板可销毁，这里要补。
   if (typeof window.desktop?.ai?.onTaskEvent === 'function') window.desktop.ai.onTaskEvent(handleAITaskEvent);
+  // 任务历史（条目 22）：只在桌面端存在；Web / Android 的面板是空态壳，没有 taskList。
+  if (typeof window.desktop?.ai?.taskList === 'function') {
+    panel.querySelector('#ai-task-search')?.addEventListener('input', () => renderTaskHistory());
+    panel.querySelector('#ai-task-history')?.addEventListener('click', onTaskHistoryClick);
+    if (typeof window.desktop.ai.onTaskChanged === 'function') window.desktop.ai.onTaskChanged(() => refreshTaskHistory());
+    refreshTaskHistory();
+  }
   panel.querySelector('[data-tab="analysis"]').onclick = () => switchAITab('analysis');
   panel.querySelector('#ai-send').onclick = () => sendAIQuestion();
   panel.querySelector('#ai-question').addEventListener('keydown', (e) => { if (e.key === 'Enter') sendAIQuestion(); });
@@ -989,6 +1003,9 @@ function finishAITaskUI(task, state, status, text) {
   const textEl = run.querySelector('#ai-task-text');
   if (textEl && text) textEl.innerHTML = escapeHtml(text).replace(/\n/g, '<br>');
   run.closest('.ai-messages').scrollTop = run.closest('.ai-messages').scrollHeight;
+  // 主进程在发终态事件前已经落盘，这里刷新拿到的就是终态；用户主动中断的
+  // 情况可能还停在 running，随后的 ai:task:changed 会再刷一次。
+  refreshTaskHistory();
 }
 
 // 用户点「中断」或切文档：UI 立刻标记，再通知主进程 abort。之后到达的 cancelled 事件因 aiTask 已清空而被丢弃。
@@ -1000,6 +1017,184 @@ function cancelAITask(reason) {
   try {
     window.desktop?.ai?.taskCancel?.(task.id);
   } catch { /* 主进程侧任务已结束：中断等于空操作 */ }
+}
+
+// --- 任务历史（条目 22）-----------------------------------------------------------------
+// 历史是全局的：不随文档切换重建，只在面板打开、任务终态、收到 ai:task:changed 时刷新。
+
+let aiTaskHistory = [];
+let aiTaskHistoryBusy = false;
+// 刷新期间来的 changed 不能丢：任务终态与用户操作可能挨得很近。
+let aiTaskHistoryDirty = false;
+// 删除确认的计时器按任务 id 存：重绘会把按钮换成新节点，挂在 dataset 上的 id 就管不到旧计时器了。
+const taskDeleteTimers = new Map();
+
+const TASK_STATUS_LABELS = { done: '已完成', cancelled: '已中断', error: '失败', running: '进行中' };
+
+function taskHistoryAvailable() { return typeof window.desktop?.ai?.taskList === 'function'; }
+
+async function refreshTaskHistory() {
+  if (!taskHistoryAvailable()) return;
+  if (aiTaskHistoryBusy) { aiTaskHistoryDirty = true; return; }
+  aiTaskHistoryBusy = true;
+  try {
+    const result = await window.desktop.ai.taskList();
+    if (result?.ok && Array.isArray(result.tasks)) {
+      aiTaskHistory = result.tasks;
+      renderTaskHistory();
+    }
+  } catch { /* 历史读不到不影响任务本身 */ }
+  finally {
+    aiTaskHistoryBusy = false;
+    if (aiTaskHistoryDirty) { aiTaskHistoryDirty = false; refreshTaskHistory(); }
+  }
+}
+
+function formatTaskTime(value) {
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  const pad = (n) => String(n).padStart(2, '0');
+  return `${pad(date.getMonth() + 1)}-${pad(date.getDate())} ${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+// 属性值要转引号：escapeHtml 走 textContent，不转 "。
+function escapeAttr(text) { return escapeHtml(String(text ?? '')).replace(/"/g, '&quot;'); }
+
+function taskHistoryItem(task) {
+  const steps = Array.isArray(task.steps) ? task.steps : [];
+  const baseName = (value) => String(value || '').split(/[\\/]/).filter(Boolean).pop() || '';
+  // 归属优先显示文件夹名：同一文件夹里可能有多个同名文档，路径全量放 title。
+  const place = baseName(task.folderPath) || baseName(task.documentPath);
+  const meta = [
+    TASK_STATUS_LABELS[task.status] || task.status,
+    formatTaskTime(task.createdAt),
+    steps.length ? `${steps.length} 步` : '',
+    task.proposalCount ? `${task.proposalCount} 条建议` : '',
+    place,
+  ].filter(Boolean).map(escapeHtml).join(' · ');
+  const stepItems = steps.map((step) => {
+    const outcome = step.outcome === 'ok' ? '' : ` · ${step.outcome === 'rejected' ? '被拒绝' : '失败'}`;
+    const count = Number.isInteger(step.resultCount) ? ` · ${step.resultCount} 条` : '';
+    const duration = Number.isFinite(step.durationMs) ? ` · ${formatDuration(step.durationMs)}` : '';
+    return `<li>第 ${step.stepIndex + 1} 步 · ${escapeHtml(step.label || step.toolName)}${step.target ? ` · ${escapeHtml(step.target)}` : ''}${duration}${count}${outcome}</li>`;
+  }).join('');
+  // 进行中的任务不给重命名 / 删除：删掉记录不会中断运行，用户会误以为任务已停。
+  const actions = task.status === 'running'
+    ? '<button type="button" data-task-action="toggle" aria-expanded="false">详情</button>'
+    : `<button type="button" data-task-action="toggle" aria-expanded="false">详情</button>
+      <button type="button" data-task-action="rename">重命名</button>
+      <button type="button" data-task-action="delete">删除</button>`;
+  return `<li class="ai-task-history-item" data-task-id="${escapeAttr(task.id)}" data-status="${escapeAttr(task.status)}">
+    <div class="ai-task-history-row">
+      <span class="ai-task-history-title" title="${escapeAttr(task.documentPath ? `${task.goal}\n${task.documentPath}` : task.goal)}">${escapeHtml(task.title)}</span>
+      <span class="ai-task-history-meta">${meta}</span>
+    </div>
+    <div class="ai-task-history-actions">${actions}</div>
+    <div class="ai-task-history-detail" hidden>
+      <p class="ai-task-history-goal">${escapeHtml(task.goal)}</p>
+      ${stepItems ? `<ol class="ai-trace-list">${stepItems}</ol>` : '<p class="ai-task-history-nosteps">没有记录的步骤</p>'}
+      ${task.summary ? `<p class="ai-task-history-summary">${escapeHtml(task.summary)}</p>` : ''}
+    </div>
+  </li>`;
+}
+
+function renderTaskHistory() {
+  const wrap = document.getElementById('ai-task-history-wrap');
+  const list = document.getElementById('ai-task-history');
+  if (!wrap || !list) return;
+  // 重绘后「确认删除」的视觉状态无法延续，对应计时器也一并作废。
+  for (const timer of taskDeleteTimers.values()) clearTimeout(timer);
+  taskDeleteTimers.clear();
+  wrap.hidden = aiTaskHistory.length === 0;
+  if (!aiTaskHistory.length) { list.innerHTML = ''; return; }
+  const keyword = (document.getElementById('ai-task-search')?.value || '').trim().toLowerCase();
+  const tasks = keyword ? aiTaskHistory.filter((task) => {
+    const haystack = [task.title, task.goal, task.summary, ...(task.steps || []).flatMap((step) => [step.label, step.target])];
+    return haystack.filter(Boolean).join('\n').toLowerCase().includes(keyword);
+  }) : aiTaskHistory;
+  list.innerHTML = tasks.length ? tasks.map(taskHistoryItem).join('') : '<li class="ai-task-history-empty">没有匹配的历史任务</li>';
+}
+
+function onTaskHistoryClick(event) {
+  const button = event.target.closest('button[data-task-action]');
+  if (!button) return;
+  const li = button.closest('[data-task-id]');
+  const task = aiTaskHistory.find((item) => item.id === li?.dataset.taskId);
+  if (!task) return;
+  if (button.dataset.taskAction === 'toggle') {
+    const detail = li.querySelector('.ai-task-history-detail');
+    if (!detail) return;
+    detail.hidden = !detail.hidden;
+    button.setAttribute('aria-expanded', String(!detail.hidden));
+    button.textContent = detail.hidden ? '详情' : '收起';
+  } else if (button.dataset.taskAction === 'rename') {
+    beginTaskRename(li, task);
+  } else if (button.dataset.taskAction === 'delete') {
+    requestTaskDelete(li, task, button);
+  }
+}
+
+// 行内重命名：Enter 提交、Esc 取消、失焦提交。settled 防止 Esc 之后的 blur 再提交一次。
+function beginTaskRename(li, task) {
+  const title = li.querySelector('.ai-task-history-title');
+  if (!title || li.querySelector('.ai-task-rename')) return;
+  const input = document.createElement('input');
+  input.type = 'text';
+  input.className = 'ai-task-rename';
+  input.value = task.title;
+  input.maxLength = 80;
+  input.setAttribute('aria-label', '任务标题');
+  title.replaceWith(input);
+  input.focus();
+  input.select();
+  let settled = false;
+  const finish = async (commit) => {
+    if (settled) return;
+    settled = true;
+    const value = input.value.trim();
+    if (!commit || !value || value === task.title) { renderTaskHistory(); return; }
+    try {
+      const result = await window.desktop.ai.taskRename(task.id, value);
+      if (result?.ok && Array.isArray(result.tasks)) aiTaskHistory = result.tasks;
+      else toast(result?.message || '重命名失败');
+    } catch (error) { toast(friendlyError(error, '重命名失败')); }
+    renderTaskHistory();
+  };
+  input.addEventListener('keydown', (event) => {
+    // 输入法组合态的回车是「上屏」，不是提交；此时 input.value 还可能是拼音串。
+    if (event.isComposing || event.keyCode === 229) return;
+    if (event.key === 'Enter') { event.preventDefault(); finish(true); }
+    else if (event.key === 'Escape') { event.preventDefault(); finish(false); }
+  });
+  input.addEventListener('blur', () => finish(true));
+}
+
+// 删除不弹 confirm()：第一次点变成「确认删除」，4 秒内不再点就复原。
+function requestTaskDelete(li, task, button) {
+  if (button.dataset.confirm !== '1') {
+    const previous = taskDeleteTimers.get(task.id);
+    if (previous) clearTimeout(previous);
+    button.dataset.confirm = '1';
+    button.textContent = '确认删除';
+    button.classList.add('is-confirm');
+    taskDeleteTimers.set(task.id, setTimeout(() => {
+      taskDeleteTimers.delete(task.id);
+      button.dataset.confirm = '';
+      button.textContent = '删除';
+      button.classList.remove('is-confirm');
+    }, 4000));
+    return;
+  }
+  const timer = taskDeleteTimers.get(task.id);
+  if (timer) { clearTimeout(timer); taskDeleteTimers.delete(task.id); }
+  (async () => {
+    try {
+      const result = await window.desktop.ai.taskDelete(task.id);
+      if (result?.ok && Array.isArray(result.tasks)) aiTaskHistory = result.tasks;
+      else toast(result?.message || '删除失败');
+    } catch (error) { toast(friendlyError(error, '删除失败')); }
+    renderTaskHistory();
+  })();
 }
 
 function handleAITaskEvent(event) {

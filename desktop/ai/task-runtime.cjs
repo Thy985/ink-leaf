@@ -59,9 +59,20 @@ function boundedString(value, max, field) {
   if (value.length > max) throw new Error(`任务事件字段过长：${field}`);
   return value;
 }
+// 展示类字段（toolName / label / target / reason）超长是常态，不是错误：
+// harness 会把完整路径塞进 target，路径一长就超 100。这里截断而不是抛错——
+// 校验层比生产者更严，代价是整个 done 事件被丢掉，面板永久停在「进行中」、提案卡不出现。
+function clippedString(value, max, field) {
+  if (typeof value !== 'string') throw new Error(`任务事件字段无效：${field}`);
+  return value.length > max ? value.slice(0, max) : value;
+}
 function optionalString(value, max, field) {
   if (value === undefined || value === null) return undefined;
   return boundedString(value, max, field);
+}
+function optionalClipped(value, max, field) {
+  if (value === undefined || value === null) return undefined;
+  return clippedString(value, max, field);
 }
 function nonNegInteger(value, field) {
   if (!Number.isInteger(value) || value < 0 || value > Number.MAX_SAFE_INTEGER) throw new Error(`任务事件字段无效：${field}`);
@@ -87,11 +98,11 @@ function validStepEntry(entry, withTiming) {
   if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw new Error('任务事件字段无效：trace');
   const out = {
     stepIndex: nonNegInteger(entry.stepIndex, 'stepIndex'),
-    toolName: boundedString(entry.toolName, 64, 'toolName'),
-    label: optionalString(entry.label, 100, 'label'),
-    target: optionalString(entry.target, 100, 'target'),
+    toolName: clippedString(entry.toolName, 64, 'toolName'),
+    label: optionalClipped(entry.label, 100, 'label'),
+    target: optionalClipped(entry.target, 100, 'target'),
     outcome: TASK_OUTCOMES.has(entry.outcome) ? entry.outcome : (() => { throw new Error('任务事件字段无效：outcome'); })(),
-    reason: optionalString(entry.reason, 200, 'reason'),
+    reason: optionalClipped(entry.reason, 200, 'reason'),
   };
   if (withTiming) {
     out.durationMs = nonNegNumber(entry.durationMs, 'durationMs');
@@ -123,8 +134,11 @@ function validTaskEvent(payload) {
         out.truncated = payload.truncated === true;
         const notice = optionalString(payload.notice, 500, 'notice');
         if (notice !== undefined) out.notice = notice;
-        if (!Array.isArray(payload.trace) || payload.trace.length > TASK_MAX_TRACE) throw new Error('任务事件字段无效：trace');
-        out.trace = payload.trace.map((entry) => validStepEntry(entry, true));
+        if (!Array.isArray(payload.trace)) throw new Error('任务事件字段无效：trace');
+        // 单条不合格只丢该条：条数超限或某条字段缺失，都不该让整份成果（含提案卡片）消失。
+        out.trace = payload.trace.slice(0, TASK_MAX_TRACE)
+          .map((entry) => { try { return validStepEntry(entry, true); } catch { return null; } })
+          .filter(Boolean);
         if (payload.items !== undefined && payload.items !== null) {
           if (!Array.isArray(payload.items) || payload.items.length > TASK_MAX_ITEMS) throw new Error('任务事件字段无效：items');
           // 单条不合规只丢这一条，不连带丢掉整条 done（同批其它成果与模型文本不该陪葬）。
@@ -152,7 +166,7 @@ function validTaskEvent(payload) {
 // 运行时：同一时间最多一个任务；再启动则拒绝，不排队（AGENTS.md「不做任务间编排」）。
 // ---------------------------------------------------------------------------
 
-function createTaskRuntime({ run, send, resolveFolders = () => [] }) {
+function createTaskRuntime({ run, send, resolveFolders = () => [], store = null }) {
   if (typeof run !== 'function' || typeof send !== 'function') throw new TypeError('createTaskRuntime 需要 run 与 send');
   let active = null; // { id, controller }
 
@@ -162,7 +176,21 @@ function createTaskRuntime({ run, send, resolveFolders = () => [] }) {
     if (checked) send('ai:task:event', checked);
   };
 
-  async function start(goal, scope, { trusted, document = null } = {}) {
+  // 历史写入与任务本身解耦：写盘失败只留告警，不让用户因此做不了任务。
+  async function record(id, patch) {
+    if (!store) return;
+    try { await store.finish(id, patch); }
+    catch (error) { console.warn(`任务历史写入失败：${error?.message || error}`); }
+  }
+
+  // 终态先 emit 再落盘：写盘排在全局写队列里，可能被一次大文档保存堵上几十毫秒，
+  // 面板不该等着磁盘才从「进行中」翻面。列表刷新等落盘完成后再发 changed。
+  function settle(id, payload, patch) {
+    emit(payload);
+    record(id, patch).then(() => send('ai:task:changed', { taskId: id }));
+  }
+
+  async function start(goal, scope, { trusted, document = null, documentPath = null, folderPath = null } = {}) {
     if (trusted !== true) return { ok: false, message: '不受信任的任务请求' };
     let checkedGoal;
     let checkedScope;
@@ -178,11 +206,22 @@ function createTaskRuntime({ run, send, resolveFolders = () => [] }) {
     const id = `t_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
     const controller = new AbortController();
     active = { id, controller };
+    // 终态补写用的原始信息：万一 create 那次写盘失败，任务跑完时还能把结果补进历史。
+    const meta = { goal: checkedGoal, scope: checkedScope, documentPath, folderPath, createdAt: new Date(Date.now()).toISOString() };
+    // 先落一条 running 再开跑：终态写入要能找到这条记录，崩溃时也留得下痕迹。
+    // 但不阻塞 start 的返回——「start 立即返回 taskId」是 17C 的对外承诺，
+    // 写盘延迟几毫秒也不能让面板按钮晚一拍才变。
+    const created = store
+      ? store.create({ id, goal: checkedGoal, scope: checkedScope, documentPath, folderPath })
+        .catch((error) => { console.warn(`任务历史写入失败：${error?.message || error}`); })
+      : Promise.resolve();
     const base = { taskId: id };
 
     // 不 await：start 立刻返回 taskId，进度经事件流推送。
     (async () => {
+      await created;
       let stepIndex = 0;
+      const steps = [];
       try {
         const result = await run({
           goal: checkedGoal,
@@ -191,16 +230,30 @@ function createTaskRuntime({ run, send, resolveFolders = () => [] }) {
           folders: resolveFolders(),
           signal: controller.signal,
           onStepStart: () => emit({ ...base, type: 'step-start', stepIndex: stepIndex++ }),
-          onStepFinish: (entry) => emit({ ...base, type: 'step-end', stepIndex: entry.stepIndex, toolName: entry.toolName, label: entry.label, target: entry.target, outcome: entry.outcome, durationMs: entry.durationMs, resultCount: entry.resultCount, reason: entry.reason }),
+          onStepFinish: (entry) => {
+            steps.push({ stepIndex: entry.stepIndex, toolName: entry.toolName, label: entry.label, target: entry.target, outcome: entry.outcome, durationMs: entry.durationMs, resultCount: entry.resultCount, reason: entry.reason });
+            emit({ ...base, type: 'step-end', stepIndex: entry.stepIndex, toolName: entry.toolName, label: entry.label, target: entry.target, outcome: entry.outcome, durationMs: entry.durationMs, resultCount: entry.resultCount, reason: entry.reason });
+          },
         });
+        const trace = Array.isArray(result?.trace) ? result.trace : steps;
         if (controller.signal.aborted) {
-          emit({ ...base, type: 'cancelled', text: clip(result?.text, TASK_TEXT_MAX), steps: Array.isArray(result?.trace) ? result.trace.length : 0 });
+          settle(id, { ...base, type: 'cancelled', text: clip(result?.text, TASK_TEXT_MAX), steps: trace.length },
+            { status: 'cancelled', steps: trace, summary: result?.text || '', proposalCount: 0, fallback: meta });
           return;
         }
-        emit({ ...base, type: 'done', text: clip(result?.text, TASK_TEXT_MAX), items: result?.items || null, trace: result?.trace || [], truncated: !!result?.truncatedByStepLimit, notice: result?.notice });
+        const items = Array.isArray(result?.items) ? result.items : [];
+        settle(id,
+          { ...base, type: 'done', text: clip(result?.text, TASK_TEXT_MAX), items: result?.items || null, trace: result?.trace || [], truncated: !!result?.truncatedByStepLimit, notice: result?.notice },
+          { status: 'done', steps: trace, summary: result?.text || '', proposalCount: items.length, fallback: meta });
       } catch (error) {
-        if (controller.signal.aborted) emit({ ...base, type: 'cancelled', text: '', steps: 0 });
-        else emit({ ...base, type: 'error', message: clip(error?.message || error || '任务失败', TASK_MESSAGE_MAX) });
+        if (controller.signal.aborted) {
+          settle(id, { ...base, type: 'cancelled', text: '', steps: steps.length },
+            { status: 'cancelled', steps, summary: '', proposalCount: 0, fallback: meta });
+        } else {
+          const message = clip(error?.message || error || '任务失败', TASK_MESSAGE_MAX);
+          settle(id, { ...base, type: 'error', message },
+            { status: 'error', steps, summary: message, proposalCount: 0, fallback: meta });
+        }
       } finally {
         if (active?.id === id) active = null;
       }
@@ -219,4 +272,4 @@ function createTaskRuntime({ run, send, resolveFolders = () => [] }) {
   return { start, cancel, isActive: () => !!active, activeId: () => active?.id || null };
 }
 
-module.exports = { TASK_GOAL_MAX, TASK_EVENT_TYPES, validTaskGoal, validTaskScope, validTaskId, validTaskEvent, createTaskRuntime };
+module.exports = { TASK_GOAL_MAX, TASK_EVENT_TYPES, TASK_MAX_TRACE, validTaskGoal, validTaskScope, validTaskId, validTaskEvent, validStepEntry, createTaskRuntime };

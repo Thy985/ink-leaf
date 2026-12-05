@@ -486,6 +486,26 @@ const releaseServer=http.createServer((req,res)=>{
      assert.equal(await page.locator('#ai-task-start').textContent(),'中断','R2: 第三个任务确实进入运行态（名额已释放）');
      await page.locator('#ai-task-start').click();await delay(300);assert.equal((await r2State()).state,'cancelled');
      ok('R2 任务运行时：start→事件流→done（成果为提案/文本）；中断保留并释放名额（.env）');
+     // R3（条目 22）：历史落盘 → 关应用 → 重启 → 记录还在。
+     // 复用 R2 留下的真实记录，不额外调模型；验证的是 tasks.json 的写盘与重启读取，不是「测试名通过」。
+     await delay(1500);
+     const saved=await page.evaluate(()=>window.desktop.ai.taskList());
+     assert.ok(saved&&saved.ok,'R3: 重启前历史可读');
+     const savedTask=(saved.tasks||[]).find(t=>t.status==='done');
+     assert.ok(savedTask,'R3: 应有 R2 留下的已完成任务');
+     await app.close();
+     await delay(600);
+     await launch();
+     const restored=await page.evaluate(()=>window.desktop.ai.taskList());
+     assert.ok(restored&&restored.ok,'R3: 重启后历史可读');
+     const found=(restored.tasks||[]).find(t=>t.id===savedTask.id);
+     assert.ok(found,'R3: 重启后原记录仍在');
+     assert.equal(found.status,'done','R3: 已完成任务不被误判为崩溃残留');
+     assert.equal(found.title,savedTask.title,'R3: 标题原样恢复');
+     await cmd('aiPanel');
+     await page.locator('#ai-panel .ai-tab[data-tab="task"]').click();
+     await page.waitForFunction(id=>Boolean(document.querySelector(`#ai-task-history [data-task-id="${id}"]`)),savedTask.id,{timeout:10000});
+     ok('R3 任务历史：落盘 → 关闭应用 → 重启 → 记录与标题仍在校');
      }
     }
    }

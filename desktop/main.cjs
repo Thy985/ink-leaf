@@ -14,6 +14,7 @@ const { validBareName, safeDocumentName } = require('./names.cjs');
 const { sameDesktopState } = require('./state.cjs');
 const { readJsonFile } = require('./json-store.cjs');
 const ai = require('./ai.cjs');
+const { sanitizeTasks } = require('./ai/task-store.cjs');
 
 const MAX_TEXT = files.MAX_BYTES;
 const ENTRY = path.resolve(__dirname, '../web/index.html');
@@ -86,6 +87,35 @@ function resultFor(text, filename, filepath, savedText, dirty) { return { text, 
 // next launch restores the previous view. It never stores document text — that stays in
 // recovery.json — and both files live in the same user-data directory.
 function sessionPath() { return path.join(userDataDir(), 'session.json'); }
+// 条目 22：任务历史。独立文件，只存元数据（描述 / 路径 / 状态 / 步骤 / 成果计数），
+// 不存文档正文，也不与 session.json、ai-provider.json 混存。
+function tasksPath() { return path.join(userDataDir(), 'tasks.json'); }
+async function readTasks() {
+  let result;
+  try {
+    result = await readJsonFile(tasksPath(), fsp);
+  } catch (error) {
+    // 只有解析失败才是「文件损坏」：备份后以空列表继续，原内容留给用户自己捞。
+    // IO 失败（被占用 / 权限 / 磁盘错误）必须原样抛出去，让 store 进入只读降级——
+    // 否则下一次写盘会把还在的原文件整体替换成「只有新任务」的列表。
+    if (!(error instanceof SyntaxError)) throw error;
+    try { await fsp.rename(tasksPath(), `${tasksPath()}.corrupt-${Date.now()}`); } catch {}
+    console.warn(`任务历史无法解析，已备份并以空列表继续：${error.message}`);
+    return sanitizeTasks(null);
+  }
+  if (!result.exists) return sanitizeTasks(null);
+  return sanitizeTasks(result.value);
+}
+function writeTasks(next) {
+  const body = sanitizeTasks(next);
+  return enqueueRecovery(async () => {
+    await ensureDataDir();
+    const tmp = `${tasksPath()}.${process.pid}.${Date.now()}.tmp`;
+    try { await fsp.writeFile(tmp, JSON.stringify(body), { encoding: 'utf8', flag: 'wx', mode: 0o600 }); await fsp.rename(tmp, tasksPath()); }
+    catch (error) { try { await fsp.unlink(tmp); } catch {} throw error; }
+    return body;
+  });
+}
 const MAX_RECENT_DOCS = 10;
 function sanitizeSession(data) {
   const empty = { version: 1, folders: [], activeFolder: null, lastDoc: null, recentDocs: [] };
@@ -605,12 +635,42 @@ app.whenReady().then(async () => {
   ipcMain.handle('ai:provider:clear', async (event) => { if (!isTrusted(event)) return { ok: false }; try { return { ok: true, status: await ai.clearProviderConfig() }; } catch (error) { return { ok: false, message: error.message || '配置清除失败' }; } });
   // 任务运行时（17C）：主进程只做接线——信任校验、事件出口、文件夹来源都在这里固定。
   // 渲染层给不了路径：scope.folders 只是一个开关，真正检索哪些文件夹由 sessionState 决定。
-  const taskRuntime = ai.createTaskRuntime({
+  let taskRuntime = null;
+  const taskStore = ai.createTaskStore({
+    read: readTasks,
+    write: writeTasks,
+    // 进程内没有活动任务时，磁盘上的 running 一定是上次崩溃的残留，不需要等 24 小时。
+    hasActiveTask: () => taskRuntime?.isActive() === true,
+  });
+  // 关联文档路径由主进程给出，渲染层不发路径——与 resolveFolders 同一边界。
+  taskRuntime = ai.createTaskRuntime({
     send: (channel, payload) => { if (win && !win.isDestroyed()) win.webContents.send(channel, payload); },
     resolveFolders: () => sessionState?.folders || [],
+    store: taskStore,
   });
-  ipcMain.handle('ai:task:start', (event, goal, scope, document) => taskRuntime.start(goal, scope, { trusted: isTrusted(event), document }));
+  ipcMain.handle('ai:task:start', (event, goal, scope, document) => {
+    const documentPath = scope?.document === false ? null : (state.filepath || null);
+    const folder = documentPath && sessionState ? sessionState.folders.find((f) => withinFolder(f.path, documentPath)) : null;
+    return taskRuntime.start(goal, scope, { trusted: isTrusted(event), document, documentPath, folderPath: folder?.path || null });
+  });
   ipcMain.handle('ai:task:cancel', (event, taskId) => taskRuntime.cancel(taskId, { trusted: isTrusted(event) }));
+  ipcMain.handle('ai:task:list', async (event) => {
+    if (!isTrusted(event)) return { ok: false, message: '不受信任的任务请求' };
+    try { return { ok: true, tasks: await taskStore.list() }; }
+    catch (error) { return { ok: false, message: error.message || '任务历史读取失败' }; }
+  });
+  ipcMain.handle('ai:task:rename', async (event, taskId, title) => {
+    if (!isTrusted(event)) return { ok: false, message: '不受信任的任务请求' };
+    try { await taskStore.rename(taskId, title); return { ok: true, tasks: await taskStore.list() }; }
+    catch (error) { return { ok: false, message: error.message || '重命名失败' }; }
+  });
+  ipcMain.handle('ai:task:delete', async (event, taskId) => {
+    if (!isTrusted(event)) return { ok: false, message: '不受信任的任务请求' };
+    try {
+      if (!await taskStore.remove(taskId)) return { ok: false, message: '任务不存在或已被删除' };
+      return { ok: true, tasks: await taskStore.list() };
+    } catch (error) { return { ok: false, message: error.message || '删除失败' }; }
+  });
   // 全文搜索：跨已导入文件夹的纯内存扫描
   ipcMain.handle('desktop:search', async (event, query, options) => {
     if (!isTrusted(event)) return { ok: false, message: '不受信任的搜索请求' };

@@ -68,6 +68,23 @@ _FAKE_AI = r"""
       taskStart: async (...args) => answer('taskStart', args) || { ok: true, taskId: 't_fake01' },
       taskCancel: async (...args) => answer('taskCancel', args) || { ok: true },
       onTaskEvent: (callback) => { store.emit = (payload) => callback(payload); return () => {}; },
+      // 22 task history: the fake owns an in-memory list, so the panel exercises the real
+      // render path (list → detail → rename → delete) and tests assert what crossed the bridge.
+      // Tests seed it through window.__fakeAI.tasks and then push a change notification.
+      taskList: async () => ({ ok: true, tasks: store.tasks || [] }),
+      taskRename: async (id, title) => {
+        const canned = answer('taskRename', [id, title]);
+        if (canned) return canned;
+        store.tasks = (store.tasks || []).map((task) => task.id === id ? { ...task, title } : task);
+        return { ok: true, tasks: store.tasks };
+      },
+      taskDelete: async (id) => {
+        const canned = answer('taskDelete', [id]);
+        if (canned) return canned;
+        store.tasks = (store.tasks || []).filter((task) => task.id !== id);
+        return { ok: true, tasks: store.tasks };
+      },
+      onTaskChanged: (callback) => { store.emitChanged = (payload) => callback(payload); return () => {}; },
     },
   };
 })();

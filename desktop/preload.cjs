@@ -148,10 +148,26 @@ function validTaskId(value) {
   if (typeof value !== 'string' || !TASK_ID_PATTERN.test(value)) throw new Error('无效的任务标识');
   return value;
 }
+// 条目 22：标题校验与 desktop/ai/task-store.cjs 的 validTitle 同口径，
+// 由 tests/task-store.test.cjs 的一致性用例锁定两处结论。
+const TASK_TITLE_MAX = 80;
+function validTaskTitle(value) {
+  if (typeof value !== 'string') throw new Error('无效的任务标题');
+  const title = value.trim();
+  if (!title) throw new Error('标题不能为空');
+  if (title.length > TASK_TITLE_MAX) throw new Error(`标题超过 ${TASK_TITLE_MAX} 字限制`);
+  return title;
+}
 function validTaskString(value, max, field) {
   if (typeof value !== 'string') throw new Error(`任务事件字段无效：${field}`);
   if (value.length > max) throw new Error(`任务事件字段过长：${field}`);
   return value;
+}
+// 展示类字段超长截断而不是抛错：harness 会把完整路径写进 target，路径一长就过 100；
+// 若这里抛错，整条 done 会在桥接层被丢，面板永远停在「进行中」。口径与 task-runtime.cjs 一致。
+function clippedTaskString(value, max, field) {
+  if (typeof value !== 'string') throw new Error(`任务事件字段无效：${field}`);
+  return value.length > max ? value.slice(0, max) : value;
 }
 function validTaskItem(item) {
   if (!item || typeof item !== 'object' || Array.isArray(item)) throw new Error('任务事件字段无效：items');
@@ -171,11 +187,11 @@ function validTaskEvent(payload) {
       if (!entry || typeof entry !== 'object' || Array.isArray(entry)) throw new Error('任务事件字段无效：trace');
       const checked = {
         stepIndex: Number.isInteger(entry.stepIndex) && entry.stepIndex >= 0 && entry.stepIndex <= Number.MAX_SAFE_INTEGER ? entry.stepIndex : (() => { throw new Error('任务事件字段无效：stepIndex'); })(),
-        toolName: validTaskString(entry.toolName, 64, 'toolName'),
+        toolName: clippedTaskString(entry.toolName, 64, 'toolName'),
         outcome: TASK_OUTCOMES.has(entry.outcome) ? entry.outcome : (() => { throw new Error('任务事件字段无效：outcome'); })(),
       };
       for (const [key, max] of [['label', 100], ['target', 100], ['reason', 200]]) {
-        if (entry[key] !== undefined && entry[key] !== null) checked[key] = validTaskString(entry[key], max, key);
+        if (entry[key] !== undefined && entry[key] !== null) checked[key] = clippedTaskString(entry[key], max, key);
       }
       if (withTiming) {
         if (typeof entry.durationMs !== 'number' || !Number.isFinite(entry.durationMs) || entry.durationMs < 0) throw new Error('任务事件字段无效：durationMs');
@@ -203,8 +219,9 @@ function validTaskEvent(payload) {
         out.text = validTaskString(payload.text ?? '', 60000, 'text');
         out.truncated = payload.truncated === true;
         if (payload.notice !== undefined && payload.notice !== null) out.notice = validTaskString(payload.notice, 500, 'notice');
-        if (!Array.isArray(payload.trace) || payload.trace.length > 30) throw new Error('任务事件字段无效：trace');
-        out.trace = payload.trace.map((entry) => stepEntry(entry, true));
+        if (!Array.isArray(payload.trace)) throw new Error('任务事件字段无效：trace');
+        // 单条坏只丢该条：条数超限或某条字段缺失，不该让整份成果（含提案卡片）消失。
+        out.trace = payload.trace.slice(0, 30).map((entry) => { try { return stepEntry(entry, true); } catch { return null; } }).filter(Boolean);
         if (payload.items !== undefined && payload.items !== null) {
           if (!Array.isArray(payload.items) || payload.items.length > 50) throw new Error('任务事件字段无效：items');
           // 单条不合规只丢这一条，不连带丢掉整条 done。
@@ -265,6 +282,19 @@ contextBridge.exposeInMainWorld('desktop', Object.freeze({
     // 任务（17C）：goal ≤ 4000 字；scope 只认两个布尔开关；回调只收经 schema 校验的事件。
     taskStart(goal, scope, document) { return ipcRenderer.invoke('ai:task:start', validTaskGoal(goal), validTaskScope(scope), scope?.document === false ? null : validAiDocument(document)); },
     taskCancel(taskId) { return ipcRenderer.invoke('ai:task:cancel', validTaskId(taskId)); },
+    // 任务历史（条目 22）：只读写元数据，渲染层拿不到路径之外的任何文档内容。
+    taskList() { return ipcRenderer.invoke('ai:task:list'); },
+    taskRename(taskId, title) { return ipcRenderer.invoke('ai:task:rename', validTaskId(taskId), validTaskTitle(title)); },
+    taskDelete(taskId) { return ipcRenderer.invoke('ai:task:delete', validTaskId(taskId)); },
+    onTaskChanged(callback) {
+      if (typeof callback !== 'function') throw new TypeError('callback 必须是函数');
+      const listener = (_event, payload) => {
+        if (!payload || typeof payload !== 'object' || Array.isArray(payload)) return;
+        try { callback({ taskId: validTaskId(payload.taskId) }); } catch { /* 形状不对整条丢弃 */ }
+      };
+      ipcRenderer.on('ai:task:changed', listener);
+      return () => ipcRenderer.removeListener('ai:task:changed', listener);
+    },
     onTaskEvent(callback) {
       if (typeof callback !== 'function') throw new TypeError('callback 必须是函数');
       const listener = (_event, payload) => {
