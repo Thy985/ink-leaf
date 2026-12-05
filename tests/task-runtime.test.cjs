@@ -10,6 +10,9 @@ const Module = require('node:module');
 const runtime = require('../desktop/ai/task-runtime.cjs');
 
 const DOC = { text: '# 标题\n\n一段正文。\n', filename: '文档.md' };
+// store 的路径校验走 path.isAbsolute：Windows 盘符路径在 Linux CI 上不是绝对路径，会被判 null。
+const DOC_PATH = process.platform === 'win32' ? 'C:\\docs\\a.md' : '/docs/a.md';
+const FOLDER_PATH = process.platform === 'win32' ? 'C:\\docs' : '/docs';
 const STEP = { stepIndex: 0, toolName: 'search_document', label: '检索当前文档', target: undefined, outcome: 'ok', durationMs: 12, resultCount: 3 };
 const ITEM = { original: '旧句', suggested: '新句', position: '第 1 段', reason: '更简洁' };
 const TICK = () => new Promise((resolve) => setTimeout(resolve, 20));
@@ -384,15 +387,16 @@ test('22 T2: start 先落 running 记录，done 补终态与成果计数', async
     options.onStepFinish({ ...STEP, label: '检索当前文档' });
     return { text: '一共两处', items: [ITEM, { ...ITEM, original: '第二处' }], trace: [{ ...STEP, label: '检索当前文档' }] };
   });
-  const started = await rt.start('  检查全文  ', null, { trusted: true, document: DOC, documentPath: 'C:\\docs\\a.md', folderPath: 'C:\\docs' });
-  await TICK();
+  const started = await rt.start('  检查全文  ', null, { trusted: true, document: DOC, documentPath: DOC_PATH, folderPath: FOLDER_PATH });
+  // store 的写入走串行队列：等终态落盘再断言，不假设只差一个 tick。
+  for (let i = 0; i < 100 && disk().tasks[0]?.status !== 'done'; i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
   const [task] = disk().tasks;
   assert.equal(task.id, started.taskId);
   assert.equal(task.title, '检查全文');
   assert.equal(task.status, 'done');
   assert.ok(task.finishedAt);
-  assert.equal(task.documentPath, 'C:\\docs\\a.md');
-  assert.equal(task.folderPath, 'C:\\docs');
+  assert.equal(task.documentPath, DOC_PATH);
+  assert.equal(task.folderPath, FOLDER_PATH);
   assert.equal(task.proposalCount, 2);
   assert.equal(task.summary, '一共两处');
   assert.equal(task.steps.length, 1);
@@ -444,13 +448,13 @@ test('22 T2: create 写盘失败过，任务跑完后终态仍能补进历史', 
     },
   });
   const rt = runtime.createTaskRuntime({ run: async () => ({ text: '完成', items: [], trace: [] }), send: () => {}, store });
-  await rt.start('补写测试', null, { trusted: true, document: DOC, documentPath: 'C:\\docs\\a.md' });
+  await rt.start('补写测试', null, { trusted: true, document: DOC, documentPath: DOC_PATH });
   for (let i = 0; i < 100 && !disk.tasks.length; i += 1) await new Promise((resolve) => setTimeout(resolve, 10));
   assert.equal(disk.tasks.length, 1, 'create 失败，但任务成果不能凭空消失');
   assert.equal(disk.tasks[0].status, 'done');
   assert.equal(disk.tasks[0].summary, '完成');
   assert.equal(disk.tasks[0].goal, '补写测试');
-  assert.equal(disk.tasks[0].documentPath, 'C:\\docs\\a.md');
+  assert.equal(disk.tasks[0].documentPath, DOC_PATH);
 });
 
 test('22 T2: 写盘慢不能拖慢 start 的返回（17C 的「立即返回」承诺）', async () => {

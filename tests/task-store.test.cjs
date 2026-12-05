@@ -64,7 +64,7 @@ test('22 T1: 可选字段坏掉不退化成整条丢弃', () => {
 
   const badPath = sanitizeTask(base({ documentPath: 'docs/a.md' }));
   assert.equal(badPath.documentPath, null, '相对路径不接受');
-  const badExt = sanitizeTask(base({ documentPath: 'C:\\docs\\a.exe' }));
+  const badExt = sanitizeTask(base({ documentPath: `${process.platform === 'win32' ? 'C:\\docs' : '/docs'}/a.exe` }));
   assert.equal(badExt.documentPath, null, '扩展名白名单之外不接受');
   const badFolder = sanitizeTask(base({ folderPath: 'relative\\dir' }));
   assert.equal(badFolder.folderPath, null);
