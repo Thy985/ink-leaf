@@ -430,13 +430,20 @@ const releaseServer=http.createServer((req,res)=>{
    // 只有主进程已映射的 Provider 传输文案（desktop/ai/provider.mjs mapSdkError / ai.cjs providerErrorMessage）
    // 才算 unreachable；渲染层兜底 toast（「AI 操作失败」等）是代码缺陷，必须等到超时 FAIL，不能伪装成环境问题。
    const UNREACHABLE=/无法连接|超时|已取消|API Key|无权访问|服务地址|请求过于频繁|暂不可用|暂时不可用|HTTP \d{3}|解析失败|fetch failed|ECONN|ENOTFOUND|ETIMEDOUT|certificate|TLS/i;
-   let r1='pending';const t0=Date.now();
+   let r1='pending';const t0=Date.now();let r1Escalated=false;
    try{
    while(Date.now()-t0<60000){
     const toastShown=await page.locator('#toast').evaluate(e=>e.classList.contains('show'));
     const toast=toastShown?await page.locator('#toast').textContent():'';
     if(toastShown&&UNREACHABLE.test(toast)){console.log('SKIP R1 provider unreachable: '+toast.replace(/sk-[A-Za-z0-9_-]+/g,'sk-***'));r1='unreachable';break;}
     if(await page.locator('.ai-proposal-card[data-proposal]').count()){r1='ok';break;}
+    // 阶段 L2 起改写结果先落行内候选卡，要经「在面板中查看」才升级成提案卡；这里点一次就继续等面板。
+    if(!r1Escalated&&await page.locator('.inline-suggestion [data-inline="panel"]').count()){
+     r1Escalated=true;
+     await page.locator('.inline-suggestion [data-inline="panel"]').click();
+     await delay(200);
+     continue;
+    }
     await delay(300);
    }
    if(r1==='pending')throw Error('R1: 60s 内未出现提案卡');
