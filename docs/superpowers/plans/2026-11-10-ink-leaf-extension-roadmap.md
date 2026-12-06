@@ -502,6 +502,37 @@ AI 时代值得重新思考的不是「Markdown 编辑器还缺什么功能」�
 
 **阶段归属**：v0.14 视图层。
 
+### 条目 26：双形态 · 任务控制台只读视图（阶段 1 切片 1）（P1，2026-12-06 实施）
+
+**来源**：`docs/superpowers/specs/2026-12-05-two-modes-ide-console.md`（设计稿）、`docs/design/2026-12-05-two-modes-frontend-design.html`（线框与组件树）；计划 `docs/superpowers/plans/2026-12-06-two-modes-stage1-slice1.md`。
+
+**背景**：设计稿把「形态」定义在一级对象上（IDE 以文件为主、控制台以任务为主），此前实现为零。阶段 1 的数据源已就绪——条目 22 的任务持久化、17C 的任务运行时与事件流、17B 的提案仓库——所以先做只读视图验证「以任务为主界面」有没有人用，不等阶段 0（上下文服务增强）。
+
+**决策（2026-12-06）**：
+
+- 形态壳 `body[data-mode]` 与 `data-agent`（面板位置）、`data-dock`（停靠形态）三者正交；**缺省即 ide 且不写 `data-mode="ide"`**，既有 CSS 与契约用例零回归面（默认值落成属性会让「没切过形态」与「显式切回 ide」在 DOM 上不可区分）。
+- 切片范围：形态壳 + 工具栏入口 + 平铺列表 + 详情（目标 / 范围 / 步骤轨迹 / 结论 / 成果）+ 运行中实时轨迹 + 点成果定位 + 非桌面端空态。
+- **成果口径如实**：提案仓库按 `docKey` 分桶且不持久化，切文档即整桶清空，因此 `proposalCount > 0` 但桶里没有提案时显示「已随文档关闭清除，重新运行任务可再生成」，不给点了没反应的定位按钮。
+- 定位只走 `folderOpen`（主进程 `resolveSafeInFolder` 强制文件位于已导入文件夹内 + `noFollow`）；只有 `documentPath` 没有 `folderPath` 的任务不给一键打开。
+- 控制台占满主区：`.paper-scroll`、`.sidebar`、`#proposal-layer` 隐藏，不移动节点、不新建编辑器实例（文档侧页复用同一编辑器留给后续切片）；源文 / 查找 / 沉浸写作三个文档态控件隐藏，格式工具 `pointer-events:none` 但仍占位（避免 `fitToolbar` 读到 0 宽度误判档位）。
+- 不触红线区（不新增桥接动作、不改 `tasks.json` schema、不改 AI 边界、不改停靠判定常量），按 2026-12-06 的流程调整不做对抗性复审，只跑机器门 + 维护者抽查。
+
+**实施**：
+
+- `web/agent-panel-state.js`：`VIEW_MODES`、`getViewMode / rememberedViewMode / setViewMode / toggleViewMode / restoreViewMode`；`setViewMode` 写或删 `data-mode`、记忆 `sessionStorage`、并调 `syncAgentDock()`（控制台隐藏侧栏会改停靠判定的输入，写入点仍只有一处）。
+- `web/index.html`：工具栏末端加 `#mode-switch`（默认 `hidden`，桌面端由 app.js 显示）；`.main` 内加 `#console-shell`（`#console-rail` + `#console-detail`）。
+- `web/styles.css`：形态段（console 下让位与控件隐藏）+ 控制台列表 / 详情样式。
+- `web/ai.js`：步骤行口径抽成 `taskStepItems()`（面板历史与控制台共用，避免两份口径漂移）；控制台渲染（列表 / 详情 / 成果三分支）；实时轨迹与面板共用同一个 `onTaskEvent` 事件源、按 `taskId + aiContextVersion` 双重校验，**终态不立刻重绘**——历史尚未刷新时任务仍是 running，立刻重绘会把刚清掉的轨迹重建为空，用户看到「跑完了但轨迹消失」；点成果定位 = 切回 ide + `focusProposal(id)`；打开文档走 `window.inkstoneRunDesktop('folderOpen', …)`。
+- `web/app.js`：形态恢复先于 `syncAgentDock()`；桌面端显示形态控件；`inkleaf:view-mode` 事件对齐 `aria-pressed`；暴露 `window.inkstoneRunDesktop`（只暴露 `runDesktop` 一个入口，动作与参数仍由主进程白名单与 `resolveSafeInFolder` 复核，渲染层不新增写通道）。
+
+**验收**：`tests/web/console_mode_test.py` C1–C8——形态壳与记忆、布局与列表、详情、运行中实时轨迹、成果可定位、成果如实四分支（已清除 / 成果在别的文档 / 无 `folderPath` 不给打开 / 无建议）、形态往返几何复原、非桌面端空态。
+
+**机器门**：`npm run check` 通过；`npm test` 285/285；`tests/web` 25 个套件全部通过（`dual_view` 13 条含 V6 未受影响）；`npm run test:desktop` 45/45。变异测试（`test-results/mutation_check.py`，不入库）5 项全部被抓：形态不记忆、控制台不隐藏文档区、已清除分支给假定位按钮、摘掉控制台事件处理、定位不切回 IDE。
+
+**未做**：列表按 `folderPath` 分组与状态筛选 chips；可伸缩文档侧页（240–560px / 双击收起 / 宽度记忆）；控制台内发起与中断任务（scope 与当前文档的耦合）；「交给 Agent 处理」升级入口；阶段 0 上下文服务增强（另做评估）；`left` 态「仅 Agent」文案（设计稿第十节第 6 项）。
+
+**阶段归属**：v0.15「控制台」主题的第一个切片。
+
 ---
 
 ## 基础功能（原路线图保留项）
