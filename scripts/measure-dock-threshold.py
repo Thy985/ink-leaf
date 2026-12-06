@@ -427,6 +427,9 @@ def main():
                         data["naturalDock"] = natural
                         samples.append(data)
                         if sidebar_open and width in SHOT_WIDTHS and form in (None, "docked", "floating"):
+                            # 强制形态与「按实现」同形态时是同一张图，不重复入库（复审 N8）。
+                            if form is not None and form == natural:
+                                continue
                             name = f"{width}-{'natural-' + natural if form is None else form}.png"
                             page.screenshot(path=str(out / name))
                             shots.append(name)
