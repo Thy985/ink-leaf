@@ -1,7 +1,7 @@
 // AI 交互层：选区工具栏、AI 面板、Provider 设置
 // 渲染层组件，通过 desktop.ai 调用主进程 AI 能力层。
 
-import { getAgentPanel, setAgentPanel, toggleAgentPanel, rememberedAgentPanel } from './agent-panel-state.js';
+import { getAgentPanel, setAgentPanel, toggleAgentPanel, rememberedAgentPanel, setViewMode } from './agent-panel-state.js';
 import { addProposal, setProposalStatus, getProposals, clearProposals, moveProposals, subscribe, planEdits } from './proposals.js';
 
 let aiProviderConfigured = false;
@@ -231,7 +231,10 @@ function createAIPanel() {
   panel.querySelector('#ai-task-goal').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !aiTask) startAITask(); });
   // 事件流只在桌面端存在；Web/Android 的面板是空态壳，不订阅。
   // 订阅在应用生命周期内只做一次、面板不重建，所以不留存取消订阅函数；若将来面板可销毁，这里要补。
-  if (typeof window.desktop?.ai?.onTaskEvent === 'function') window.desktop.ai.onTaskEvent(handleAITaskEvent);
+  if (typeof window.desktop?.ai?.onTaskEvent === 'function') {
+    // 面板与控制台共用一个事件源、各自渲染：同一事件不新增监听，也不各写一份校验。
+    window.desktop.ai.onTaskEvent((event) => { handleAITaskEvent(event); handleConsoleTaskEvent(event); });
+  }
   // 任务历史（条目 22）：只在桌面端存在；Web / Android 的面板是空态壳，没有 taskList。
   if (typeof window.desktop?.ai?.taskList === 'function') {
     panel.querySelector('#ai-task-search')?.addEventListener('input', () => renderTaskHistory());
@@ -1042,6 +1045,7 @@ async function refreshTaskHistory() {
     if (result?.ok && Array.isArray(result.tasks)) {
       aiTaskHistory = result.tasks;
       renderTaskHistory();
+      renderConsole();
     }
   } catch { /* 历史读不到不影响任务本身 */ }
   finally {
@@ -1060,11 +1064,22 @@ function formatTaskTime(value) {
 // 属性值要转引号：escapeHtml 走 textContent，不转 "。
 function escapeAttr(text) { return escapeHtml(String(text ?? '')).replace(/"/g, '&quot;'); }
 
+// 步骤行只有这一处口径：面板里的任务历史与控制台详情共用，避免两处各写一份、日后漂移。
+// running 标记只来自控制台的实时轨迹（事件还没到 step-end），落盘的步骤不会有这个字段。
+function taskStepItems(steps) {
+  return steps.map((step) => {
+    if (step.running) return `<li class="ai-trace-step ai-trace-step-running">第 ${step.stepIndex + 1} 步 · 进行中…</li>`;
+    const outcome = step.outcome === 'ok' ? '' : ` · ${step.outcome === 'rejected' ? '被拒绝' : '失败'}`;
+    const count = Number.isInteger(step.resultCount) ? ` · ${step.resultCount} 条` : '';
+    const duration = Number.isFinite(step.durationMs) ? ` · ${formatDuration(step.durationMs)}` : '';
+    return `<li>第 ${step.stepIndex + 1} 步 · ${escapeHtml(step.label || step.toolName)}${step.target ? ` · ${escapeHtml(step.target)}` : ''}${duration}${count}${outcome}</li>`;
+  }).join('');
+}
+
 function taskHistoryItem(task) {
   const steps = Array.isArray(task.steps) ? task.steps : [];
-  const baseName = (value) => String(value || '').split(/[\\/]/).filter(Boolean).pop() || '';
   // 归属优先显示文件夹名：同一文件夹里可能有多个同名文档，路径全量放 title。
-  const place = baseName(task.folderPath) || baseName(task.documentPath);
+  const place = pathBaseName(task.folderPath) || pathBaseName(task.documentPath);
   const meta = [
     TASK_STATUS_LABELS[task.status] || task.status,
     formatTaskTime(task.createdAt),
@@ -1072,12 +1087,7 @@ function taskHistoryItem(task) {
     task.proposalCount ? `${task.proposalCount} 条建议` : '',
     place,
   ].filter(Boolean).map(escapeHtml).join(' · ');
-  const stepItems = steps.map((step) => {
-    const outcome = step.outcome === 'ok' ? '' : ` · ${step.outcome === 'rejected' ? '被拒绝' : '失败'}`;
-    const count = Number.isInteger(step.resultCount) ? ` · ${step.resultCount} 条` : '';
-    const duration = Number.isFinite(step.durationMs) ? ` · ${formatDuration(step.durationMs)}` : '';
-    return `<li>第 ${step.stepIndex + 1} 步 · ${escapeHtml(step.label || step.toolName)}${step.target ? ` · ${escapeHtml(step.target)}` : ''}${duration}${count}${outcome}</li>`;
-  }).join('');
+  const stepItems = taskStepItems(steps);
   // 进行中的任务不给重命名 / 删除：删掉记录不会中断运行，用户会误以为任务已停。
   const actions = task.status === 'running'
     ? '<button type="button" data-task-action="toggle" aria-expanded="false">详情</button>'
@@ -1196,6 +1206,196 @@ function requestTaskDelete(li, task, button) {
     renderTaskHistory();
   })();
 }
+
+function pathBaseName(value) { return String(value || '').split(/[\\/]/).filter(Boolean).pop() || ''; }
+
+// ── 任务控制台（双形态阶段 1 切片 1）────────────────────────────────────────
+// 只读视图：任务列表 + 任务详情。发起 / 中断任务仍在 IDE 形态的 AI 面板，这里不接 taskStart——
+// scope 与当前文档的耦合留到后续切片，先验证「以任务为主界面」到底有没有人用。
+
+let consoleTaskId = null;
+// 运行中任务的实时轨迹：只在控制台正在看这个任务时累积。事件仍按 taskId + 文档版本双重校验，
+// 与面板里的 handleAITaskEvent 同一口径，避免串台。
+let consoleLive = null; // { taskId, version, steps: [] }
+
+function consoleAvailable() { return document.body.dataset.mode === 'console'; }
+
+function currentDocumentPath() { return window.inkstone?.getPath?.() || ''; }
+
+// 成果只有「当前文档桶里还活着的 task 提案」谈得上定位：提案按 docKey 分桶且不持久化，
+// 切文档即整桶清空（proposals.js）。所以这里必须分三种情况如实呈现，不能假装可定位。
+function consoleTaskProposals() { return getProposals(aiDocKey).filter((proposal) => proposal.source === 'task'); }
+
+function consoleStepsFor(task) {
+  if (task.status === 'running' && consoleLive && consoleLive.taskId === task.id) return consoleLive.steps.filter(Boolean);
+  return Array.isArray(task.steps) ? task.steps : [];
+}
+
+// 运行中任务在详情页要有实时轨迹，否则控制台对正在跑的任务毫无价值。
+// 版本变了（切文档）就重建：旧任务的增量不能算到新文档头上。
+function ensureConsoleLive(task) {
+  if (task.status !== 'running') { consoleLive = null; return; }
+  if (!consoleLive || consoleLive.taskId !== task.id || consoleLive.version !== aiContextVersion) {
+    consoleLive = { taskId: task.id, version: aiContextVersion, steps: [] };
+  }
+}
+
+function consoleRailItem(task) {
+  const steps = Array.isArray(task.steps) ? task.steps : [];
+  const place = pathBaseName(task.folderPath) || pathBaseName(task.documentPath);
+  const meta = [
+    TASK_STATUS_LABELS[task.status] || task.status,
+    steps.length ? `${steps.length} 步` : '',
+    task.proposalCount ? `${task.proposalCount} 条建议` : '',
+    place,
+    formatTaskTime(task.createdAt),
+  ].filter(Boolean).map(escapeHtml).join(' · ');
+  const selected = task.id === consoleTaskId;
+  return `<li class="console-task${selected ? ' is-selected' : ''}" data-console-task="${escapeAttr(task.id)}" data-status="${escapeAttr(task.status)}">
+    <button type="button" class="console-task-button" aria-current="${selected ? 'true' : 'false'}">
+      <span class="console-task-title">${escapeHtml(task.title)}</span>
+      <span class="console-task-meta">${meta}</span>
+    </button>
+  </li>`;
+}
+
+function renderConsoleRail() {
+  const rail = document.getElementById('console-rail');
+  if (!rail) return;
+  if (!taskHistoryAvailable()) {
+    rail.innerHTML = '<p class="console-empty">任务控制台仅在桌面版可用。桌面版可在 AI 面板的「任务」tab 发起任务。</p>';
+    return;
+  }
+  if (!aiTaskHistory.length) {
+    rail.innerHTML = '<p class="console-empty">还没有任务。在 IDE 形态的 AI 面板「任务」tab 发起一个任务。</p>';
+    return;
+  }
+  // 选中的任务可能已被删除：回落到最近一条，避免详情页停在一块空白上。
+  if (!aiTaskHistory.some((task) => task.id === consoleTaskId)) consoleTaskId = aiTaskHistory[0].id;
+  rail.innerHTML = `<div class="console-rail-head"><span class="console-rail-title">任务</span><span class="console-rail-count">${aiTaskHistory.length}</span></div>
+    <ul class="console-task-list">${aiTaskHistory.map(consoleRailItem).join('')}</ul>`;
+}
+
+function consoleOpenDocumentButton(task) {
+  // 只在有 folderPath 时提供：folderOpen 在主进程侧强制「文件必须位于已导入文件夹内」，
+  // 只有 documentPath 的任务不给一键打开，避免渲染层把任意路径交给主进程。
+  if (!task.folderPath || !task.documentPath) return '';
+  return `<button type="button" class="console-open-doc" data-console-open="${escapeAttr(task.id)}">打开文档</button>`;
+}
+
+function consoleOutcomes(task) {
+  const proposals = consoleTaskProposals();
+  if (proposals.length) {
+    const items = proposals.map((proposal) => `<div class="console-outcome">
+      <span class="console-outcome-tag">${escapeHtml(proposal.label || '任务建议')}</span>
+      <div class="console-outcome-row"><s>${escapeHtml(proposal.original.text)}</s></div>
+      <div class="console-outcome-row"><ins>${escapeHtml(proposal.suggested)}</ins></div>
+      <button type="button" data-console-locate="${escapeAttr(proposal.id)}">在文档中查看</button>
+    </div>`).join('');
+    return `<div class="console-outcomes">${items}</div>`;
+  }
+  if (task.proposalCount > 0) {
+    const sameDoc = !task.documentPath || task.documentPath === currentDocumentPath();
+    if (!sameDoc) {
+      return `<p class="console-outcome-note">成果在 ${escapeHtml(pathBaseName(task.documentPath))}，打开该文档后可逐条查看。</p>${consoleOpenDocumentButton(task)}`;
+    }
+    // 提案不持久化：任务记录只有计数。宁可说清「已清除」，也不能给一个点了没反应的定位按钮。
+    return `<p class="console-outcome-note">${task.proposalCount} 条建议已随文档关闭清除，重新运行任务可再生成。</p>`;
+  }
+  return '<p class="console-outcome-note">这个任务没有提出可定位到文档的修改建议。</p>';
+}
+
+function renderConsoleDetail() {
+  const detail = document.getElementById('console-detail');
+  if (!detail) return;
+  if (!taskHistoryAvailable()) { detail.innerHTML = ''; return; }
+  const task = aiTaskHistory.find((item) => item.id === consoleTaskId);
+  if (!task) { detail.innerHTML = '<p class="console-empty">选择一个任务查看详情。</p>'; return; }
+  ensureConsoleLive(task);
+  const steps = consoleStepsFor(task);
+  const stepItems = taskStepItems(steps);
+  const chips = [
+    task.scope?.document ? '当前文档' : '',
+    task.scope?.folders ? '已导入文件夹' : '',
+    '单任务',
+  ].filter(Boolean).map((chip) => `<span class="console-chip">${chip}</span>`).join('');
+  detail.innerHTML = `<div class="console-detail-head">
+      <h2 class="console-detail-title">${escapeHtml(task.title)}</h2>
+      <span class="console-status" data-status="${escapeAttr(task.status)}">${escapeHtml(TASK_STATUS_LABELS[task.status] || task.status)}</span>
+    </div>
+    <div class="console-chips">${chips}</div>
+    <p class="console-goal">${escapeHtml(task.goal)}</p>
+    <div class="console-section-label">步骤轨迹</div>
+    ${stepItems ? `<ol class="ai-trace-list">${stepItems}</ol>` : '<p class="console-empty">没有记录的步骤</p>'}
+    <div class="console-section-label">结论</div>
+    <p class="console-summary">${task.summary ? escapeHtml(task.summary) : '这个任务没有留下结论'}</p>
+    <div class="console-section-label">成果</div>
+    ${consoleOutcomes(task)}`;
+}
+
+export function renderConsole() {
+  if (!consoleAvailable()) return;
+  renderConsoleRail();
+  renderConsoleDetail();
+}
+
+// 点成果：提案的正文标记由 app.js 渲染，只有回到 IDE 形态才谈得上定位。
+function locateConsoleProposal(id) {
+  setViewMode('ide');
+  focusProposal(id);
+}
+
+async function openConsoleTaskDocument(taskId) {
+  const task = aiTaskHistory.find((item) => item.id === taskId);
+  if (!task || !task.folderPath || !task.documentPath) return;
+  if (typeof window.inkstoneRunDesktop !== 'function') { toast('当前环境无法打开文档'); return; }
+  setViewMode('ide');
+  try {
+    await window.inkstoneRunDesktop('folderOpen', { folder: task.folderPath, path: task.documentPath });
+  } catch (error) {
+    toast(friendlyError(error, '打开文档失败'));
+  }
+}
+
+function onConsoleClick(event) {
+  const locate = event.target.closest('[data-console-locate]');
+  if (locate) { locateConsoleProposal(locate.dataset.consoleLocate); return; }
+  const open = event.target.closest('[data-console-open]');
+  if (open) { openConsoleTaskDocument(open.dataset.consoleOpen); return; }
+  const item = event.target.closest('[data-console-task]');
+  if (!item) return;
+  consoleTaskId = item.dataset.consoleTask;
+  renderConsole();
+}
+
+// 与面板共用同一个事件源，但只跟踪控制台正在看的运行中任务。
+function handleConsoleTaskEvent(event) {
+  if (!event || typeof event !== 'object' || !consoleLive) return;
+  if (event.taskId !== consoleLive.taskId || consoleLive.version !== aiContextVersion) return;
+  if (event.type === 'step-start') {
+    consoleLive.steps[event.stepIndex] = { stepIndex: event.stepIndex, running: true };
+  } else if (event.type === 'step-end') {
+    consoleLive.steps[event.stepIndex] = {
+      stepIndex: event.stepIndex,
+      toolName: event.toolName,
+      label: event.label,
+      target: event.target,
+      outcome: TASK_STEP_OUTCOMES.has(event.outcome) ? event.outcome : 'ok',
+      durationMs: event.durationMs,
+      resultCount: event.resultCount,
+    };
+  } else {
+    // 终态以落盘的 steps 为准：清掉实时增量，等 ai:task:changed 把记录刷新进来再重绘。
+    // 这里不能立刻重绘——历史还没刷新时任务仍是 running，ensureConsoleLive 会把轨迹重建为空，
+    // 用户看到的是「跑完了但轨迹消失」。
+    consoleLive = null;
+    return;
+  }
+  if (consoleAvailable()) renderConsoleDetail();
+}
+
+document.addEventListener('click', onConsoleClick);
+document.addEventListener('inkleaf:view-mode', () => renderConsole());
 
 function handleAITaskEvent(event) {
   // 桥接层已过滤非对象；这里兜底是为了 fake / 未来桥接变化不让一条坏载荷变成未捕获 pageerror。

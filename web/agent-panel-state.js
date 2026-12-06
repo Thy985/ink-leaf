@@ -25,6 +25,7 @@ const sidebarWidth = () => {
 
 const PANEL_KEY = 'inkstone.agentPanel';
 const HINT_KEY = 'inkstone.drawerHint';
+const MODE_KEY = 'inkstone.viewMode';
 
 // 条目 25：悬浮态面板从正文滚动区顶边开始——顶栏、工具栏、查找条、帮助条一律不盖。
 // 实测（1100 悬浮、侧栏 206）：面板 top:74 与工具栏 74–142 完全重叠，「⋯」「查找」「源文」
@@ -123,4 +124,37 @@ function maybeHintDrawer() {
   if (document.body.dataset.dock !== 'drawer' || getAgentPanel() === 'hidden' || read(HINT_KEY)) return;
   write(HINT_KEY, '1');
   drawerHint?.();
+}
+
+// 工作形态（阶段 1 切片 1）：ide = 以文档为主，console = 以任务为主。
+// 与面板位置（data-agent）、停靠形态（data-dock）正交：这里只写 data-mode，不碰另两个值。
+// 缺省即 ide，且**不写** data-mode="ide"——既有 CSS 与契约用例都在无属性下跑，
+// 默认值落成属性会让「未切形态」与「显式切回 ide」在 DOM 上不可区分，回归面也白白变大。
+export const VIEW_MODES = Object.freeze(['ide', 'console']);
+
+export function getViewMode() {
+  return document.body.dataset.mode === 'console' ? 'console' : 'ide';
+}
+
+export function rememberedViewMode() {
+  return read(MODE_KEY) === 'console' ? 'console' : 'ide';
+}
+
+export function setViewMode(value) {
+  if (!VIEW_MODES.includes(value)) throw new Error(`未知的形态：${value}`);
+  if (value === 'console') document.body.dataset.mode = 'console';
+  else delete document.body.dataset.mode;
+  write(MODE_KEY, value);
+  // 控制台会隐藏侧栏，侧栏宽度是停靠判定的输入之一（条目 20），所以形态一变就要重算。
+  // 走同一个 syncAgentDock 而不是自己写 data-dock：写入点仍然只有一处。
+  syncAgentDock();
+  document.dispatchEvent(new CustomEvent('inkleaf:view-mode', { detail: { value } }));
+}
+
+export function toggleViewMode() {
+  setViewMode(getViewMode() === 'console' ? 'ide' : 'console');
+}
+
+export function restoreViewMode() {
+  setViewMode(rememberedViewMode());
 }

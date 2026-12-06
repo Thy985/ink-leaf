@@ -199,6 +199,58 @@ body.focus-mode.immersive{padding-left:0!important;padding-right:0!important}
 .agent-switch{display:flex;flex-shrink:0;margin-right:6px;border:1px solid var(--line);border-radius:6px;overflow:hidden}
 .agent-switch button{border-radius:0;padding:3px 7px}
 .agent-switch button+button{border-left:1px solid var(--line)}
+/* 工作形态（阶段 1 切片 1）。缺省即 IDE 且不写 data-mode="ide"：既有规则与契约用例都在无属性下跑，
+   默认值落成属性只会让「没切过形态」和「显式切回 IDE」在 DOM 上不可区分。
+   形态与 data-agent（面板位置）、data-dock（停靠形态）正交：这里只新增 console 下的规则，不重写停靠规则。 */
+.mode-switch{display:flex;flex-shrink:0;margin-right:6px;border:1px solid var(--line);border-radius:6px;overflow:hidden}
+.mode-switch[hidden]{display:none}
+.mode-switch button{border-radius:0;padding:3px 9px}
+.mode-switch button+button{border-left:1px solid var(--line)}
+/* 控制台壳默认不参与布局；只有形态切到 console 才占满主区。 */
+.console-shell{display:none;flex:1;min-width:0;min-height:0;overflow:hidden}
+body[data-mode="console"] .console-shell{display:flex}
+/* 文档区、侧栏与正文变更层在控制台下让位。侧页（复用同一个 #paper-scroll）留给后续切片，
+   所以这里只做隐藏，不移动节点、不新建编辑器实例。 */
+body[data-mode="console"] .paper-scroll,
+body[data-mode="console"] .sidebar,
+body[data-mode="console"] #proposal-layer{display:none}
+/* 文档态控件在控制台下没有作用对象：隐藏而不是禁用，避免「点了没反应」。
+   元素仍在 DOM 里，app.js 的引用与快捷键绑定不受影响。 */
+body[data-mode="console"] #source-toggle,
+body[data-mode="console"] #find-toggle,
+body[data-mode="console"] #focus-toggle{display:none}
+/* 格式工具作用于编辑器选区，控制台下不响应；仍占位，避免工具栏分档测量（fitToolbar）读到 0 宽度误判档位。 */
+body[data-mode="console"] .format-tools{pointer-events:none;opacity:.45}
+.console-rail{width:280px;flex-shrink:0;border-right:1px solid var(--line);overflow-y:auto;padding:12px}
+.console-detail{flex:1;min-width:0;overflow-y:auto;padding:16px 20px}
+.console-rail-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.console-rail-title{font-size:12px;font-weight:600;letter-spacing:1px;color:var(--muted)}
+.console-rail-count{font-size:11px;color:var(--muted)}
+.console-task-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
+.console-task-button{display:block;width:100%;text-align:left;background:none;border:1px solid transparent;border-radius:6px;padding:8px 10px;cursor:pointer}
+.console-task-button:hover{border-color:var(--line)}
+.console-task.is-selected .console-task-button{border-color:var(--accent);background:var(--accent-soft,transparent)}
+.console-task-title{display:block;font-size:13px;color:var(--ink);margin-bottom:3px}
+.console-task-meta{display:block;font-size:11px;color:var(--muted)}
+.console-empty{font-size:12px;line-height:1.9;color:var(--muted);margin:12px 0}
+.console-detail-head{display:flex;align-items:baseline;gap:10px;margin-bottom:8px}
+.console-detail-title{margin:0;font-size:16px;color:var(--ink)}
+.console-status{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:10px;padding:1px 8px}
+.console-status[data-status="running"]{color:var(--accent);border-color:var(--accent)}
+.console-status[data-status="error"]{color:#a34c3e;border-color:#a34c3e}
+.console-chips{display:flex;gap:6px;margin-bottom:10px}
+.console-chip{font-size:11px;color:var(--muted);border:1px solid var(--line);border-radius:10px;padding:1px 8px}
+.console-goal{font-size:13px;line-height:1.8;color:var(--ink);margin:0 0 14px}
+.console-section-label{font-size:11px;font-weight:600;letter-spacing:1px;color:var(--muted);margin:14px 0 6px}
+.console-summary{font-size:13px;line-height:1.8;color:var(--ink);margin:0}
+.console-outcomes{display:flex;flex-direction:column;gap:10px}
+.console-outcome{border:1px solid var(--line);border-radius:6px;padding:8px 10px}
+.console-outcome-tag{display:block;font-size:11px;color:var(--muted);margin-bottom:4px}
+.console-outcome-row{font-size:13px;line-height:1.7}
+.console-outcome-row s{color:var(--muted)}
+.console-outcome-row ins{text-decoration:none;color:var(--ink)}
+.console-outcome-note{font-size:12px;line-height:1.9;color:var(--muted);margin:0 0 8px}
+.console-open-doc{font-size:12px}
 .ai-panel-header{display:flex;align-items:center;justify-content:space-between;padding:12px 14px;border-bottom:1px solid var(--line)}
 .ai-panel-title{font-size:13px;font-weight:600;letter-spacing:1px;color:var(--ink)}
 .ai-panel-close{background:none;border:none;font-size:20px;color:var(--muted);cursor:pointer;padding:0 4px;line-height:1}

@@ -1,0 +1,322 @@
+"""双形态阶段 1 切片 1：任务控制台只读视图（C1–C8）。
+
+只伪造 ``window.desktop.ai`` 这一个 IPC 边界（``inktest.install_fake_ai``）；形态壳、列表、
+详情、实时轨迹、成果定位全部走 ``web/`` 的真实路径。任务事件只经 fake 的 ``emit`` 注入，
+历史刷新只经 ``emitChanged`` 注入。
+
+CHROMIUM_PATH 可指定浏览器；INKSTONE_WEB_URL 可指定地址。
+"""
+import json
+import os
+import sys
+import time
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from playwright.sync_api import sync_playwright  # noqa: E402
+from inktest import app_ready, load as ink_load, install_fake_ai  # noqa: E402
+
+ROOT = Path(__file__).resolve().parents[2]
+URL = os.environ.get("INKSTONE_WEB_URL", "http://127.0.0.1:4173/")
+RESULTS = ROOT / "test-results" / "web" / "console-mode-results.json"
+RESULTS.parent.mkdir(parents=True, exist_ok=True)
+WIDE = {"width": 1440, "height": 900}
+
+DOC = "# 控制台\n\n实验数据表明效果很好。\n\n因此可以推广。\n"
+
+RUNNING = {
+    "id": "t_con000001", "title": "整理实验记录", "goal": "把实验记录整理成综述",
+    "status": "running", "createdAt": "2026-12-06T02:00:00.000Z", "finishedAt": None,
+    "scope": {"document": True, "folders": True}, "documentPath": "C:\\docs\\a.md", "folderPath": "C:\\docs",
+    "steps": [], "summary": "", "proposalCount": 0,
+}
+# proposalCount > 0 但没有 documentPath：桶里不可能有提案，必须如实说「已清除」。
+CLEARED = {
+    "id": "t_con000002", "title": "检查论证", "goal": "检查论证漏洞",
+    "status": "done", "createdAt": "2026-12-05T02:00:00.000Z", "finishedAt": "2026-12-05T02:01:00.000Z",
+    "scope": {"document": True, "folders": False}, "documentPath": None, "folderPath": None,
+    "steps": [{"stepIndex": 0, "toolName": "search_document", "label": "检索当前文档", "outcome": "ok", "durationMs": 12, "resultCount": 3}],
+    "summary": "共 2 处建议", "proposalCount": 2,
+}
+# 成果在别的文档、且没有 folderPath：不给一键打开（folderOpen 要求文件在已导入文件夹内）。
+OTHER_DOC_NO_FOLDER = {
+    "id": "t_con000003", "title": "跨文件夹链接检查", "goal": "检查死链",
+    "status": "error", "createdAt": "2026-12-04T02:00:00.000Z", "finishedAt": "2026-12-04T02:01:00.000Z",
+    "scope": {"document": False, "folders": True}, "documentPath": "C:\\docs\\b.md", "folderPath": None,
+    "steps": [], "summary": "服务超时", "proposalCount": 1,
+}
+# 成果在别的文档、且有 folderPath：给「打开文档」。
+OTHER_DOC_IN_FOLDER = {
+    "id": "t_con000004", "title": "整理附录引用", "goal": "整理附录里的引用问题",
+    "status": "done", "createdAt": "2026-12-03T02:00:00.000Z", "finishedAt": "2026-12-03T02:01:00.000Z",
+    "scope": {"document": False, "folders": True}, "documentPath": "C:\\docs\\c.md", "folderPath": "C:\\docs",
+    "steps": [], "summary": "共 1 处建议", "proposalCount": 1,
+}
+NO_PROPOSAL = {
+    "id": "t_con000005", "title": "只读问答", "goal": "这篇文档讲了什么",
+    "status": "done", "createdAt": "2026-12-02T02:00:00.000Z", "finishedAt": "2026-12-02T02:01:00.000Z",
+    "scope": {"document": True, "folders": False}, "documentPath": None, "folderPath": None,
+    "steps": [], "summary": "讲的是实验", "proposalCount": 0,
+}
+TASKS = [RUNNING, CLEARED, OTHER_DOC_NO_FOLDER, OTHER_DOC_IN_FOLDER, NO_PROPOSAL]
+
+
+def wait_server():
+    try:
+        import urllib.request
+        urllib.request.urlopen(URL, timeout=1).read(32)
+        return None
+    except Exception:
+        pass
+    import subprocess
+    proc = subprocess.Popen([sys.executable, "-m", "http.server", "4173", "--bind", "127.0.0.1", "--directory", str(ROOT / "web")],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    for _ in range(60):
+        time.sleep(0.25)
+        try:
+            import urllib.request
+            urllib.request.urlopen(URL, timeout=1).read(32)
+            return proc
+        except Exception:
+            continue
+    raise RuntimeError("web server did not come up")
+
+
+def seed(page, tasks):
+    page.evaluate("(t) => { window.__fakeAI.tasks = t; if (window.__fakeAI.emitChanged) window.__fakeAI.emitChanged({ taskId: t[0]?.id || 't_none' }); }", tasks)
+    page.wait_for_timeout(250)
+
+
+def switch_mode(page, value):
+    page.locator(f'#mode-switch [data-mode-value="{value}"]').click()
+    page.wait_for_timeout(200)
+
+
+def select_task(page, task_id):
+    page.locator(f'#console-rail [data-console-task="{task_id}"] .console-task-button').click()
+    page.wait_for_timeout(150)
+
+
+def open_task_tab(page):
+    if page.evaluate("() => document.getElementById('ai-panel').hidden"):
+        page.locator("#more-toggle").click()
+        page.locator("#ai-panel-toggle").click()
+        page.wait_for_timeout(200)
+    page.locator('#ai-panel .ai-tab[data-tab="task"]').click()
+    page.wait_for_timeout(150)
+
+
+def console_state(page):
+    return page.evaluate("""() => {
+      const shell = document.getElementById('console-shell');
+      const paper = document.querySelector('.paper-scroll');
+      const shown = (el) => !!el && getComputedStyle(el).display !== 'none';
+      return {
+        mode: document.body.dataset.mode || '',
+        shellVisible: shown(shell),
+        paperVisible: shown(paper),
+        railText: document.getElementById('console-rail')?.textContent || '',
+        detailText: document.getElementById('console-detail')?.textContent || '',
+        titles: Array.from(document.querySelectorAll('#console-rail .console-task-title')).map((n) => n.textContent),
+        metas: Array.from(document.querySelectorAll('#console-rail .console-task-meta')).map((n) => n.textContent),
+        selected: Array.from(document.querySelectorAll('#console-rail .console-task.is-selected')).map((n) => n.dataset.consoleTask),
+        locate: Array.from(document.querySelectorAll('#console-detail [data-console-locate]')).map((n) => n.dataset.consoleLocate),
+        open: Array.from(document.querySelectorAll('#console-detail [data-console-open]')).map((n) => n.dataset.consoleOpen),
+        status: document.querySelector('#console-detail .console-status')?.dataset.status || '',
+        stored: sessionStorage.getItem('inkstone.viewMode'),
+      };
+    }""")
+
+
+def geometry(page):
+    return page.evaluate("""() => {
+      const rect = (el) => { if (!el) return null; const r = el.getBoundingClientRect(); return [Math.round(r.top), Math.round(r.left), Math.round(r.width), Math.round(r.height)]; };
+      return {
+        paper: rect(document.querySelector('.paper-scroll')),
+        panel: rect(document.getElementById('ai-panel')),
+        source: getComputedStyle(document.getElementById('source-toggle')).display,
+        find: getComputedStyle(document.getElementById('find-toggle')).display,
+        focus: getComputedStyle(document.getElementById('focus-toggle')).display,
+        formatPointer: getComputedStyle(document.querySelector('.format-tools')).pointerEvents,
+      };
+    }""")
+
+
+def wait_until(predicate, timeout=4.0, interval=0.05):
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        if predicate():
+            return True
+        time.sleep(interval)
+    return False
+
+
+cases = []
+server = wait_server()
+try:
+    with sync_playwright() as p:
+        browser = p.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH"))
+        try:
+            context = browser.new_context(viewport=WIDE)
+            page = context.new_page()
+            install_fake_ai(page)
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.goto(URL)
+            app_ready(page)
+            ink_load(page, DOC)
+            seed(page, TASKS)
+
+            # C1 形态壳：缺省不写属性；切换写/删 data-mode 并记忆；刷新后保持
+            s = console_state(page)
+            assert s["mode"] == "" and not s["shellVisible"], s
+            switch_mode(page, "console")
+            s = console_state(page)
+            assert s["mode"] == "console" and s["shellVisible"] and s["stored"] == "console", s
+            switch_mode(page, "ide")
+            s = console_state(page)
+            assert s["mode"] == "" and not s["shellVisible"] and s["stored"] == "ide", s
+            switch_mode(page, "console")
+            page.reload()
+            app_ready(page)
+            ink_load(page, DOC)
+            seed(page, TASKS)
+            s = console_state(page)
+            assert s["mode"] == "console" and s["shellVisible"], s
+            cases.append("C1 形态壳：缺省无 data-mode，切换写/删属性并记入 sessionStorage，刷新后保持")
+
+            # C2 控制台布局与列表：文档区让位，列表字段齐全
+            s = console_state(page)
+            assert s["shellVisible"] and not s["paperVisible"], s
+            assert s["titles"] == ["整理实验记录", "检查论证", "跨文件夹链接检查", "整理附录引用", "只读问答"], s["titles"]
+            assert "进行中" in s["metas"][0] and "docs" in s["metas"][0], s["metas"][0]
+            assert "已完成" in s["metas"][1] and "1 步" in s["metas"][1] and "2 条建议" in s["metas"][1], s["metas"][1]
+            assert "失败" in s["metas"][2], s["metas"][2]
+            cases.append("C2 控制台布局：壳占满主区、文档区隐藏；列表含状态 / 步数 / 建议数 / 归属")
+
+            # C3 详情：目标、范围、步骤轨迹、结论
+            select_task(page, "t_con000002")
+            s = console_state(page)
+            assert s["selected"] == ["t_con000002"], s["selected"]
+            assert "检查论证漏洞" in s["detailText"] and "当前文档" in s["detailText"], s["detailText"]
+            assert "检索当前文档" in s["detailText"] and "共 2 处建议" in s["detailText"], s["detailText"]
+            select_task(page, "t_con000005")
+            s = console_state(page)
+            assert "没有记录的步骤" in s["detailText"] and "讲的是实验" in s["detailText"], s["detailText"]
+            cases.append("C3 详情：目标 / 范围 / 步骤轨迹 / 结论齐全，无步骤时如实提示")
+
+            # C4 运行中任务实时轨迹：事件只经 fake 的 emit 注入
+            select_task(page, "t_con000001")
+            page.evaluate("() => window.__fakeAI.emit({ taskId: 't_con000001', type: 'step-start', stepIndex: 0 })")
+            page.wait_for_timeout(120)
+            s = console_state(page)
+            assert "第 1 步" in s["detailText"] and "进行中" in s["detailText"], s["detailText"]
+            page.evaluate("() => window.__fakeAI.emit({ taskId: 't_con000001', type: 'step-end', stepIndex: 0, toolName: 'search_document', label: '检索当前文档', target: '当前文档', outcome: 'ok', durationMs: 12, resultCount: 3 })")
+            page.wait_for_timeout(120)
+            s = console_state(page)
+            assert "检索当前文档" in s["detailText"] and "3 条" in s["detailText"], s["detailText"]
+            # 终态：落盘 steps 才是准的，实时增量清掉后由 ai:task:changed 刷新
+            finished = {**RUNNING, "status": "done", "finishedAt": "2026-12-06T02:02:00.000Z", "summary": "整理完成",
+                        "steps": [{"stepIndex": 0, "toolName": "search_document", "label": "检索当前文档", "outcome": "ok", "durationMs": 12, "resultCount": 3}]}
+            page.evaluate("(t) => { window.__fakeAI.tasks = [t, ...window.__fakeAI.tasks.slice(1)]; }", finished)
+            page.evaluate("() => window.__fakeAI.emit({ taskId: 't_con000001', type: 'done', text: '', trace: [], truncated: false, items: [] })")
+            page.evaluate("() => window.__fakeAI.emitChanged({ taskId: 't_con000001' })")
+            assert wait_until(lambda: console_state(page)["status"] == "done"), console_state(page)
+            s = console_state(page)
+            assert "整理完成" in s["detailText"] and "检索当前文档" in s["detailText"], s["detailText"]
+            cases.append("C4 运行中实时轨迹：step-start / step-end 即时上屏，终态以落盘 steps 为准")
+
+            # C6 成果三分支如实（先测不可定位的两种，再测可定位）
+            select_task(page, "t_con000002")
+            s = console_state(page)
+            assert "已随文档关闭清除" in s["detailText"] and not s["locate"], s
+            select_task(page, "t_con000003")
+            s = console_state(page)
+            assert "成果在 b.md" in s["detailText"] and not s["open"] and not s["locate"], s
+            select_task(page, "t_con000004")
+            s = console_state(page)
+            assert "成果在 c.md" in s["detailText"] and s["open"] == ["t_con000004"], s
+            select_task(page, "t_con000005")
+            s = console_state(page)
+            assert "没有提出可定位到文档的修改建议" in s["detailText"] and not s["locate"], s
+            cases.append("C6 成果如实：已清除 / 成果在别的文档 / 无 folderPath 不给打开 / 无建议，四种都不假装可定位")
+
+            # C8 几何恢复：控制台让位后再切回，文档区与面板矩形回到原值
+            switch_mode(page, "ide")
+            before = geometry(page)
+            switch_mode(page, "console")
+            during = geometry(page)
+            assert during["source"] == "none" and during["find"] == "none" and during["focus"] == "none", during
+            assert during["formatPointer"] == "none", during
+            switch_mode(page, "ide")
+            after = geometry(page)
+            assert after["paper"] == before["paper"], (before, after)
+            assert after["panel"] == before["panel"], (before, after)
+            assert after["source"] != "none" and after["formatPointer"] != "none", after
+            cases.append("C8 形态往返：控制台下文档态控件隐藏、格式工具不响应；切回后文档区与面板几何复原")
+
+            # C5 成果可定位：走真实提案路径（任务 done 的 items → 提案仓库 → 控制台条目 → 定位）
+            open_task_tab(page)
+            page.locator("#ai-task-goal").fill("把实验记录整理成综述")
+            page.locator("#ai-task-start").click()
+            page.wait_for_timeout(250)
+            task_with_proposal = {
+                "id": "t_fake01", "title": "把实验记录整理成综述", "goal": "把实验记录整理成综述",
+                "status": "done", "createdAt": "2026-12-06T03:00:00.000Z", "finishedAt": "2026-12-06T03:01:00.000Z",
+                "scope": {"document": True, "folders": False}, "documentPath": None, "folderPath": None,
+                "steps": [], "summary": "共 1 处建议", "proposalCount": 1,
+            }
+            page.evaluate("(t) => { window.__fakeAI.tasks = [t]; }", task_with_proposal)
+            page.evaluate("""() => window.__fakeAI.emit({
+              taskId: 't_fake01', type: 'done', text: '', trace: [], truncated: false,
+              items: [{ original: '实验数据表明效果很好。', suggested: '三次重复实验中，处理组均值提升 12%。', reason: '具体化' }],
+            })""")
+            assert wait_until(lambda: page.evaluate("() => document.querySelectorAll('.ai-proposal-card[data-proposal]').length") == 1)
+            page.evaluate("() => window.__fakeAI.emitChanged({ taskId: 't_fake01' })")
+            page.wait_for_timeout(250)
+            switch_mode(page, "console")
+            select_task(page, "t_fake01")
+            s = console_state(page)
+            assert len(s["locate"]) == 1, s
+            assert "实验数据表明效果很好。" in s["detailText"] and "三次重复实验中，处理组均值提升 12%。" in s["detailText"], s["detailText"]
+            proposal_id = s["locate"][0]
+            page.locator(f'#console-detail [data-console-locate="{proposal_id}"]').click()
+            page.wait_for_timeout(250)
+            s = console_state(page)
+            assert s["mode"] == "", s
+            located = page.evaluate("""(id) => {
+              const panel = document.getElementById('ai-panel');
+              const card = panel?.querySelector(`.ai-proposal-card[data-proposal][data-id="${id}"]`);
+              return { panelHidden: !!panel?.hidden, hasCard: !!card, tab: panel?.querySelector('.ai-tab.active')?.dataset.tab || '' };
+            }""", proposal_id)
+            assert not located["panelHidden"] and located["hasCard"] and located["tab"] == "review", located
+            cases.append("C5 成果可定位：任务提案进仓库 → 控制台列条目 → 点条目回到 IDE 并定位到提案卡")
+
+            assert not errors, errors
+            context.close()
+
+            # C7 非桌面端：没有 desktop.ai，控制台是空态壳，不报错
+            plain = browser.new_context(viewport=WIDE)
+            page = plain.new_page()
+            errors = []
+            page.on("pageerror", lambda e: errors.append(str(e)))
+            page.goto(URL)
+            app_ready(page)
+            ink_load(page, DOC)
+            assert page.evaluate("() => document.getElementById('mode-switch').hidden") is True
+            page.evaluate("() => { document.body.dataset.mode = 'console'; document.dispatchEvent(new CustomEvent('inkleaf:view-mode', { detail: { value: 'console' } })); }")
+            page.wait_for_timeout(200)
+            s = console_state(page)
+            assert s["shellVisible"] and "仅在桌面版可用" in s["railText"], s
+            assert not errors, errors
+            cases.append("C7 非桌面端：形态入口隐藏，控制台是空态壳，无 pageerror")
+            plain.close()
+        finally:
+            browser.close()
+finally:
+    if server:
+        server.terminate()
+        server.wait(timeout=5)
+
+RESULTS.write_text(json.dumps({"passed": len(cases), "cases": cases}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+print("ALL PASS", len(cases), flush=True)

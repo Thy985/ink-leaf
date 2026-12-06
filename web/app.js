@@ -3,7 +3,7 @@ import { parseBlocks, serialize, renderInline, buildDocContext } from './model.j
 import { shouldOpenExternalLink } from './link-activation.js';
 import { previewMarkdown, needsPreview, renderDocumentHTML } from './vendor/renderer.js';
 import { beginFolderScan } from './folder-panel-state.js';
-import { getAgentPanel, restoreAgentPanel, setAgentPanel, syncAgentDock } from './agent-panel-state.js';
+import { getAgentPanel, restoreAgentPanel, setAgentPanel, syncAgentDock, getViewMode, restoreViewMode, setViewMode } from './agent-panel-state.js';
 import { initAI, isAIAvailable, toggleAIPanel, handleAICommand, setupSelectionToolbar, openAISettings, resetAIContext, moveAIContext, markAIDocumentChanged, syncPanelVisibility, ensureAgentPanelShell, toggleProposalSelection, focusProposal } from './ai.js';
 import { getProposals, blockRanges, blocksIn, applyEditsToText, subscribe as subscribeProposals } from './proposals.js';
 import { initSearch, isSearchAvailable, toggleSearchPanel } from './search.js';
@@ -2825,6 +2825,9 @@ window.inkstone.getFolderRoot = () => folderState.activeFolder || '';
 document.querySelector('.edition').innerHTML = `${desktop ? 'WINDOWS DESKTOP' : 'WEB PREVIEW'} <span>${APP_VERSION}</span>`;
 document.querySelector('.mvp').textContent = desktop ? `Windows v${APP_VERSION}` : `预览 v${APP_VERSION}`;
 if (desktop) {
+  // 形态入口只在桌面版出现：控制台在 Web / Android 是空态壳（AI 仅桌面端），
+  // 给一个点进去只能看空态的入口不如不给。
+  $('mode-switch').hidden = false;
   $('open').innerHTML = '打开 <kbd>Ctrl O</kbd>';
   $('save').innerHTML = '保存 <kbd>Ctrl S</kbd>';
   $('save').title = '保存到原文件 Ctrl+S；另存为 Ctrl+Shift+S';
@@ -2861,6 +2864,9 @@ window.inkstoneGetSelection = () => { const s = selection(); return s ? { ...s }
 window.inkstoneReplaceRange = (start, end, value) => replace(start, end, value);
 // 条目 17B：AI 面板「应用所选」用；多条合成一次替换、一个撤销项。
 window.inkstoneReplaceRanges = (edits) => replaceRanges(edits);
+// 控制台「打开任务文档」用：只暴露 runDesktop 这一个入口，动作与参数仍由主进程白名单与
+// resolveSafeInFolder 复核（folderOpen 强制文件位于已导入文件夹内），渲染层不新增写通道。
+window.inkstoneRunDesktop = (action, params) => runDesktop(action, params);
 
 // --- Folder panel: read-only import of a local folder (desktop only). ---
 // Every filesystem operation goes through desktop.perform's allowlist; the renderer
@@ -3178,6 +3184,8 @@ $('folder-filter').oninput = () => renderTree();
 installMobileUI();
 // Agent 面板：视图态先于面板 DOM 就位，createAIPanel / 空态壳建好后再对齐可见性。
 restoreAgentPanel();
+// 形态先于停靠判定恢复：控制台会隐藏侧栏，而侧栏宽度是停靠判定的输入（条目 20）。
+restoreViewMode();
 syncAgentDock({ onDrawer: () => toast('窗口较窄，Agent 已切换为抽屉') });
 // Web / Android 没有 desktop.ai，initAI 不运行；补一个只含空态的壳，三态入口三端一致。
 if (!isAIAvailable()) ensureAgentPanelShell();
@@ -3200,6 +3208,19 @@ document.addEventListener('click', (event) => {
   setAgentPanel(button.dataset.agentValue);
   syncPanelVisibility(true);
 });
+// 形态控件只有工具栏一处，但 aria-pressed 仍统一由事件对齐：形态也可能被 Esc 之外的路径改写。
+const syncModeSwitch = (value) => {
+  for (const button of document.querySelectorAll('.mode-switch [data-mode-value]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.modeValue === value));
+  }
+};
+document.addEventListener('inkleaf:view-mode', ({ detail }) => syncModeSwitch(detail.value));
+document.addEventListener('click', (event) => {
+  const button = event.target.closest('.mode-switch [data-mode-value]');
+  if (!button) return;
+  setViewMode(button.dataset.modeValue);
+});
+syncModeSwitch(getViewMode());
 if (isAndroid) {
   document.querySelector('#name-dialog p').textContent = '名称用于导出新文件，不会覆盖导入的原文件。';
   $('help').innerHTML = '<strong>墨页 Android · 文字留在此设备。</strong> 点按段落编辑，横向滑动工具栏使用格式；点左上角「墨」打开大纲。导入 UTF-8 的 .md / .markdown / .txt（不超过 2 MB），导出通过系统文件选择器保存新文件，不覆盖导入原件；工具栏「导出 HTML」生成离线单文件。<br><small>草稿自动保存在应用内，切到后台时立即保留；清除应用数据或卸载会删除草稿，请定期导出。中文输入法选词期间不重排编辑区，完成选词后可格式化、导入导出。真实设备的不同输入法仍需验证。截图粘贴会以 data URL 内嵌进文档（单张不超过 2 MB）；网络图片（仅 https）点击后加载。内容不上传云端。<a href="vendor/licenses.txt" target="_blank" rel="noopener">开源组件许可</a></small>';
