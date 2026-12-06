@@ -114,6 +114,18 @@ def select_task(page, task_id):
     page.wait_for_timeout(150)
 
 
+def drawer_drag(page, dx):
+    """在侧页 gutter 上横向拖 dx 像素（负数为向左、变宽）。"""
+    gbox = page.locator("#doc-drawer-gutter").bounding_box()
+    gx = gbox["x"] + gbox["width"] / 2
+    gy = gbox["y"] + 80
+    page.mouse.move(gx, gy)
+    page.mouse.down()
+    page.mouse.move(gx + dx, gy, steps=6)
+    page.mouse.up()
+    page.wait_for_timeout(150)
+
+
 def open_task_tab(page):
     if page.evaluate("() => document.getElementById('ai-panel').hidden"):
         page.locator("#more-toggle").click()
@@ -149,6 +161,26 @@ def console_state(page):
           items: Array.from(g.querySelectorAll('[data-console-task]')).map((n) => n.dataset.consoleTask),
         })),
         collapsedRaw: sessionStorage.getItem('inkstone.consoleCollapsedGroups'),
+        drawer: (() => {
+          const box = document.getElementById('doc-drawer');
+          const paper = document.querySelector('.paper-scroll');
+          const head = document.getElementById('doc-drawer-head');
+          const gutter = document.getElementById('doc-drawer-gutter');
+          const title = document.getElementById('doc-drawer-title');
+          const width = (el) => el ? Math.round(el.getBoundingClientRect().width) : 0;
+          return {
+            boxDisplay: box ? getComputedStyle(box).display : '',
+            width: width(box),
+            paperWidth: width(paper),
+            collapsed: !!box?.hasAttribute('data-collapsed'),
+            headVisible: !!head && getComputedStyle(head).display !== 'none',
+            title: title?.textContent || '',
+            gutterVisible: !!gutter && getComputedStyle(gutter).display !== 'none',
+            varWidth: box ? getComputedStyle(box).getPropertyValue('--doc-drawer-w').trim() : '',
+            stored: sessionStorage.getItem('inkstone.docDrawer'),
+            dock: document.body.dataset.dock || '',
+          };
+        })(),
       };
     }""")
 
@@ -210,15 +242,16 @@ try:
             assert s["mode"] == "console" and s["shellVisible"], s
             cases.append("C1 形态壳：缺省无 data-mode，切换写/删属性并记入 sessionStorage，刷新后保持")
 
-            # C2 控制台布局与列表：文档区让位，列表字段齐全（分组顺序见 C9）
+            # C2 控制台布局与列表：任务壳占满主区，文档区退为侧页；列表字段齐全（分组顺序见 C9）
             s = console_state(page)
-            assert s["shellVisible"] and not s["paperVisible"], s
+            assert s["shellVisible"] and s["paperVisible"], s
+            assert s["drawer"]["boxDisplay"] == "flex" and s["drawer"]["width"] > 0, s["drawer"]
             assert s["titles"] == ["整理实验记录", "整理附录引用", "检查论证", "跨文件夹链接检查", "只读问答"], s["titles"]
             assert "进行中" in s["metas"][0], s["metas"][0]
             assert "已完成" in s["metas"][1] and "1 条建议" in s["metas"][1], s["metas"][1]
             assert "已完成" in s["metas"][2] and "1 步" in s["metas"][2] and "2 条建议" in s["metas"][2], s["metas"][2]
             assert "失败" in s["metas"][3], s["metas"][3]
-            cases.append("C2 控制台布局：壳占满主区、文档区隐藏；列表含状态 / 步数 / 建议数")
+            cases.append("C2 控制台布局：壳占满主区、文档区成为侧页；列表含状态 / 步数 / 建议数")
 
             # C9 按 folderPath 分组：运行中的组置顶、未归档固定最后、折叠状态跨切换与刷新保持
             s = console_state(page)
@@ -255,6 +288,90 @@ try:
             assert [g["items"][0] for g in s["groups"]] == ["t_srt000001", "t_srt000002", "t_srt000003"], s["groups"]
             seed(page, TASKS)
             cases.append("C9 按 folderPath 分组：运行中组置顶、未归档置底、折叠状态跨切换与刷新保持")
+
+            # C10 侧页结构与宽度范围：console 下是定宽列、IDE 下 display:contents 不改变布局
+            s = console_state(page)
+            d = s["drawer"]
+            # 1440 宽：max(240, 0.28*1440=403) 到 min(560, 0.55*1440=792) → 403–560
+            assert 403 <= d["width"] <= 560, d
+            assert d["headVisible"] and d["gutterVisible"] and not d["collapsed"], d
+            assert d["title"].endswith(".md") or d["title"] == "当前文档", d
+            assert d["paperWidth"] > 0 and d["paperWidth"] < d["width"], d
+            switch_mode(page, "ide")
+            d = console_state(page)["drawer"]
+            assert d["boxDisplay"] == "contents", d
+            assert not d["headVisible"] and not d["gutterVisible"], d
+            switch_mode(page, "console")
+            cases.append("C10 侧页结构：console 下为定宽列（宽度落在 240–560 与视口 28%–55% 的交集），IDE 下 display:contents 不改变布局")
+
+            # C11 拖拽调宽：落在范围内、写进记忆、reload 后保持
+            page.evaluate("() => sessionStorage.removeItem('inkstone.docDrawer')")
+            page.reload()
+            app_ready(page)
+            ink_load(page, DOC)
+            seed(page, TASKS)
+            before = console_state(page)["drawer"]["width"]
+            gbox = page.locator("#doc-drawer-gutter").bounding_box()
+            gx = gbox["x"] + gbox["width"] / 2
+            gy = gbox["y"] + 80
+            page.mouse.move(gx, gy)
+            page.mouse.down()
+            page.mouse.move(gx - 70, gy, steps=6)
+            resizing = page.evaluate("() => document.body.classList.contains('doc-drawer-resizing')")
+            page.mouse.up()
+            page.wait_for_timeout(150)
+            after = console_state(page)
+            assert resizing is True, "拖拽期间应有 doc-drawer-resizing"
+            assert after["drawer"]["width"] > before + 40, (before, after["drawer"])
+            assert after["drawer"]["stored"] and str(after["drawer"]["width"]) in after["drawer"]["stored"], after["drawer"]
+            # 两端都要有能证伪的数据：只拖一小段证明不了 clamp 存在（变异 M10 曾整条漏过）。
+            drawer_drag(page, -500)
+            assert console_state(page)["drawer"]["width"] == 560, console_state(page)["drawer"]
+            drawer_drag(page, 400)
+            assert console_state(page)["drawer"]["width"] == 403, console_state(page)["drawer"]
+            kept = console_state(page)["drawer"]["width"]
+            page.reload()
+            app_ready(page)
+            ink_load(page, DOC)
+            seed(page, TASKS)
+            assert console_state(page)["drawer"]["width"] == kept, console_state(page)["drawer"]
+            cases.append("C11 拖拽调宽：指针左移变宽、拖拽中有 resizing 标记、两端都被 clamp 到 403–560、宽度写进记忆且 reload 后保持")
+
+            # C12 收起态：双击 gutter 收成 28px 窄条，reload 后仍收起，展开回到原宽；抽屉态自动收起且禁拖
+            page.locator("#doc-drawer-gutter").dblclick()
+            page.wait_for_timeout(150)
+            d = console_state(page)["drawer"]
+            assert d["collapsed"] and d["width"] <= 30, d
+            assert not d["paperWidth"], d
+            assert d["title"], d
+            page.reload()
+            app_ready(page)
+            ink_load(page, DOC)
+            seed(page, TASKS)
+            d = console_state(page)["drawer"]
+            assert d["collapsed"] and d["width"] <= 30, d
+            page.locator("#doc-drawer-collapse").click()
+            page.wait_for_timeout(150)
+            d = console_state(page)["drawer"]
+            assert not d["collapsed"] and d["width"] == kept, (kept, d)
+            # 抽屉态：系统替你收起，且 gutter 不参与拖拽；记忆里的「展开」不被改写
+            page.set_viewport_size({"width": 880, "height": 900})
+            page.wait_for_timeout(250)
+            d = console_state(page)["drawer"]
+            assert d["dock"] == "drawer", d
+            assert d["width"] <= 30 and not d["gutterVisible"], d
+            assert not d["collapsed"], "抽屉态不该改写用户的收起记忆"
+            page.set_viewport_size(WIDE)
+            page.wait_for_timeout(250)
+            d = console_state(page)["drawer"]
+            assert d["width"] == kept, (kept, d)
+            page.evaluate("() => sessionStorage.removeItem('inkstone.docDrawer')")
+            page.reload()
+            app_ready(page)
+            ink_load(page, DOC)
+            seed(page, TASKS)
+            cases.append("C12 收起态：双击收起为 28px 窄条并记忆、展开回到原宽；抽屉态自动收起且不改写记忆")
+
 
             # C3 详情：目标、范围、步骤轨迹、结论
             select_task(page, "t_con000002")
@@ -343,6 +460,25 @@ try:
             assert "实验数据表明效果很好。" in s["detailText"] and "三次重复实验中，处理组均值提升 12%。" in s["detailText"], s["detailText"]
             proposal_id = s["locate"][0]
             page.locator(f'#console-detail [data-console-locate="{proposal_id}"]').click()
+            page.wait_for_timeout(350)
+            s = console_state(page)
+            # 侧页能看到正文时**不切形态**：切走会让刚看到的侧页消失，等于惩罚用户点了它。
+            assert s["mode"] == "console" and s["drawer"]["width"] > 30, s
+            hit = page.evaluate("""(id) => {
+              const m = document.querySelector(`#proposal-layer .proposal-marker[data-id="${id}"]`);
+              if (!m) return { has: false };
+              const r = m.getBoundingClientRect();
+              const p = document.getElementById('paper-scroll').getBoundingClientRect();
+              return { has: true, hit: m.classList.contains('proposal-hit'), inView: r.top >= p.top - 2 && r.top <= p.bottom };
+            }""", proposal_id)
+            # 文档短，滚不滚都在视野里——此处只验证「不切形态」与「命中高亮」，滚动本身靠变异测试证伪。
+            assert hit["has"] and hit["hit"] and hit["inView"], hit
+            cases.append("C5 成果就地定位：侧页可见时点条目留在控制台、正文标记滚动进视野并高亮")
+
+            # C13 侧页收起后点成果：没有显示正文的空间，才切回 IDE 并定位到面板里的提案卡
+            page.locator("#doc-drawer-gutter").dblclick()
+            page.wait_for_timeout(150)
+            page.locator(f'#console-detail [data-console-locate="{proposal_id}"]').click()
             page.wait_for_timeout(250)
             s = console_state(page)
             assert s["mode"] == "", s
@@ -352,7 +488,7 @@ try:
               return { panelHidden: !!panel?.hidden, hasCard: !!card, tab: panel?.querySelector('.ai-tab.active')?.dataset.tab || '' };
             }""", proposal_id)
             assert not located["panelHidden"] and located["hasCard"] and located["tab"] == "review", located
-            cases.append("C5 成果可定位：任务提案进仓库 → 控制台列条目 → 点条目回到 IDE 并定位到提案卡")
+            cases.append("C13 收起态点成果：切回 IDE 并定位到提案卡（侧页看不见正文时才走这条）")
 
             assert not errors, errors
             context.close()
