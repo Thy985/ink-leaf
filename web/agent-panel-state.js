@@ -46,8 +46,9 @@ function syncAgentFloatTop() {
 }
 
 // 隐私模式或禁用存储时 sessionStorage 会抛错；面板仍可切换，只是不记忆。
-function read(key) { try { return sessionStorage.getItem(key); } catch { return null; } }
-function write(key, value) {
+// 导出给 ai.js 用：控制台的组折叠状态也走这里，sessionStorage 的包装只保留一份。
+export function readSession(key) { try { return sessionStorage.getItem(key); } catch { return null; } }
+export function writeSession(key, value) {
   try { if (value === null) sessionStorage.removeItem(key); else sessionStorage.setItem(key, value); } catch { /* 不记忆 */ }
 }
 
@@ -57,7 +58,7 @@ export function getAgentPanel() {
 }
 
 export function rememberedAgentPanel() {
-  const value = read(PANEL_KEY);
+  const value = readSession(PANEL_KEY);
   return value !== 'hidden' && AGENT_PANEL_VALUES.includes(value) ? value : null;
 }
 
@@ -66,7 +67,7 @@ export function setAgentPanel(value) {
   if (!AGENT_PANEL_VALUES.includes(value)) throw new Error(`未知的面板位置：${value}`);
   document.body.dataset.agent = value;
   // hidden 不覆盖记忆：再次打开回到上次的位置。
-  if (value !== 'hidden') write(PANEL_KEY, value);
+  if (value !== 'hidden') writeSession(PANEL_KEY, value);
   // 入口控件的 aria-pressed 只在这一个事件里对齐，不管是按钮、菜单还是返回键改的。
   document.dispatchEvent(new CustomEvent('inkleaf:agent-panel', { detail: { value } }));
   maybeHintDrawer();
@@ -121,8 +122,8 @@ export function syncAgentDock({ onDrawer } = {}) {
 
 // 抽屉提示每会话一次：只在面板确实可见、且当前就是抽屉时才出，隐藏状态下变窄不打扰。
 function maybeHintDrawer() {
-  if (document.body.dataset.dock !== 'drawer' || getAgentPanel() === 'hidden' || read(HINT_KEY)) return;
-  write(HINT_KEY, '1');
+  if (document.body.dataset.dock !== 'drawer' || getAgentPanel() === 'hidden' || readSession(HINT_KEY)) return;
+  writeSession(HINT_KEY, '1');
   drawerHint?.();
 }
 
@@ -137,14 +138,14 @@ export function getViewMode() {
 }
 
 export function rememberedViewMode() {
-  return read(MODE_KEY) === 'console' ? 'console' : 'ide';
+  return readSession(MODE_KEY) === 'console' ? 'console' : 'ide';
 }
 
 export function setViewMode(value) {
   if (!VIEW_MODES.includes(value)) throw new Error(`未知的形态：${value}`);
   if (value === 'console') document.body.dataset.mode = 'console';
   else delete document.body.dataset.mode;
-  write(MODE_KEY, value);
+  writeSession(MODE_KEY, value);
   // 控制台会隐藏侧栏，侧栏宽度是停靠判定的输入之一（条目 20），所以形态一变就要重算。
   // 走同一个 syncAgentDock 而不是自己写 data-dock：写入点仍然只有一处。
   syncAgentDock();

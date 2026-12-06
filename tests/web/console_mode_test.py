@@ -58,6 +58,23 @@ NO_PROPOSAL = {
     "scope": {"document": True, "folders": False}, "documentPath": None, "folderPath": None,
     "steps": [], "summary": "讲的是实验", "proposalCount": 0,
 }
+# 排序专项：三条规则各自要有能证伪的数据，否则「运行中置顶」与「未归档置底」在
+# 「docs 组恰好既运行中又最新」的数据上看不出差别（变异测试 M6/M7 曾同时漏过）。
+# 这里故意让运行中的组最旧、未归档组最新——只有两条规则都生效才排成 a / b / 未归档。
+SORT_TASKS = [
+    {"id": "t_srt000001", "title": "A 组运行中", "goal": "A", "status": "running",
+     "createdAt": "2026-12-01T00:00:00.000Z", "finishedAt": None,
+     "scope": {"document": True, "folders": False}, "documentPath": None, "folderPath": "C:\\a",
+     "steps": [], "summary": "", "proposalCount": 0},
+    {"id": "t_srt000002", "title": "B 组已完成", "goal": "B", "status": "done",
+     "createdAt": "2026-12-05T00:00:00.000Z", "finishedAt": "2026-12-05T00:01:00.000Z",
+     "scope": {"document": True, "folders": False}, "documentPath": None, "folderPath": "C:\\b",
+     "steps": [], "summary": "", "proposalCount": 0},
+    {"id": "t_srt000003", "title": "未归档最新", "goal": "C", "status": "done",
+     "createdAt": "2026-12-06T00:00:00.000Z", "finishedAt": "2026-12-06T00:01:00.000Z",
+     "scope": {"document": True, "folders": False}, "documentPath": None, "folderPath": None,
+     "steps": [], "summary": "", "proposalCount": 0},
+]
 TASKS = [RUNNING, CLEARED, OTHER_DOC_NO_FOLDER, OTHER_DOC_IN_FOLDER, NO_PROPOSAL]
 
 
@@ -124,6 +141,14 @@ def console_state(page):
         open: Array.from(document.querySelectorAll('#console-detail [data-console-open]')).map((n) => n.dataset.consoleOpen),
         status: document.querySelector('#console-detail .console-status')?.dataset.status || '',
         stored: sessionStorage.getItem('inkstone.viewMode'),
+        groups: Array.from(document.querySelectorAll('#console-rail .console-group')).map((g) => ({
+          key: g.dataset.groupKey,
+          name: g.querySelector('.console-group-name')?.textContent || '',
+          count: g.querySelector('.console-group-count')?.textContent || '',
+          expanded: g.querySelector('.console-group-head')?.getAttribute('aria-expanded') === 'true',
+          items: Array.from(g.querySelectorAll('[data-console-task]')).map((n) => n.dataset.consoleTask),
+        })),
+        collapsedRaw: sessionStorage.getItem('inkstone.consoleCollapsedGroups'),
       };
     }""")
 
@@ -185,14 +210,51 @@ try:
             assert s["mode"] == "console" and s["shellVisible"], s
             cases.append("C1 形态壳：缺省无 data-mode，切换写/删属性并记入 sessionStorage，刷新后保持")
 
-            # C2 控制台布局与列表：文档区让位，列表字段齐全
+            # C2 控制台布局与列表：文档区让位，列表字段齐全（分组顺序见 C9）
             s = console_state(page)
             assert s["shellVisible"] and not s["paperVisible"], s
-            assert s["titles"] == ["整理实验记录", "检查论证", "跨文件夹链接检查", "整理附录引用", "只读问答"], s["titles"]
-            assert "进行中" in s["metas"][0] and "docs" in s["metas"][0], s["metas"][0]
-            assert "已完成" in s["metas"][1] and "1 步" in s["metas"][1] and "2 条建议" in s["metas"][1], s["metas"][1]
-            assert "失败" in s["metas"][2], s["metas"][2]
-            cases.append("C2 控制台布局：壳占满主区、文档区隐藏；列表含状态 / 步数 / 建议数 / 归属")
+            assert s["titles"] == ["整理实验记录", "整理附录引用", "检查论证", "跨文件夹链接检查", "只读问答"], s["titles"]
+            assert "进行中" in s["metas"][0], s["metas"][0]
+            assert "已完成" in s["metas"][1] and "1 条建议" in s["metas"][1], s["metas"][1]
+            assert "已完成" in s["metas"][2] and "1 步" in s["metas"][2] and "2 条建议" in s["metas"][2], s["metas"][2]
+            assert "失败" in s["metas"][3], s["metas"][3]
+            cases.append("C2 控制台布局：壳占满主区、文档区隐藏；列表含状态 / 步数 / 建议数")
+
+            # C9 按 folderPath 分组：运行中的组置顶、未归档固定最后、折叠状态跨切换与刷新保持
+            s = console_state(page)
+            assert [g["name"] for g in s["groups"]] == ["docs", "未归档"], s["groups"]
+            assert s["groups"][0]["count"] == "2 · 运行中 1", s["groups"][0]
+            assert s["groups"][1]["count"] == "3", s["groups"][1]
+            assert s["groups"][0]["items"] == ["t_con000001", "t_con000004"], s["groups"][0]
+            assert s["groups"][1]["items"] == ["t_con000002", "t_con000003", "t_con000005"], s["groups"][1]
+            page.locator("#console-rail .console-group").nth(0).locator(".console-group-head").click()
+            page.wait_for_timeout(150)
+            s = console_state(page)
+            assert s["groups"][0]["expanded"] is False and s["groups"][0]["items"] == [], s["groups"][0]
+            assert "docs" in (s["collapsedRaw"] or ""), s["collapsedRaw"]
+            # 切走再切回：同一会话内保持折叠
+            switch_mode(page, "ide")
+            switch_mode(page, "console")
+            s = console_state(page)
+            assert s["groups"][0]["expanded"] is False, s["groups"][0]
+            # 刷新：sessionStorage 是会话级，同一 tab 的 reload 保留
+            page.reload()
+            app_ready(page)
+            ink_load(page, DOC)
+            seed(page, TASKS)
+            s = console_state(page)
+            assert s["mode"] == "console" and s["groups"][0]["expanded"] is False, s
+            page.locator("#console-rail .console-group").nth(0).locator(".console-group-head").click()
+            page.wait_for_timeout(150)
+            s = console_state(page)
+            assert s["groups"][0]["expanded"] is True and len(s["groups"][0]["items"]) == 2, s["groups"][0]
+            # 排序专项：运行中的组最旧仍置顶，未归档组最新仍垫底
+            seed(page, SORT_TASKS)
+            s = console_state(page)
+            assert [g["name"] for g in s["groups"]] == ["a", "b", "未归档"], s["groups"]
+            assert [g["items"][0] for g in s["groups"]] == ["t_srt000001", "t_srt000002", "t_srt000003"], s["groups"]
+            seed(page, TASKS)
+            cases.append("C9 按 folderPath 分组：运行中组置顶、未归档置底、折叠状态跨切换与刷新保持")
 
             # C3 详情：目标、范围、步骤轨迹、结论
             select_task(page, "t_con000002")

@@ -1,7 +1,7 @@
 // AI 交互层：选区工具栏、AI 面板、Provider 设置
 // 渲染层组件，通过 desktop.ai 调用主进程 AI 能力层。
 
-import { getAgentPanel, setAgentPanel, toggleAgentPanel, rememberedAgentPanel, setViewMode } from './agent-panel-state.js';
+import { getAgentPanel, setAgentPanel, toggleAgentPanel, rememberedAgentPanel, setViewMode, readSession, writeSession } from './agent-panel-state.js';
 import { addProposal, setProposalStatus, getProposals, clearProposals, moveProposals, subscribe, planEdits } from './proposals.js';
 
 let aiProviderConfigured = false;
@@ -1242,7 +1242,8 @@ function ensureConsoleLive(task) {
 
 function consoleRailItem(task) {
   const steps = Array.isArray(task.steps) ? task.steps : [];
-  const place = pathBaseName(task.folderPath) || pathBaseName(task.documentPath);
+  // 组头已经写明归属文件夹，组内再用文件夹名只是重复；无归属的任务才回落文档名。
+  const place = task.folderPath ? '' : pathBaseName(task.documentPath);
   const meta = [
     TASK_STATUS_LABELS[task.status] || task.status,
     steps.length ? `${steps.length} 步` : '',
@@ -1259,6 +1260,65 @@ function consoleRailItem(task) {
   </li>`;
 }
 
+// 组折叠状态：存组键（folderPath，未归档是空串）的数组。
+// 只记折叠的组，不记展开的——新导入的文件夹默认展开，不会因为「从没点过」而藏起来。
+const CONSOLE_COLLAPSE_KEY = 'inkstone.consoleCollapsedGroups';
+const CONSOLE_COLLAPSE_MAX = 200;
+
+function consoleCollapsedGroups() {
+  try {
+    const raw = readSession(CONSOLE_COLLAPSE_KEY);
+    const list = raw ? JSON.parse(raw) : [];
+    return new Set(Array.isArray(list) ? list.filter((key) => typeof key === 'string') : []);
+  } catch { return new Set(); }
+}
+
+function setConsoleGroupCollapsed(key, collapsed) {
+  const set = consoleCollapsedGroups();
+  if (collapsed) set.add(key); else set.delete(key);
+  writeSession(CONSOLE_COLLAPSE_KEY, JSON.stringify([...set].slice(0, CONSOLE_COLLAPSE_MAX)));
+}
+
+// 分组键就是 folderPath（tasks.json 已有，不需要 schema 迁移）；为空归「未归档」。
+// 状态不参与分组，只做每组内的计数——两种维度混用会让列表顺序不可预测。
+function consoleGroups(tasks) {
+  const map = new Map();
+  for (const task of tasks) {
+    const key = typeof task.folderPath === 'string' ? task.folderPath : '';
+    if (!map.has(key)) map.set(key, []);
+    map.get(key).push(task);
+  }
+  const groups = [...map.entries()].map(([key, items]) => ({
+    key,
+    name: pathBaseName(key) || '未归档',
+    items,
+    latest: items.reduce((max, task) => Math.max(max, Date.parse(task.createdAt) || 0), 0),
+    running: items.some((task) => task.status === 'running'),
+  }));
+  // 组顺序：有运行中任务的组置顶（用户要知道现在在跑什么），其余按组内最近活动倒序。
+  // 「未归档」固定最后：它不是一个文件夹，跟着活动时间上下浮动会让人找不到自己的归档任务。
+  groups.sort((a, b) => {
+    if (a.key === '' && b.key !== '') return 1;
+    if (b.key === '' && a.key !== '') return -1;
+    if (a.running !== b.running) return a.running ? -1 : 1;
+    return b.latest - a.latest;
+  });
+  for (const group of groups) {
+    group.items.sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
+  }
+  return groups;
+}
+
+function consoleGroupHead(group, collapsed) {
+  const running = group.items.filter((task) => task.status === 'running').length;
+  const count = [group.items.length, running ? `运行中 ${running}` : ''].filter(Boolean).join(' · ');
+  return `<button type="button" class="console-group-head" data-console-group="${escapeAttr(group.key)}" aria-expanded="${collapsed ? 'false' : 'true'}">
+    <span class="console-group-caret" aria-hidden="true">${collapsed ? '›' : '⌄'}</span>
+    <b class="console-group-name">${escapeHtml(group.name)}</b>
+    <span class="console-group-count">${count}</span>
+  </button>`;
+}
+
 function renderConsoleRail() {
   const rail = document.getElementById('console-rail');
   if (!rail) return;
@@ -1270,10 +1330,18 @@ function renderConsoleRail() {
     rail.innerHTML = '<p class="console-empty">还没有任务。在 IDE 形态的 AI 面板「任务」tab 发起一个任务。</p>';
     return;
   }
-  // 选中的任务可能已被删除：回落到最近一条，避免详情页停在一块空白上。
-  if (!aiTaskHistory.some((task) => task.id === consoleTaskId)) consoleTaskId = aiTaskHistory[0].id;
-  rail.innerHTML = `<div class="console-rail-head"><span class="console-rail-title">任务</span><span class="console-rail-count">${aiTaskHistory.length}</span></div>
-    <ul class="console-task-list">${aiTaskHistory.map(consoleRailItem).join('')}</ul>`;
+  // 选中的任务可能已被删除：回落到列表第一条（组顺序已排好，第一条就是最该看的那条）。
+  const groups = consoleGroups(aiTaskHistory);
+  if (!aiTaskHistory.some((task) => task.id === consoleTaskId)) {
+    consoleTaskId = groups[0]?.items[0]?.id ?? null;
+  }
+  const collapsed = consoleCollapsedGroups();
+  const body = groups.map((group) => {
+    const folded = collapsed.has(group.key);
+    const items = folded ? '' : `<ul class="console-task-list">${group.items.map(consoleRailItem).join('')}</ul>`;
+    return `<section class="console-group" data-group-key="${escapeAttr(group.key)}">${consoleGroupHead(group, folded)}${items}</section>`;
+  }).join('');
+  rail.innerHTML = `<div class="console-rail-head"><span class="console-rail-title">任务</span><span class="console-rail-count">${aiTaskHistory.length}</span></div>${body}`;
 }
 
 function consoleOpenDocumentButton(task) {
@@ -1362,6 +1430,14 @@ function onConsoleClick(event) {
   if (locate) { locateConsoleProposal(locate.dataset.consoleLocate); return; }
   const open = event.target.closest('[data-console-open]');
   if (open) { openConsoleTaskDocument(open.dataset.consoleOpen); return; }
+  // 组头的 key 可能是空串（未归档），所以按属性存在判断，不能按真值判断。
+  const head = event.target.closest('[data-console-group]');
+  if (head) {
+    // 先把折叠状态写进存储，再照 aria-expanded 的现值翻转：展开 → 折叠。
+    setConsoleGroupCollapsed(head.dataset.consoleGroup, head.getAttribute('aria-expanded') === 'true');
+    renderConsoleRail();
+    return;
+  }
   const item = event.target.closest('[data-console-task]');
   if (!item) return;
   consoleTaskId = item.dataset.consoleTask;
