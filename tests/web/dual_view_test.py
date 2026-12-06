@@ -218,6 +218,61 @@ with sync_playwright() as playwright:
         resize(page, 1440, "docked")
         cases.append("V2c 条目 20：停靠按文档栏可用宽度判定，侧栏收起 938 起停靠、开合即时重判")
 
+        # V2d — 复审 N3：面板宽必须读自 CSS --agent-w，JS 里不能再存一份；读不到可解析值时回落 340。
+        # 覆盖变量后判定要跟着变（1180 侧栏展开：1180 − 500 − 242 < 598 → floating）。
+        resize(page, 1180, "docked")
+        try:
+            page.evaluate("() => document.documentElement.style.setProperty('--agent-w', '500px')")
+            page.evaluate("() => window.dispatchEvent(new Event('resize'))")
+            for _ in range(100):
+                if page.evaluate("() => document.body.dataset.dock") == "floating":
+                    break
+                page.wait_for_timeout(50)
+            else:
+                raise AssertionError("面板宽改为 500px 后未重新判定为 floating")
+            # 不可解析的值：回落 340，判定回到 docked（1180 − 340 − 242 = 598）。
+            page.evaluate("() => document.documentElement.style.setProperty('--agent-w', 'abc')")
+            page.evaluate("() => window.dispatchEvent(new Event('resize'))")
+            for _ in range(100):
+                if page.evaluate("() => document.body.dataset.dock") == "docked":
+                    break
+                page.wait_for_timeout(50)
+            else:
+                raise AssertionError("--agent-w 不可解析时应回落 340 并保持 docked")
+        finally:
+            page.evaluate("() => document.documentElement.style.removeProperty('--agent-w')")
+            page.evaluate("() => window.dispatchEvent(new Event('resize'))")
+        for _ in range(100):
+            if page.evaluate("() => document.body.dataset.dock") == "docked":
+                break
+            page.wait_for_timeout(50)
+        else:
+            raise AssertionError("恢复 --agent-w 后未回到 docked")
+        var = page.evaluate("() => getComputedStyle(document.documentElement).getPropertyValue('--agent-w').trim()")
+        assert state(page)["padRight"] == var, (state(page)["padRight"], var)
+        cases.append("V2d 复审 N3：面板宽读自 --agent-w（改 500px → floating），不可解析时回落 340")
+
+        # V2e — 复审 N4：判定必须用实测侧栏宽，206px 档（阈值 1144）也要有锁。
+        # 1150 侧栏 242 → 568 < 598 → floating；把侧栏改成 206 → 604 ≥ 598 → docked。
+        resize(page, 1150, "floating")
+        try:
+            page.evaluate("() => { document.querySelector('.sidebar').style.width = '206px'; }")
+            page.evaluate("() => window.dispatchEvent(new Event('resize'))")
+            for _ in range(100):
+                if page.evaluate("() => document.body.dataset.dock") == "docked":
+                    break
+                page.wait_for_timeout(50)
+            else:
+                raise AssertionError("侧栏改为 206px 后未重新判定为 docked")
+            # 206 档的边界：1143 → 597（floating），1144 → 598（docked）。
+            resize(page, 1143, "floating")
+            resize(page, 1144, "docked")
+        finally:
+            page.evaluate("() => { document.querySelector('.sidebar').style.width = ''; }")
+            page.evaluate("() => window.dispatchEvent(new Event('resize'))")
+        resize(page, 1440, "docked")
+        cases.append("V2e 复审 N4：判定用实测侧栏宽，206px 档边界 1143 floating / 1144 docked")
+
         # V3a — strict immersion hides the panel without changing the placement,
         # leaves no empty strip, and Esc restores the panel where it was.
         resize(page, 1440, "docked")
