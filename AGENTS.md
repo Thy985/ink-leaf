@@ -124,3 +124,5 @@ Python 网页回归（`tests/web/*.py`）：先 `python3 -m pip install -r tests
 9. **Windows 环境事实。** 本机可能无法创建符号链接——相关用例必须加环境守卫（先例：`tests/folder-open-security.test.cjs`、`tests/workspace.test.cjs`），不能让它变红。提交信息用 here-string 落成 UTF-8 无 BOM 文件再 `git commit -F`（PowerShell 无 heredoc）。改完文件检查行尾：仓库使用 LF，不要把文件写成 CRLF。
 
 10. **证据优先。** 结论必须附 `文件:行号` 或运行记录 URL；拿不到证据就写「不确定」，不许用推测填补。
+
+11. **粒度变大 ≠ 门禁放松。** 版本级任务最典型的失败是「量大，先合了再说」。验收必须比切片级更严：每个里程碑都要能独立通过门禁（`npm run check` + `npm test` + 本次触及的 `tests/web` 套件），红线区照旧停手上报，证据包不得因任务大而省略。任务变大连续跑数小时，不等于可以先合再补。
