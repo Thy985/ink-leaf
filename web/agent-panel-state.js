@@ -26,6 +26,24 @@ const sidebarWidth = () => {
 const PANEL_KEY = 'inkstone.agentPanel';
 const HINT_KEY = 'inkstone.drawerHint';
 
+// 条目 25：悬浮态面板从正文滚动区顶边开始——顶栏、工具栏、查找条、帮助条一律不盖。
+// 实测（1100 悬浮、侧栏 206）：面板 top:74 与工具栏 74–142 完全重叠，「⋯」「查找」「源文」
+// 「沉浸写作」与查找条关闭按钮的命中测试全为 false（Playwright 真实点击被面板拦截）。
+// 工具栏高度按档位变（57 / 68 / 72 / 112，触屏两行），写死常量必然错，所以运行时实测
+// .paper-scroll 的顶边写进 CSS 变量，CSS 只读变量——与面板宽读 --agent-w 同一个道理。
+const FALLBACK_FLOAT_TOP = 74;
+const floatTop = () => {
+  const paper = document.querySelector('.paper-scroll');
+  if (!paper) return FALLBACK_FLOAT_TOP;
+  const rect = paper.getBoundingClientRect();
+  // 正文区被隐藏或样式未就绪时 rect 全 0：退回顶栏高度，宁可少让一点也不能盖住顶栏按钮。
+  return rect.width > 0 && rect.height > 0 ? Math.round(rect.top) : FALLBACK_FLOAT_TOP;
+};
+
+function syncAgentFloatTop() {
+  document.documentElement.style.setProperty('--agent-float-top', `${floatTop()}px`);
+}
+
 // 隐私模式或禁用存储时 sessionStorage 会抛错；面板仍可切换，只是不记忆。
 function read(key) { try { return sessionStorage.getItem(key); } catch { return null; } }
 function write(key, value) {
@@ -78,6 +96,8 @@ export function syncAgentDock({ onDrawer } = {}) {
     const dock = getAgentDock();
     const changed = document.body.dataset.dock !== dock;
     document.body.dataset.dock = dock;
+    // 悬浮态的顶边与停靠形态无关，但两者的成因（视口、侧栏开合）高度重合，放在一起判省一次监听。
+    syncAgentFloatTop();
     if (changed) maybeHintDrawer();
   };
   // 判定依赖视口、面板宽度与侧栏宽度三者，两条 matchMedia 断点覆盖不了侧栏开合：
@@ -89,6 +109,11 @@ export function syncAgentDock({ onDrawer } = {}) {
     // 侧栏开合由 app.js / mobile.js 写 body 的 class（no-sidebar / mobile-outline），这里只观察不写入。
     // 只盯 class：apply 自己写的是 data-dock，不会自触发。
     new MutationObserver(apply).observe(document.body, { attributes: true, attributeFilter: ['class'] });
+    // 工具栏分档换行、查找条与帮助条开关都会移动正文顶边，而这三者既不触发 resize 也不改 body 的 class。
+    // 正文区是 flex:1，前面的兄弟一变高它就变矮，所以盯它的尺寸变化即可覆盖全部成因；
+    // ResizeObserver 本身按帧合批，不会像逐属性监听那样每帧强制同步布局。
+    const paper = document.querySelector('.paper-scroll');
+    if (paper && typeof ResizeObserver === 'function') new ResizeObserver(syncAgentFloatTop).observe(paper);
   }
   apply();
 }

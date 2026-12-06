@@ -34,7 +34,7 @@ STATE = """() => {
   const panel = document.getElementById('ai-panel');
   const main = document.querySelector('.main');
   const style = getComputedStyle(body);
-  const rect = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, width: r.width }; };
+  const rect = (el) => { const r = el.getBoundingClientRect(); return { left: r.left, right: r.right, top: r.top, bottom: r.bottom, width: r.width, height: r.height }; };
   return {
     agent: body.dataset.agent, dock: body.dataset.dock,
     padRight: style.paddingRight, padLeft: style.paddingLeft,
@@ -45,6 +45,23 @@ STATE = """() => {
     pressed: Array.from(document.querySelectorAll('#ai-panel .agent-switch [data-agent-value]'))
       .map((b) => [b.dataset.agentValue, b.getAttribute('aria-pressed')]),
     toast: document.getElementById('toast').classList.contains('show') ? document.getElementById('toast').textContent : null,
+  };
+}"""
+
+# 条目 25：悬浮态面板不得盖住工具栏 / 查找条 / 帮助条。命中测试用 elementFromPoint——
+# 读 class 名或矩形相交都可能骗过断言，只有「这一点上真正能点到谁」不会。
+GEOMETRY = """() => {
+  const rect = (el) => { if (!el) return null; const r = el.getBoundingClientRect();
+    return { top: Math.round(r.top), bottom: Math.round(r.bottom), width: Math.round(r.width), height: Math.round(r.height) }; };
+  const hit = (el) => { if (!el) return null; const r = el.getBoundingClientRect();
+    const at = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2);
+    return at === el || el.contains(at); };
+  const q = (sel) => document.querySelector(sel);
+  return {
+    paper: rect(q('.paper-scroll')), toolbar: rect(q('.toolbar')),
+    find: rect(q('#find-panel')), help: rect(q('#help')),
+    moreToggleHit: hit(document.getElementById('more-toggle')),
+    findCloseHit: hit(document.getElementById('find-close')),
   };
 }"""
 
@@ -344,6 +361,47 @@ with sync_playwright() as playwright:
         after = page.evaluate("() => ({ focus: document.body.classList.contains('focus-mode'), panelHidden: document.getElementById('ai-panel').hidden })")
         assert handled is True and after == {"focus": False, "panelHidden": False}, (handled, after)
         cases.append("V5b 严格沉浸下返回键退出沉浸，不被不可见的抽屉面板截走")
+
+        # V6 — 条目 25：悬浮态面板从正文滚动区顶边开始，工具栏 / 查找条 / 帮助条都不被盖住。
+        # 基线（1100 悬浮、侧栏 206）：面板 top 74 与工具栏 74–142 整段重叠，「⋯」与查找条关闭按钮
+        # 的命中测试为 false，Playwright 的真实点击会被面板拦截。
+        resize(page, 1100, "floating")
+        click_switch(page, "right")
+        page.wait_for_timeout(150)
+        s = state(page)
+        assert s["dock"] == "floating" and s["panelVisible"] and s["padRight"] == "0px", s
+        g = page.evaluate(GEOMETRY)
+        assert abs(s["panel"]["top"] - g["paper"]["top"]) <= 1, (s["panel"], g["paper"])
+        assert s["panel"]["top"] >= g["toolbar"]["bottom"] - 1, (s["panel"], g["toolbar"])
+        assert g["moreToggleHit"] is True, g
+        # 面板变矮后，入口控件仍要在可视区内（否则「关掉面板」这条路就断了）。
+        assert page.locator('#ai-panel .agent-switch [data-agent-value="hidden"]').is_visible()
+        # 查找条打开：正文顶边下移，面板跟着下移，关闭按钮可达。
+        page.evaluate("() => document.getElementById('find-toggle').click()")
+        page.wait_for_timeout(250)
+        g = page.evaluate(GEOMETRY)
+        assert g["find"]["height"] > 0, g
+        s = state(page)
+        assert abs(s["panel"]["top"] - g["paper"]["top"]) <= 1, (s["panel"], g["paper"])
+        assert s["panel"]["top"] >= g["find"]["bottom"] - 1, (s["panel"], g["find"])
+        assert g["findCloseHit"] is True, g
+        page.evaluate("() => document.getElementById('find-close').click()")
+        page.wait_for_timeout(200)
+        # 帮助条打开：同理，整条不被盖。
+        page.evaluate("() => { document.getElementById('more-toggle').click(); document.getElementById('help-toggle').click(); }")
+        page.wait_for_timeout(250)
+        g = page.evaluate(GEOMETRY)
+        assert g["help"]["height"] > 0, g
+        s = state(page)
+        assert abs(s["panel"]["top"] - g["paper"]["top"]) <= 1, (s["panel"], g["paper"])
+        assert s["panel"]["top"] >= g["help"]["bottom"] - 1, (s["panel"], g["help"])
+        page.evaluate("() => document.getElementById('help-toggle').click()")
+        page.wait_for_timeout(200)
+        # docked 不受影响：面板仍从顶栏顶端开始、占满整高。
+        resize(page, 1440, "docked")
+        s = state(page)
+        assert s["panel"]["top"] <= 1 and abs(s["panel"]["bottom"] - 900) <= 1, s
+        cases.append("V6 条目 25：悬浮态面板从正文滚动区顶边开始，工具栏/查找条/帮助条均可达")
 
         assert not errors, errors
     finally:
