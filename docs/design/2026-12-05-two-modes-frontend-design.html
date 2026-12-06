@@ -278,6 +278,13 @@ td.mono, th.mono { font-family: var(--mono); font-size: 12px; }
 .trace-row .tool { color: var(--ink); font-family: var(--sans); font-size: 9.5px; }
 .side-doc { border-left: 1px dashed var(--line-strong); padding-left: 10px; height: 100%; display: flex; flex-direction: column; }
 .side-doc .doc-title { font-size: 13px; }
+.task-group-head { display: flex; align-items: center; gap: 5px; margin: 7px 0 3px; padding: 3px 4px; border-bottom: 1px dashed var(--line); font-size: 9px; color: var(--ink-3); }
+.task-group-head b { color: var(--ink-2); font-weight: 500; font-size: 9.5px; }
+.task-group-head .count { margin-left: auto; font-family: var(--mono); font-size: 8px; }
+.filter-row { display: flex; gap: 4px; margin-bottom: 7px; }
+.gutter-hint { margin-left: auto; font-family: var(--mono); font-size: 7.5px; color: var(--ink-3); letter-spacing: .02em; }
+.drawer-collapsed { display: flex; flex-direction: column; align-items: center; gap: 8px; padding-top: 10px; height: 100%; border-left: 1px solid var(--line-strong); }
+.drawer-collapsed span { writing-mode: vertical-rl; font-size: 9px; color: var(--ink-3); }
 
 .wire-cap { display: flex; gap: 14px; flex-wrap: wrap; margin: 12px 0 0; padding: 0; list-style: none; font-size: 12px; color: var(--ink-3); }
 .wire-cap li { display: flex; gap: 7px; }
@@ -543,8 +550,10 @@ footer { margin-top: 72px; padding-top: 20px; border-top: 1px solid var(--line-s
           </div>
           <div class="wire-body console">
             <div class="wire-col">
-              <div class="col-label">任务列表</div>
-              <div class="input-row" style="margin:0 0 8px;padding:0"><span class="fake-input">搜索任务…</span></div>
+              <div class="col-label">任务列表 · 按文件夹分组</div>
+              <div class="input-row" style="margin:0 0 7px;padding:0"><span class="fake-input">搜索任务…</span></div>
+              <div class="filter-row"><span class="pill jade">全部</span><span class="pill">运行中</span><span class="pill">失败</span></div>
+              <div class="task-group-head"><b>实验记录</b><span class="count">2 · 运行中 1</span></div>
               <div class="task-item on">
                 <div class="ti-top"><span class="state run"></span>整理实验记录为综述</div>
                 <div class="ti-sub">运行中 · 3 步 · 12 条检索</div>
@@ -553,6 +562,7 @@ footer { margin-top: 72px; padding-top: 20px; border-top: 1px solid var(--line-s
                 <div class="ti-top"><span class="state done"></span>检查全文逻辑漏洞</div>
                 <div class="ti-sub">完成 · 6 条建议 · 12-04</div>
               </div>
+              <div class="task-group-head"><b>未归档</b><span class="count">1</span></div>
               <div class="task-item">
                 <div class="ti-top"><span class="state err"></span>跨文件夹链接检查</div>
                 <div class="ti-sub">失败 · 服务超时 · 12-03</div>
@@ -586,7 +596,7 @@ footer { margin-top: 72px; padding-top: 20px; border-top: 1px solid var(--line-s
               </div>
             </div>
             <div class="wire-col">
-              <div class="col-label">文档侧页</div>
+              <div class="col-label">文档侧页 · 可伸缩<span class="gutter-hint">⇔ 拖拽调宽 · 双击收起</span></div>
               <div class="side-doc">
                 <div style="display:flex;align-items:center;gap:6px;margin-bottom:8px">
                   <span class="doc-title" style="margin:0">实验记录</span>
@@ -597,15 +607,22 @@ footer { margin-top: 72px; padding-top: 20px; border-top: 1px solid var(--line-s
                 <div class="sel-line" style="margin-top:4px">定位到「第 3 段」</div>
                 <div class="para" style="margin-top:12px"><i></i><i></i></div>
               </div>
+              <div class="col-label" style="margin-top:10px">收起态 · 留窄条</div>
+              <div class="drawer-collapsed" style="height:86px;border:1px dashed var(--line);border-radius:5px">
+                <span>实验记录.md</span>
+                <span style="color:var(--jade)">‹</span>
+              </div>
             </div>
           </div>
           <div class="wire-foot"><span>data-mode=console</span><span>data-agent=left</span><span>data-dock=docked</span><span style="margin-left:auto">1 个任务 · 可中断</span></div>
         </div>
       </div>
       <ul class="wire-cap">
-        <li><b>01</b>列表是主视图，详情是当前任务的展开</li>
-        <li><b>02</b>轨迹含工具名、目标、结果条数与耗时</li>
-        <li><b>03</b>点成果可在侧页定位，也可切回 IDE 形态</li>
+        <li><b>01</b>列表按 <code>folderPath</code> 分组，组头可折叠并记忆；状态只做筛选，不参与分组</li>
+        <li><b>02</b>有运行中任务的组置顶，其余按最近活动倒序</li>
+        <li><b>03</b>轨迹含工具名、目标、结果条数与耗时</li>
+        <li><b>04</b>点成果可在侧页定位，也可切回 IDE 形态</li>
+        <li><b>05</b>侧页拖 gutter 调宽、双击收起留窄条，宽度与收起态记忆；窄屏默认收起</li>
       </ul>
     </section>
 
@@ -634,12 +651,16 @@ footer { margin-top: 72px; padding-top: 20px; border-top: 1px solid var(--line-s
 ├─ <span class="n">#console-shell</span>           <span class="w">// 新增：形态壳</span>
 │  ├─ <span class="n">.console-rail</span>        <span class="w">// 任务列表</span>
 │  │  ├─ <span class="n">.task-search</span>
-│  │  └─ <span class="n">.task-item</span>[data-status]
+│  │  ├─ <span class="n">.task-filter</span>        <span class="w">// 全部/运行中/失败</span>
+│  │  └─ <span class="n">.task-group</span>[data-folder]
+│  │     ├─ <span class="n">.task-group-head</span>  <span class="w">// 名称/数量/折叠</span>
+│  │     └─ <span class="n">.task-item</span>[data-status]
 │  ├─ <span class="n">.console-detail</span>      <span class="w">// 任务详情</span>
 │  │  ├─ <span class="n">.task-scope</span>      <span class="w">// 范围 chips</span>
 │  │  ├─ <span class="n">.task-trace</span>      <span class="w">// 步骤轨迹</span>
 │  │  └─ <span class="n">.task-output</span>     <span class="w">// 成果提案卡</span>
-│  └─ <span class="n">.doc-drawer</span>         <span class="w">// 文档侧页</span>
+│  └─ <span class="n">.doc-drawer</span>[data-collapsed]  <span class="w">// 可伸缩</span>
+│     ├─ <span class="n">.drawer-gutter</span>     <span class="w">// 拖拽调宽</span>
 │     └─ <span class="c">#paper-scroll</span>     <span class="c">// 复用同一编辑器</span>
 ├─ <span class="c">#ai-panel</span>                <span class="c">// 复用，控制台内降为输入区</span>
 └─ <span class="c">#toast</span></pre>
@@ -660,9 +681,9 @@ footer { margin-top: 72px; padding-top: 20px; border-top: 1px solid var(--line-s
             <tr><td class="mono">ide</td><td class="mono">left</td><td class="mono">docked</td><td>编辑器让位，面板在左</td><td>仍属 IDE 形态</td></tr>
             <tr><td class="mono">ide</td><td class="mono">right / left</td><td class="mono">floating</td><td>面板浮在文档上</td><td>不占布局宽度</td></tr>
             <tr><td class="mono">ide</td><td class="mono">right / left</td><td class="mono">drawer</td><td>面板覆盖全宽</td><td>窄视口，返回键关闭</td></tr>
-            <tr style="background:var(--jade-2)"><td class="mono">console</td><td class="mono">—</td><td class="mono">docked</td><td>任务列表 + 详情 + 文档侧页</td><td>控制台主布局</td></tr>
+            <tr style="background:var(--jade-2)"><td class="mono">console</td><td class="mono">—</td><td class="mono">docked</td><td>任务分组 + 详情 + 可伸缩侧页</td><td>侧页宽度与收起态独立记忆</td></tr>
             <tr><td class="mono">console</td><td class="mono">—</td><td class="mono">floating</td><td>列表 + 详情，侧页浮出</td><td>侧页可临时覆盖</td></tr>
-            <tr><td class="mono">console</td><td class="mono">—</td><td class="mono">drawer</td><td>单列：详情优先</td><td>侧页禁用，点成果回 IDE</td></tr>
+            <tr><td class="mono">console</td><td class="mono">—</td><td class="mono">drawer</td><td>单列：详情优先</td><td>侧页收起，不参与布局</td></tr>
             <tr><td class="mono">任意</td><td class="mono">任意</td><td class="mono">任意</td><td>仅编辑器</td><td>严格沉浸覆盖一切，Esc 恢复</td></tr>
           </tbody>
         </table>
@@ -961,12 +982,12 @@ footer { margin-top: 72px; padding-top: 20px; border-top: 1px solid var(--line-s
           <thead><tr><th>现有文件</th><th>角色</th><th>本次设计的动作</th></tr></thead>
           <tbody>
             <tr><td class="mono">web/agent-panel-state.js</td><td>面板位置与停靠状态</td><td>新增 <code>data-mode</code> 的读写与记忆，位置值语义改回「位置」</td></tr>
-            <tr><td class="mono">web/ai.js</td><td>面板、提案卡、任务 tab</td><td>L1 结果不再强制开面板；新增 L2 行内建议卡与只读气泡</td></tr>
+            <tr><td class="mono">web/ai.js</td><td>面板、提案卡、任务列表</td><td>L1 结果不再强制开面板；新增 L2 行内建议；任务列表按 <code>folderPath</code> 分组</td></tr>
             <tr><td class="mono">web/app.js</td><td>编辑器编排与形态接线</td><td>新增形态切换接线；编辑器挂载点可被移动到侧页</td></tr>
             <tr><td class="mono">web/proposals.js</td><td>提案仓库</td><td>不改数据结构；L2 复用覆盖层定位与 <code>planEdits</code></td></tr>
-            <tr><td class="mono">web/styles.css</td><td>布局</td><td>新增 <code>[data-mode="console"]</code> 布局组与 L2 行内浮层样式，不写数值断点</td></tr>
+            <tr><td class="mono">web/styles.css</td><td>布局</td><td>新增 console 布局组、L2 浮层、可拖拽 gutter 与侧页收起窄条</td></tr>
             <tr><td class="mono">desktop/ai/task-runtime.cjs</td><td>单任务运行时</td><td>不改。控制台只消费现有事件流</td></tr>
-            <tr><td class="mono">desktop/ai/task-store.cjs</td><td>任务持久化</td><td>不改。首版维持单文档与现有 schema</td></tr>
+            <tr><td class="mono">desktop/ai/task-store.cjs</td><td>任务持久化</td><td>不改。<code>folderPath</code> 已存在，分组无需 schema 迁移</td></tr>
             <tr><td class="mono">desktop/ai/tools.mjs</td><td>只读工具</td><td>前置项：检索分页 / 聚合能力评估</td></tr>
           </tbody>
         </table>
