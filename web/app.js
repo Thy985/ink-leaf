@@ -921,7 +921,13 @@ function syncProposalDecorations() {
     box.checked = proposal.status === 'selected';
     box.onchange = () => toggleProposalSelection(proposal.id);
     marker.appendChild(box);
-    marker.onclick = (event) => { if (event.target !== box) focusProposal(proposal.id); };
+    // 控制台形态下点标记不开 AI 面板：面板是浮层，会盖住整个控制台。
+    // 侧页里只需要一个位置指示，滚到这里的人已经看见上下文了。
+    marker.onclick = (event) => {
+      if (event.target === box) return;
+      if (document.body.dataset.mode === 'console') { marker.classList.add('proposal-hit'); return; }
+      focusProposal(proposal.id);
+    };
     layer.appendChild(marker);
   }
 }
@@ -3199,8 +3205,15 @@ document.addEventListener('inkleaf:agent-panel', ({ detail }) => syncAgentSwitch
 syncAgentSwitch(getAgentPanel());
 // 正文侧变更块：仓库一变就重画；编辑器尺寸一变（折行 / 面板并排让位）复选框要跟着块走。
 subscribeProposals(() => syncProposalDecorations());
-new ResizeObserver(() => requestAnimationFrame(syncProposalDecorations)).observe(editor);
-window.addEventListener('resize', () => requestAnimationFrame(syncProposalDecorations));
+// 拖文档侧页时编辑器每帧都在变尺寸，而全量重算提案标记要用 getBoundingClientRect（强制同步布局），
+// 逐帧跑下来拖拽会变成幻灯片。拖拽中跳过，收手后由 ai.js 派发的 doc-drawer-resized 补一次。
+const scheduleProposalDecorations = () => {
+  if (document.body.classList.contains('doc-drawer-resizing')) return;
+  requestAnimationFrame(syncProposalDecorations);
+};
+new ResizeObserver(scheduleProposalDecorations).observe(editor);
+window.addEventListener('resize', scheduleProposalDecorations);
+document.addEventListener('inkleaf:doc-drawer-resized', () => requestAnimationFrame(syncProposalDecorations));
 // 委托到 document：两处控件（工具栏 / 面板头部）走同一个处理，不各自绑定。
 document.addEventListener('click', (event) => {
   const button = event.target.closest('.agent-switch [data-agent-value]');

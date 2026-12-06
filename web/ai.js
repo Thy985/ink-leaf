@@ -1220,6 +1220,163 @@ let consoleLive = null; // { taskId, version, steps: [] }
 
 function consoleAvailable() { return document.body.dataset.mode === 'console'; }
 
+// 文档侧页（阶段 1 切片 3，设计稿 6.2）。宽度范围取两种表达的**交集**：
+// 「240–560px」与「视口 28%–55%」都是「不要太窄 / 不要太宽」，取并集等于放弃其中一条约束。
+// 窄视口下 max < min 时退回 min——宁可略超 55%，也不能给一个不存在的区间。
+const DOC_DRAWER_KEY = 'inkstone.docDrawer';
+const DOC_DRAWER_MIN = 240;
+const DOC_DRAWER_MAX = 560;
+const DOC_DRAWER_MIN_RATIO = 0.28;
+const DOC_DRAWER_MAX_RATIO = 0.55;
+const DOC_DRAWER_DEFAULT = 320;
+// gutter 键盘微调步长：侧页在右，左箭头变宽。
+const DOC_DRAWER_STEP = 24;
+
+// 收起态只记「收起」，宽度一并留着——这就是「宽度与收起态分别记忆」的可实现形式：
+// 收起再展开必须回到用户拖出来的宽度，否则每次收起都在丢信息。
+let docDrawer = readDocDrawer();
+
+function docDrawerRange() {
+  const vw = window.innerWidth || 0;
+  const min = Math.max(DOC_DRAWER_MIN, Math.round(vw * DOC_DRAWER_MIN_RATIO));
+  const max = Math.min(DOC_DRAWER_MAX, Math.round(vw * DOC_DRAWER_MAX_RATIO));
+  return max >= min ? { min, max } : { min, max: min };
+}
+
+function clampDocDrawerWidth(value) {
+  if (!Number.isFinite(value)) return null;
+  const { min, max } = docDrawerRange();
+  return Math.min(max, Math.max(min, Math.round(value)));
+}
+
+function readDocDrawer() {
+  try {
+    const raw = readSession(DOC_DRAWER_KEY);
+    const data = raw ? JSON.parse(raw) : null;
+    if (!data || typeof data !== 'object') return { width: null, collapsed: false };
+    return {
+      width: Number.isFinite(data.width) ? clampDocDrawerWidth(data.width) : null,
+      collapsed: data.collapsed === true,
+    };
+  } catch { return { width: null, collapsed: false }; }
+}
+
+function docDrawerWidth() {
+  if (docDrawer.width !== null) return docDrawer.width;
+  const { min, max } = docDrawerRange();
+  return Math.min(max, Math.max(min, DOC_DRAWER_DEFAULT));
+}
+
+function syncDocDrawerTitle() {
+  const title = document.getElementById('doc-drawer-title');
+  const name = document.getElementById('filename');
+  if (!title || !name) return;
+  title.textContent = name.textContent.trim() || '当前文档';
+}
+
+function applyDocDrawer() {
+  const box = document.getElementById('doc-drawer');
+  if (!box) return;
+  box.style.setProperty('--doc-drawer-w', `${docDrawerWidth()}px`);
+  if (docDrawer.collapsed) box.dataset.collapsed = '';
+  else delete box.dataset.collapsed;
+  const button = document.getElementById('doc-drawer-collapse');
+  if (button) {
+    const label = docDrawer.collapsed ? '展开文档侧页' : '收起文档侧页';
+    // 收起态窄条只放一个竖排箭头：展开的指向与收起相反，不能两态共用一个字符。
+    button.textContent = docDrawer.collapsed ? '‹' : '›';
+    button.title = label;
+    button.setAttribute('aria-label', label);
+    button.setAttribute('aria-expanded', String(!docDrawer.collapsed));
+  }
+  syncDocDrawerTitle();
+}
+
+function toggleDocDrawerCollapsed(force) {
+  docDrawer.collapsed = typeof force === 'boolean' ? force : !docDrawer.collapsed;
+  applyDocDrawer();
+  writeSession(DOC_DRAWER_KEY, JSON.stringify({ width: docDrawer.width, collapsed: docDrawer.collapsed }));
+}
+
+// 侧页能不能看见正文：形态 + 用户收起态 + 抽屉态三者都满足才算。
+// 抽屉态由 CSS 强制收起，但记忆里可能仍是展开——所以这里必须按 dock 判断，不能只看 collapsed。
+function docDrawerVisible() {
+  if (!consoleAvailable()) return false;
+  if (docDrawer.collapsed) return false;
+  if (document.body.dataset.dock === 'drawer') return false;
+  const paper = document.getElementById('paper-scroll');
+  return Boolean(paper && paper.getBoundingClientRect().width > 0);
+}
+
+let drawerDrag = null;
+
+function onDrawerPointerDown(event) {
+  if (event.button !== 0) return;
+  // 抽屉态没有并排空间，CSS 已隐藏 gutter；这里再判一次是因为焦点/合成事件仍可能送到它。
+  if (document.body.dataset.dock === 'drawer') return;
+  const paper = document.getElementById('paper-scroll');
+  if (!paper) return;
+  event.preventDefault();
+  drawerDrag = { startX: event.clientX, startWidth: paper.getBoundingClientRect().width, pointerId: event.pointerId };
+  event.currentTarget.setPointerCapture?.(event.pointerId);
+  document.body.classList.add('doc-drawer-resizing');
+}
+
+function onDrawerPointerMove(event) {
+  if (!drawerDrag || event.pointerId !== drawerDrag.pointerId) return;
+  // 侧页在右：指针左移变宽，所以减号是「指针位移」而不是「宽度增量」。
+  const next = clampDocDrawerWidth(drawerDrag.startWidth - (event.clientX - drawerDrag.startX));
+  if (next === null || next === docDrawer.width) return;
+  docDrawer.width = next;
+  applyDocDrawer();
+}
+
+function onDrawerPointerUp(event) {
+  if (!drawerDrag || event.pointerId !== drawerDrag.pointerId) return;
+  drawerDrag = null;
+  document.body.classList.remove('doc-drawer-resizing');
+  writeSession(DOC_DRAWER_KEY, JSON.stringify({ width: docDrawer.width, collapsed: docDrawer.collapsed }));
+  // 拖拽中 app.js 跳过了提案标记重算（每帧 getBoundingClientRect 会强制同步布局），收手后补一次。
+  document.dispatchEvent(new CustomEvent('inkleaf:doc-drawer-resized'));
+}
+
+function nudgeDocDrawer(delta) {
+  const next = clampDocDrawerWidth(docDrawerWidth() + delta);
+  if (next === null || next === docDrawer.width) return;
+  docDrawer.width = next;
+  applyDocDrawer();
+  writeSession(DOC_DRAWER_KEY, JSON.stringify({ width: docDrawer.width, collapsed: docDrawer.collapsed }));
+}
+
+{
+  const gutter = document.getElementById('doc-drawer-gutter');
+  if (gutter) {
+    gutter.addEventListener('pointerdown', onDrawerPointerDown);
+    gutter.addEventListener('pointermove', onDrawerPointerMove);
+    gutter.addEventListener('pointerup', onDrawerPointerUp);
+    gutter.addEventListener('pointercancel', onDrawerPointerUp);
+    gutter.addEventListener('dblclick', () => toggleDocDrawerCollapsed(true));
+    gutter.addEventListener('keydown', (event) => {
+      if (event.key === 'ArrowLeft') { event.preventDefault(); nudgeDocDrawer(DOC_DRAWER_STEP); }
+      else if (event.key === 'ArrowRight') { event.preventDefault(); nudgeDocDrawer(-DOC_DRAWER_STEP); }
+      else if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggleDocDrawerCollapsed(); }
+    });
+  }
+  document.getElementById('doc-drawer-collapse')?.addEventListener('click', () => toggleDocDrawerCollapsed());
+  // 文件名会随切文档、重命名变化，侧页标题跟着走；直接观察那个节点，不新增第二个写入点。
+  const filename = document.getElementById('filename');
+  if (filename && typeof MutationObserver === 'function') {
+    new MutationObserver(syncDocDrawerTitle).observe(filename, { childList: true, characterData: true, subtree: true });
+  }
+  // 视口变窄会把记忆宽度挤出范围：只在真的越界时写，避免每次 resize 都动 DOM。
+  window.addEventListener('resize', () => {
+    if (docDrawer.width === null) { applyDocDrawer(); return; }
+    const next = clampDocDrawerWidth(docDrawer.width);
+    if (next !== docDrawer.width) { docDrawer.width = next; applyDocDrawer(); }
+  });
+  applyDocDrawer();
+}
+
 function currentDocumentPath() { return window.inkstone?.getPath?.() || ''; }
 
 // 成果只有「当前文档桶里还活着的 task 提案」谈得上定位：提案按 docKey 分桶且不持久化，
@@ -1407,8 +1564,20 @@ export function renderConsole() {
   renderConsoleDetail();
 }
 
-// 点成果：提案的正文标记由 app.js 渲染，只有回到 IDE 形态才谈得上定位。
+// 点成果：侧页能看到正文时就地定位（滚动到提案所在块 + 短暂高亮），
+// 侧页收起或抽屉态才切回 IDE —— 后者打开的是面板里的提案卡，正文得先有显示空间。
 function locateConsoleProposal(id) {
+  if (docDrawerVisible()) {
+    const marker = document.querySelector(`#proposal-layer .proposal-marker[data-id="${CSS.escape(id)}"]`);
+    // 标记不存在（提案已被清除 / 切了文档）时不做无声的假动作，据实提示。
+    if (!marker) { toast('这条建议已不在当前文档里'); return; }
+    marker.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    marker.classList.remove('proposal-hit');
+    // 强制重排后再加类，否则连续点同一条不会重放动画。
+    void marker.offsetWidth;
+    marker.classList.add('proposal-hit');
+    return;
+  }
   setViewMode('ide');
   focusProposal(id);
 }
@@ -1471,7 +1640,8 @@ function handleConsoleTaskEvent(event) {
 }
 
 document.addEventListener('click', onConsoleClick);
-document.addEventListener('inkleaf:view-mode', () => renderConsole());
+// 形态切换要重刷侧页：标题取自当前文档，收起态与宽度按记忆重算（抽屉态由 CSS 覆盖，不写记忆）。
+document.addEventListener('inkleaf:view-mode', () => { applyDocDrawer(); renderConsole(); });
 
 function handleAITaskEvent(event) {
   // 桥接层已过滤非对象；这里兜底是为了 fake / 未来桥接变化不让一条坏载荷变成未捕获 pageerror。
