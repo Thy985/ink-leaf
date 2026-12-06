@@ -545,6 +545,20 @@ AI 时代值得重新思考的不是「Markdown 编辑器还缺什么功能」�
 
 **切片 2 门禁**：`npm run check` 通过；`npm test` 285/285；`tests/web` 25/25（`console_mode_test` 9 条）。
 
+**切片 3（2026-12-06，可伸缩文档侧页）**：设计稿第 6.2 节、线框第 599–626 行。计划见 `docs/superpowers/plans/2026-12-06-two-modes-stage1-slice3.md`。
+
+- **复用同一个 `#paper-scroll`**，不新建编辑器实例。两侧各包一层 `display:contents` 的盒子（`.work-row` / `.doc-drawer`），IDE 形态下穿透到真实盒子，既有布局与全部既有规则一字不改；console 形态下 `.work-row` 变成一行（任务壳 + 侧页），`.main` 仍是 column。
+- 宽度取「240–560px」与「视口 28%–55%」的**交集**（1440 宽下是 403–560），窄视口 `max < min` 时退回 `min`。
+- 收起态 28px 窄条，竖排文档名 + 展开按钮；`data-dock="drawer"` 与用户手动收起共用同一组 CSS。
+- **抽屉态不写记忆**：它是派生状态，写进去会让「窗口拉窄一次」变成「回到宽屏也收着」。
+- 拖拽只改 `--doc-drawer-w`；拖拽中给 `body` 加 `doc-drawer-resizing`，app.js 的 `ResizeObserver` 见到就跳过提案标记重算（每帧 `getBoundingClientRect` 会把拖拽拖成幻灯片），收手后由 `inkleaf:doc-drawer-resized` 补一次。
+- 点成果：侧页可见 → `scrollIntoView` + 高亮正文标记，**不切形态**（切走等于惩罚用户点了它）；侧页收起或抽屉态 → 回到 IDE 定位提案卡。控制台下点正文标记也不再弹 AI 面板——面板是浮层，会盖住整个控制台。
+- **布局踩坑**：第一版直接把 `.doc-drawer` 当 `.main` 的子项，`.main` 是 column 布局，侧页掉到了任务控制台下面。加 `.work-row` 那一层才是对的。另外只给两个元素写 `order` 会让同为 `order:0` 的 `footer` 掉到工具栏后面——这也是第一版想用 `footer{order:3}` 打补丁的原因，改成 `.work-row` 后这个补丁一起删了。
+
+**切片 3 变异测试（`test-results/mutation_check_slice3.py`，不入库）**：首轮 M10（宽度不 clamp）**未被抓住**——原 C11 只拖 70px，两端都没越界，prove 不了 clamp 存在。补「拖到越上界 → 560、越下界 → 403」后 6/6 全红。这是第二次由变异测试救回的断言空转（切片 2 的 M6/M7 是第一次）。
+
+**切片 3 门禁**：`npm run check` 通过；`npm test` 285/285；`tests/web` 25/25（`console_mode_test` 13 条）；`test:desktop` 45/45。
+
 ---
 
 ## 基础功能（原路线图保留项）
