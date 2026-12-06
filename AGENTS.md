@@ -96,3 +96,31 @@ Python 网页回归（`tests/web/*.py`）：先 `python3 -m pip install -r tests
 - Android 构建与验证：`docs/android.md`
 - 产品路线与版本规划：`docs/superpowers/plans/2026-11-10-ink-leaf-extension-roadmap.md`
 - CI/CD 与发布配置：`.github/workflows/`（ci / web / pages / release）
+
+## 代理协作实践（2026-12-06 维护者决策）
+
+以下是代理在本仓库工作的流程约定，与上文规则叠加适用；冲突时仍以「显式聊天指令 > 本文件」为准。本节只增补，不覆盖上文任何既有规则。
+
+1. **任务单位是「版本 / 用户可见能力」，不是「切片 / 提交数」。** 验收写「用户现在能多做什么」，不写「改了几个文件、几个提交」。任务规模无上限：允许连续运行数小时、动任意多文件，禁止为了迁就门禁把一个版本级任务切成「1–3 个提交」的小切片。
+
+2. **门禁分级，且门禁密度不得高于任务价值。**
+   - 必跑：`npm run check` + `npm test`。
+   - 全量 `tests/web`：仅在真正触及 `web/` 共享层时跑；纯前端小改不跑全量。
+   - `npm run test:desktop`：仅在触及 Electron 行为时跑。
+   - 反向约束：不要为了「跑全绿」把时间花在低价值门禁上。红就是红——如实报告失败与 skip 的具体用例名，不允许把红的写成绿的。
+
+3. **对抗性复审只留给红线区。** CSS 改动、纯文档改动、以及小于 50 行的改动不做对抗性复审。
+
+4. **授权边界。** 代理可以创建分支、worktree、本地提交与 PR；**禁止 merge、禁止直接改 main、禁止 force-push 已有 PR 分支**。合并权只在维护者本人。红线区（桥接白名单 / 持久化 schema / AI 边界 / 停靠判定常量 `DOCK_BREAKPOINTS` 与 `DOCK_MIN_MAIN`）碰到就停手上报，不自行决定。
+
+5. **长程任务纪律。** 按里程碑本地提交（每完成一个可验证单元就提交一次）；强制自验证（门禁 + 变异测试 + 截图）；交付物是「可合并分支 + 证据包」，不是「我改完了」。禁止过早宣布完成——自验证未跑完不算完成。
+
+6. **编排：hub-and-spoke。** 主 agent 只做路由与验收，不做领域实现；每个子 agent 拥有独立 worktree、明确预算与文件面隔离，不得改动其他 worktree 的文件。
+
+7. **授权边界由架构与流程保证，不靠提示词。** 合并权、push 权、红线区限制都应由工具与流程约束；提示词里的「请不要」不是安全边界。
+
+8. **新增 `web/` 运行期文件时，必须同步 `scripts/build-site.mjs` 的 `RUNTIME_FILES`，并跑一次 `npm run build:site`。** 漏这条会让 CI 与 Cloudflare 预览构建变红（2026-12-06 的 PR #79 即因此失败）。
+
+9. **Windows 环境事实。** 本机可能无法创建符号链接——相关用例必须加环境守卫（先例：`tests/folder-open-security.test.cjs`、`tests/workspace.test.cjs`），不能让它变红。提交信息用 here-string 落成 UTF-8 无 BOM 文件再 `git commit -F`（PowerShell 无 heredoc）。改完文件检查行尾：仓库使用 LF，不要把文件写成 CRLF。
+
+10. **证据优先。** 结论必须附 `文件:行号` 或运行记录 URL；拿不到证据就写「不确定」，不许用推测填补。
