@@ -81,19 +81,29 @@ const releaseServer=http.createServer((req,res)=>{
   await clickUpdates();await updateSettled();
   const newer=await updateDialog();
   assert.equal(newer.open,true);assert.equal(newer.title,'发现新版本');assert(newer.message.includes('99.0.0'),newer.message);
-  assert.equal(newer.value,'download');assert.equal(newer.text,'下载并安装');assert.equal(newer.revealHidden,true);
-  await page.locator('#update-confirm').click();
- // 点击「下载并安装」后对话框必须保持打开：method="dialog" 的提交按钮会顺带关闭对话框，
- // 一旦关闭，下载进度与「立即安装」就再也看不到（用户表现为“点了没反应”）。
- assert.equal((await updateDialog()).open,true);
-  await page.waitForFunction(()=>document.getElementById('update-confirm').value==='install');
-  const downloaded=await updateDialog();
-  assert.equal(downloaded.open,true);assert.equal(downloaded.progressHidden,true);assert.equal(downloaded.text,'立即安装');assert.equal(downloaded.revealHidden,false);
-  const setupPath=path.join(os.tmpdir(),'inkstone-update',setupName);
-  assert.equal((await waitFile(setupPath,10000)).size,setupBytes.length);
-  assert.equal(crypto.createHash('sha256').update(await fs.readFile(setupPath)).digest('hex'),setupDigest.slice(7));
-  assert.deepEqual(await app.evaluate(()=>globalThis.__testDialogs.external),[]);
-  await closeUpdate();
+  // 下载 / 校验链路只在 win32 成立：desktop/update.cjs 的 selectAsset() 只认 Windows 安装包
+  // （Release 资产必须以 -Setup.exe 结尾），非 win32 一律返回 null，确认按钮停在 ok。
+  // 这里按平台分支而不是放宽断言：win32 的覆盖一个字都不能少，非 win32 如实记 SKIP。
+  if(process.platform==='win32'){
+   assert.equal(newer.value,'download');assert.equal(newer.text,'下载并安装');assert.equal(newer.revealHidden,true);
+   await page.locator('#update-confirm').click();
+   // 点击「下载并安装」后对话框必须保持打开：method="dialog" 的提交按钮会顺带关闭对话框，
+   // 一旦关闭，下载进度与「立即安装」就再也看不到（用户表现为“点了没反应”）。
+   assert.equal((await updateDialog()).open,true);
+   await page.waitForFunction(()=>document.getElementById('update-confirm').value==='install');
+   const downloaded=await updateDialog();
+   assert.equal(downloaded.open,true);assert.equal(downloaded.progressHidden,true);assert.equal(downloaded.text,'立即安装');assert.equal(downloaded.revealHidden,false);
+   const setupPath=path.join(os.tmpdir(),'inkstone-update',setupName);
+   assert.equal((await waitFile(setupPath,10000)).size,setupBytes.length);
+   assert.equal(crypto.createHash('sha256').update(await fs.readFile(setupPath)).digest('hex'),setupDigest.slice(7));
+   assert.deepEqual(await app.evaluate(()=>globalThis.__testDialogs.external),[]);
+   await closeUpdate();
+  }else{
+   // 非 win32：只能验证「没有适用资产时如实告知并停在 ok」，不假装下载过。
+   assert.equal(newer.value,'ok');assert(newer.message.includes('没有适用于当前平台'),newer.message);
+   console.log('SKIP 应用内更新下载与 sha256 校验（非 win32：selectAsset() 不认非 Windows 资产）');
+   await closeUpdate();
+  }
   await app.evaluate((_,base)=>{process.env.INKSTONE_UPDATE_API=base+'/same';},releaseBase);
   await clickUpdates();await updateSettled();
   assert((await updateDialog()).message.includes('已是最新版本'));
@@ -107,7 +117,7 @@ const releaseServer=http.createServer((req,res)=>{
   assert.equal((await updateDialog()).title,'检查更新失败');
   await closeUpdate();
   await fs.rm(path.join(os.tmpdir(),'inkstone-update'),{recursive:true,force:true});
-  ok('帮助菜单检查更新：就地下载安装包，不跳转浏览器');
+  ok(process.platform==='win32'?'帮助菜单检查更新：就地下载安装包，不跳转浏览器':'帮助菜单检查更新：对话框与平台判定正确（下载链路 SKIP，非 win32）');
   const first=path.join(fixtures,'原稿.md');await fs.writeFile(first,'\ufeff# 本地文档\r\n正文\r\n');
   await open(first);await assertMD('# 本地文档\n正文\n');ok('原生打开对话框与中文文件名读取');
   await edit('# 修改后\n本地内容\n');await page.keyboard.press('Control+s');await delay(250);
