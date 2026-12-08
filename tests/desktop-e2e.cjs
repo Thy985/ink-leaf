@@ -408,6 +408,26 @@ const releaseServer=http.createServer((req,res)=>{
   await page.locator('#ai-panel .ai-panel-close').click();
   assert.equal(await page.evaluate(()=>getComputedStyle(document.body).paddingRight),'0px','关闭面板后恢复布局');
   ok('文档修改后分析结果标记过期并支持重新分析');
+  // v0.15 · 760×520 窄窗契约（issue #65 批次 4；对应网页契约 view_form N1/N4/N6）。
+  // 只新增窄窗几何与文案断言；既有启动期样本锁定（上方 table=1 / katex=2）本轮保持不动。
+  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(760,520));await delay(300);
+  await cmd('aiPanel');await delay(300);
+  const narrow=await page.evaluate(()=>({
+    vw:window.innerWidth,scrollW:document.documentElement.scrollWidth,dock:document.body.dataset.dock,
+    activeLabel:document.querySelector('.agent-switch [aria-pressed="true"]')?.textContent?.trim()??null,
+    returnDoc:Boolean(document.querySelector('.agent-return-doc')&&!document.querySelector('.agent-return-doc').hidden),
+    leftLabel:document.querySelector('.agent-switch [data-agent-value="left"]')?.textContent?.trim()??null,
+  }));
+  assert.ok(narrow.scrollW<=narrow.vw,`760 宽出现横向滚动（scrollW=${narrow.scrollW}，vw=${narrow.vw}）`);
+  ok('760 窄窗：正文无横向滚动');
+  if(narrow.dock==='drawer')assert.equal(narrow.activeLabel,'抽屉','抽屉态活动控件不应标「并排」');
+  ok('760 抽屉态：活动控件文案与 dock 一致');
+  if(narrow.dock==='drawer')assert.ok(narrow.returnDoc,'抽屉态缺「返回文档」入口');
+  ok('760 抽屉态：返回文档入口可见');
+  assert.equal(narrow.leftLabel,'靠左','left 位文案应为「靠左」');
+  ok('760 窄窗：靠左位文案为「靠左」');
+  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(1200,820));await delay(200);
+  await page.locator('#ai-panel .ai-panel-close').click().catch(()=>{});
   await page.locator('#panel-outline').click();ok('AI 面板、服务设置与文件夹页签均可正常使用');
   // R1（条目 17B）真实 Provider 走查：仅 .env 三键齐全时运行（CI 没有 .env → 显式 SKIP）。
   // 凭据只经真实 IPC saveProvider 写进 e2e 自己的临时 INKSTONE_USER_DATA，不回写用户的
