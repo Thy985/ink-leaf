@@ -76,6 +76,10 @@ let aiTask = null; // { id, version, run, waiting, steps, trace, text, timer, st
 // 功能 8 / 9 的待审阅草稿：只在内存里，用户显式保留方式之前不落盘。
 let genDraft = null;
 let orgDraft = null;
+// 窄条状态圆点：只反映既有任务事件流的终态，不轮询、不新增通道。none 无任务 / running 运行中 /
+// done 完成 / error 失败；用户中断（cancelled）回到 none。
+let aiRailStatus = 'none';
+const RAIL_STATUSES = new Set(['none', 'running', 'done', 'error']);
 
 // 切换文档时清空问答、审阅、文档分析与待处理提案，避免旧文档的数据串到新文档。
 // docKey 是新文档的键；清掉的是离开的那份文档的提案桶，再切到新桶。
@@ -106,6 +110,7 @@ export function resetAIContext(docKey) {
   if (task) task.innerHTML = '';
   if (analysis) analysis.innerHTML = ANALYSIS_PLACEHOLDER;
   setTaskRunning(false);
+  setRailStatus('none');
   hideSelectionToolbar();
   // 行内候选同样绑定旧文档：切文档后它还浮在那儿，用户选中新文档的文字时会被旧卡挡住。
   dismissInline();
@@ -205,6 +210,7 @@ function createAIPanel() {
       <button type="button" class="agent-return-doc" hidden>返回文档</button>
       <button type="button" class="agent-collapse" aria-label="收起面板为窄条" title="收起为窄条">›</button>
       <button type="button" class="agent-expand" hidden aria-label="展开面板" title="展开面板">‹</button>
+      <span class="agent-status-dot" data-state="none" role="status" aria-label="当前无任务"></span>
       <button type="button" class="ai-panel-close" aria-label="关闭 AI 面板">×</button>
     </div>
     <div class="ai-panel-tabs">
@@ -222,8 +228,11 @@ function createAIPanel() {
     <div class="ai-panel-body">
       <div class="ai-tab-page active" data-page="chat">
         <div class="ai-messages" id="ai-messages"></div>
-        <div class="ai-input-row">
-          <input type="text" id="ai-question" placeholder="就当前文档提问…" aria-label="AI 问题">
+        <div class="ai-input-row ai-mention-host">
+          <div class="ai-mention-wrap">
+            <div class="ai-mention-chips" aria-label="已引用条目"></div>
+            <input type="text" id="ai-question" placeholder="就当前文档提问…（键入 @ 引用已导入文档或文件夹）" aria-label="AI 问题" aria-expanded="false">
+          </div>
           <button type="button" id="ai-send" aria-label="发送问题">发送</button>
         </div>
         <div class="ai-context-notice" id="ai-context-notice">上下文：当前文档</div>
@@ -255,8 +264,11 @@ function createAIPanel() {
       </div>
       <div class="ai-tab-page" data-page="review">
         <div class="ai-messages" id="ai-review-messages"></div>
-        <div class="ai-input-row">
-          <input type="text" id="ai-instruction" placeholder="描述你希望如何修改文档…" aria-label="修改要求">
+        <div class="ai-input-row ai-mention-host">
+          <div class="ai-mention-wrap">
+            <div class="ai-mention-chips" aria-label="已引用条目"></div>
+            <input type="text" id="ai-instruction" placeholder="描述你希望如何修改文档…（键入 @ 引用已导入文档或文件夹）" aria-label="修改要求" aria-expanded="false">
+          </div>
           <button type="button" id="ai-review-send" aria-label="发送修改要求">审阅</button>
         </div>
         <div class="ai-context-notice" id="ai-review-notice">AI 将提出修改建议，不会直接修改文档</div>
@@ -331,10 +343,16 @@ function createAIPanel() {
     refreshTaskHistory();
   }
   panel.querySelector('[data-tab="analysis"]').onclick = () => switchAITab('analysis');
+  // picker 监听先挂载：浮层打开时 Enter/Tab 由它消费并 stopImmediatePropagation，
+  // 不会再落到下面的发送监听上把刚落的 chip 清掉。
+  attachMentionPicker(panel.querySelector('#ai-question'));
+  attachMentionPicker(panel.querySelector('#ai-instruction'));
   panel.querySelector('#ai-send').onclick = () => sendAIQuestion();
   panel.querySelector('#ai-question').addEventListener('keydown', (e) => { if (e.key === 'Enter') sendAIQuestion(); });
   panel.querySelector('#ai-review-send').onclick = () => sendAIReview();
   panel.querySelector('#ai-instruction').addEventListener('keydown', (e) => { if (e.key === 'Enter') sendAIReview(); });
+  // 窄条开合时把圆点状态重绘一次：状态本身只跟任务事件流，这里只对齐可见性。
+  document.addEventListener('inkleaf:agent-collapsed', () => syncRailDot());
   panel.querySelector('#ai-analyze-btn').onclick = () => analyzeDocument();
   panel.querySelector('#ai-summarize-btn').onclick = () => summarizeDocument();
   panel.querySelector('#ai-gen-send').onclick = () => sendAIGenerate();
@@ -573,6 +591,205 @@ async function loadChatScopeOptions() {
   if (orgWrap) renderScopeOptions(orgWrap, { docId: 'ai-org-scope-doc', folderClass: 'ai-org-scope-folder', noticeId: 'ai-org-notice', getScope: () => selectedScope('ai-org-scope-doc', 'ai-org-scope-folder') });
 }
 
+// --- @ 提及候选浮层（条目 26 遗留接线）---------------------------------------------
+// 候选只来自 aiWorkspace（desktop.ai.workspace() 已导入白名单）：文件夹名 + 文档标题。
+// 渲染层不持有、也不回传任意磁盘路径；chip 选中项只作为提示词里的 @ 文本，范围仍由既有
+// 勾选框与主进程复核决定。浮层键盘可达：↑↓ 移动、Enter/Tab 落 chip、Esc / 外部点击关闭。
+const mentionPickers = new Map();
+
+function mentionCandidates() {
+  const folders = folderOptions(aiWorkspace).map((f) => ({ kind: 'folder', name: f.name, root: f.root }));
+  const docs = (Array.isArray(aiWorkspace?.documents) ? aiWorkspace.documents : [])
+    .filter((d) => d && typeof d.title === 'string')
+    .map((d) => ({ kind: 'document', name: d.title, root: d.root, path: d.path }));
+  return [...folders, ...docs];
+}
+
+function attachMentionPicker(input) {
+  const host = input.closest('.ai-mention-host');
+  if (!host) return;
+  const chipsHost = host.querySelector('.ai-mention-chips');
+  const state = {
+    input,
+    chipsHost,
+    chips: [],
+    pop: null,
+    open: false,
+    active: -1,
+    candidates: [],
+    query: '',
+  };
+  mentionPickers.set(input.id, state);
+  // 回填：输入里既有的 @ 提及先落成 chip（parseMentions 只做白名单内匹配，不绕过主进程校验）。
+  for (const picked of parseMentions(input.value, aiWorkspace)) {
+    state.chips.push({ kind: picked.kind, name: picked.name || picked.title, root: picked.root, path: picked.path });
+  }
+  renderMentionChips(state);
+  input.addEventListener('input', () => onMentionInput(state));
+  input.addEventListener('keydown', (event) => onMentionKeydown(state, event));
+  document.addEventListener('mousedown', (event) => {
+    if (!state.open || host.contains(event.target)) return;
+    closeMention(state);
+  });
+}
+
+function mentionPop(state) {
+  if (state.pop) return state.pop;
+  const pop = document.createElement('div');
+  pop.className = 'ai-mention-pop';
+  pop.id = `ai-mention-pop-${state.input.id}`;
+  pop.setAttribute('role', 'listbox');
+  pop.setAttribute('aria-label', '引用候选');
+  state.input.closest('.ai-mention-host')?.appendChild(pop);
+  state.pop = pop;
+  return pop;
+}
+
+function onMentionInput(state) {
+  const value = state.input.value;
+  const caret = state.input.selectionStart ?? value.length;
+  const before = value.slice(0, caret);
+  const match = /@([^\s@]*)$/.exec(before);
+  if (!match) { closeMention(state); return; }
+  state.query = match[1];
+  openMention(state);
+}
+
+function openMention(state) {
+  const q = state.query.toLowerCase();
+  state.candidates = mentionCandidates().filter((c) => c.name.toLowerCase().includes(q));
+  state.active = state.candidates.length ? 0 : -1;
+  renderMentionOptions(state);
+  state.open = true;
+  state.input.setAttribute('aria-expanded', 'true');
+  state.input.setAttribute('aria-controls', mentionPop(state).id);
+}
+
+function closeMention(state) {
+  state.open = false;
+  state.active = -1;
+  state.candidates = [];
+  if (state.pop) state.pop.hidden = true;
+  state.input.setAttribute('aria-expanded', 'false');
+  state.input.removeAttribute('aria-controls');
+}
+
+function renderMentionOptions(state) {
+  const pop = mentionPop(state);
+  pop.replaceChildren();
+  state.candidates.forEach((c, i) => {
+    const option = document.createElement('button');
+    option.type = 'button';
+    option.className = 'ai-mention-option';
+    option.setAttribute('role', 'option');
+    option.setAttribute('aria-selected', String(i === state.active));
+    const label = document.createElement('span');
+    label.className = 'ai-mention-name';
+    label.textContent = `@${c.name}`;
+    const kind = document.createElement('span');
+    kind.className = 'ai-mention-kind';
+    kind.textContent = c.kind === 'folder' ? '文件夹' : '文档';
+    option.append(label, kind);
+    // mousedown 先于 blur：阻止输入框丢焦点，点击落 chip 后仍可继续打字。
+    option.addEventListener('mousedown', (event) => event.preventDefault());
+    option.addEventListener('click', () => confirmMention(state, c));
+    pop.appendChild(option);
+  });
+  pop.hidden = state.candidates.length === 0;
+}
+
+function paintMentionActive(state) {
+  const options = state.pop?.querySelectorAll('.ai-mention-option') || [];
+  options.forEach((opt, i) => opt.setAttribute('aria-selected', String(i === state.active)));
+}
+
+function onMentionKeydown(state, event) {
+  // 输入框为空时退格删掉最后一个 chip；有文字时退格照常删字符。
+  if (event.key === 'Backspace' && !state.input.value && state.chips.length) {
+    event.preventDefault();
+    state.chips.pop();
+    renderMentionChips(state);
+    return;
+  }
+  if (!state.open) return;
+  const options = state.pop?.querySelectorAll('.ai-mention-option') || [];
+  if (event.key === 'ArrowDown' && options.length) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    state.active = (state.active + 1) % options.length;
+    paintMentionActive(state);
+  } else if (event.key === 'ArrowUp' && options.length) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    state.active = (state.active - 1 + options.length) % options.length;
+    paintMentionActive(state);
+  } else if ((event.key === 'Enter' || event.key === 'Tab') && options.length) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    const candidate = state.candidates[state.active];
+    if (candidate) confirmMention(state, candidate);
+  } else if (event.key === 'Escape') {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    closeMention(state);
+  }
+}
+
+function confirmMention(state, candidate) {
+  const key = `${candidate.kind}:${candidate.root || ''}:${candidate.path || ''}:${candidate.name}`;
+  if (!state.chips.some((c) => `${c.kind}:${c.root || ''}:${c.path || ''}:${c.name}` === key)) {
+    state.chips.push(candidate);
+  }
+  // 撤掉输入里未完成的 @query 令牌，光标回到令牌起点。
+  const input = state.input;
+  const caret = input.selectionStart ?? input.value.length;
+  const before = input.value.slice(0, caret);
+  const after = input.value.slice(caret);
+  const match = /@([^\s@]*)$/.exec(before);
+  if (match) {
+    input.value = before.slice(0, match.index) + after;
+    input.selectionStart = input.selectionEnd = match.index;
+  }
+  renderMentionChips(state);
+  closeMention(state);
+  input.focus();
+}
+
+function renderMentionChips(state) {
+  state.chipsHost.replaceChildren();
+  state.chips.forEach((c, i) => {
+    const chip = document.createElement('span');
+    chip.className = 'ai-mention-chip';
+    const label = document.createElement('span');
+    label.textContent = `@${c.name}`;
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'ai-mention-chip-remove';
+    remove.setAttribute('aria-label', `移除引用 ${c.name}`);
+    remove.textContent = '×';
+    remove.addEventListener('click', () => {
+      state.chips.splice(i, 1);
+      renderMentionChips(state);
+    });
+    chip.append(label, remove);
+    state.chipsHost.appendChild(chip);
+  });
+}
+
+// 发送前把已落 chip 拼成 @ 文本带回提示词（与 parseMentions 的回填口径一致）；不新增范围字段。
+function mentionSuffixFor(input) {
+  const state = mentionPickers.get(input.id);
+  return state ? state.chips.map((c) => `@${c.name}`).join(' ') : '';
+}
+
+function clearMentionsFor(input) {
+  const state = mentionPickers.get(input.id);
+  if (!state) return;
+  state.chips = [];
+  renderMentionChips(state);
+  closeMention(state);
+}
+
 function updateAIUI() {
   const panel = document.getElementById('ai-panel');
   const notice = panel.querySelector('#ai-context-notice');
@@ -733,6 +950,7 @@ function ensureInlineCard() {
     onIgnore: () => dismissInline(),
     onRegenerate: () => regenerateInline(),
     onOpenPanel: () => openInlineInPanel(),
+    onEscalate: () => escalateInline(),
   });
   return inlineCard;
 }
@@ -853,6 +1071,25 @@ function openInlineInPanel() {
   requestAnimationFrame(() => focusProposal(proposal.id));
 }
 
+// 升级为任务（条目 26 第 3 项）的两个 A 侧入口：行内候选卡与面板提案卡。
+// 触发条件唯一且显式——用户主动点「交给 Agent」；失败 / 部分失败 / 空结果都不自动升级。
+// 范围只传既有布尔意图（当前文档），文件夹开关由用户在任务页显式勾选；不新增写通道。
+function escalateInline() {
+  const item = currentInlineItem();
+  if (!inlineState || !item) return;
+  const state = inlineState;
+  const goal = `${state.label}：${item.original}`;
+  inlineState = null;
+  inlineCard?.hide();
+  escalateToTask(goal, { document: true, folders: false });
+}
+
+function escalateProposal(proposal) {
+  if (!proposal) return;
+  const goal = `${proposal.label || '修改建议'}：${proposal.original?.text || ''}`;
+  escalateToTask(goal, { document: true, folders: false });
+}
+
 function normalizeOffsets(offsets) {
   if (!offsets) return null;
   const start = typeof offsets.start === 'number' ? offsets.start : offsets.a;
@@ -957,6 +1194,7 @@ function buildProposalCard(proposal) {
       <button type="button" class="ai-accept" data-id="${proposal.id}">接受</button>
       <button type="button" class="ai-reject" data-id="${proposal.id}">拒绝</button>
       ${proposal.source === 'task' ? '' : `<button type="button" class="ai-regenerate" data-action="${proposal.actionKey || ''}">重新生成</button>`}
+      ${proposal.source === 'task' ? '' : `<button type="button" class="ai-escalate" data-id="${proposal.id}">交给 Agent</button>`}
     </div>`;
   card.querySelector('.ai-select').onchange = (e) => setSelectionFromUi(proposal.id, e.target.checked);
   card.querySelector('.ai-accept').onclick = () => acceptAIProposal(proposal);
@@ -965,7 +1203,10 @@ function buildProposalCard(proposal) {
   if (regenerate) regenerate.onclick = () => {
     if (proposal.source === 'review') { runAISelection('rewrite', proposal.original.text); return; }
     runAISelection(proposal.actionKey || 'rewrite', proposal.original.text, aiProposalSelections.get(proposal.id));
-  };  return card;
+  };
+  const escalate = card.querySelector('.ai-escalate');
+  if (escalate) escalate.onclick = () => escalateProposal(proposal);
+  return card;
 }
 
 // 勾选：pending ↔ selected。正文侧复选框与面板卡复选框都经这里，状态只改一处。
@@ -1089,8 +1330,10 @@ function rejectAIProposal(id) {
 
 async function sendAIQuestion() {
   const input = document.getElementById('ai-question');
-  const question = input?.value.trim();
-  if (!question || aiBusy) return;
+  const raw = input?.value.trim() || '';
+  const suffix = mentionSuffixFor(input);
+  const question = [raw, suffix].filter(Boolean).join(' ');
+  if (!raw || aiBusy) return;
   if (!aiProviderConfigured) {
     toast('请先配置 AI 服务');
     return;
@@ -1099,6 +1342,7 @@ async function sendAIQuestion() {
   const container = document.getElementById('ai-messages');
   addAIMessage(container, 'user', question);
   input.value = '';
+  clearMentionsFor(input);
   const pending = addAILoading(container, '正在结合文档思考…');
   const version = aiContextVersion;
   try {
@@ -1127,8 +1371,10 @@ async function sendAIQuestion() {
 
 async function sendAIReview() {
   const input = document.getElementById('ai-instruction');
-  const instruction = input?.value.trim();
-  if (!instruction || aiBusy) return;
+  const raw = input?.value.trim() || '';
+  const suffix = mentionSuffixFor(input);
+  const instruction = [raw, suffix].filter(Boolean).join(' ');
+  if (!raw || aiBusy) return;
   if (!aiProviderConfigured) {
     toast('请先配置 AI 服务');
     return;
@@ -1137,6 +1383,7 @@ async function sendAIReview() {
   const container = document.getElementById('ai-review-messages');
   addAIMessage(container, 'user', instruction);
   input.value = '';
+  clearMentionsFor(input);
   const pending = addAILoading(container, '正在审阅文档…');
   const version = aiContextVersion;
   try {
@@ -1419,23 +1666,88 @@ function appendAnswerContent(el, text) {
   });
 }
 
-// 引用跳回原文：先整句匹配，失败再取前半段退化匹配；定位到所在块并滚动到视口中央。
-// 不暴露新的编辑器桥接：只复用既有 getBlocks / blockRanges 做块定位，滚动走 DOM。
+// 引用跳回原文：先整句匹配，失败再取前半段退化匹配；定位到所在块 → 在块内恢复与引用文本
+// 对应的选区 → 给一段可淡出的临时高亮。不新增编辑器桥接：只复用既有 getBlocks /
+// blockRanges / blocksIn 做块定位，选区与高亮都走既有渲染 DOM，不改模型文本、不绕过流水线。
+let quoteFlashTimer = null;
+
 function jumpToQuote(quote) {
   const needle = String(quote || '').trim();
   if (!needle) return;
   const text = getText();
   let at = text.indexOf(needle);
-  if (at < 0) at = text.indexOf(needle.slice(0, Math.min(needle.length, 16)));
+  let matchLen = needle.length;
+  if (at < 0) {
+    const prefix = needle.slice(0, Math.min(needle.length, 16));
+    at = text.indexOf(prefix);
+    matchLen = prefix.length;
+  }
   if (at < 0) { toast('未在当前文档中找到该引用'); return; }
+  const end = at + matchLen;
   const blocks = window.inkstone?.getBlocks?.() || [];
   const ranges = blockRanges(blocks);
-  const ids = blocksIn(ranges, at, at + needle.length);
+  const ids = blocksIn(ranges, at, end);
   const blockId = ids[0];
   const editor = document.getElementById('editor');
   const el = blockId && editor ? [...editor.children].find((node) => node.dataset.id === blockId) : null;
-  if (el) el.scrollIntoView({ block: 'center', behavior: 'instant' });
-  else toast('未在当前文档中找到该引用');
+  if (!el) { toast('未在当前文档中找到该引用'); return; }
+  el.scrollIntoView({ block: 'center', behavior: 'instant' });
+  // 源文视图：textarea 既有选区接口；富文本视图在块内容里按引用文本落选区。
+  const source = document.getElementById('source');
+  if (source && !source.hidden) {
+    source.focus({ preventScroll: true });
+    source.setSelectionRange(at, end);
+  } else if (!restoreQuoteSelection(el, needle, matchLen === needle.length ? needle : needle.slice(0, 16))) {
+    // 选区落不进去（结构异常等）仍保留块定位与块级高亮，不假称选中了文字。
+  }
+  flashQuoteBlock(el);
+}
+
+// 在块的可编辑内容里找到引用文本并恢复选区；找不到返回 false。
+// 只遍历 .block-content 子树文本节点（.block-mark / .syntax-mark 是装饰壳，不计入正文流）。
+function restoreQuoteSelection(el, full, prefix) {
+  const root = el.querySelector('.block-content') || el;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const nodes = [];
+  let total = 0;
+  let node;
+  while ((node = walker.nextNode())) {
+    if (node.parentElement?.closest('.block-mark,.syntax-mark')) continue;
+    nodes.push({ node, at: total, len: node.data.length });
+    total += node.data.length;
+  }
+  const visible = nodes.map((n) => n.node.data).join('');
+  const hit = full && visible.includes(full) ? full : (prefix && visible.includes(prefix) ? prefix : null);
+  if (!hit) return false;
+  const start = visible.indexOf(hit);
+  const end = start + hit.length;
+  const point = (offset) => {
+    for (const n of nodes) {
+      if (offset <= n.at + n.len) return [n.node, Math.max(0, offset - n.at)];
+    }
+    const last = nodes[nodes.length - 1];
+    return last ? [last.node, last.node.data.length] : [root, 0];
+  };
+  const [a, ao] = point(start);
+  const [f, fo] = point(end);
+  const sel = window.getSelection();
+  const range = document.createRange();
+  range.setStart(a, ao);
+  range.setEnd(f, fo);
+  sel.removeAllRanges();
+  sel.addRange(range);
+  return true;
+}
+
+// 块级临时高亮：加类触发 CSS 淡出动画，超时摘类；不插入任何持久节点，重渲染后自然消失。
+function flashQuoteBlock(el) {
+  document.querySelectorAll('.block.quote-hit').forEach((n) => n.classList.remove('quote-hit'));
+  if (quoteFlashTimer) { clearTimeout(quoteFlashTimer); quoteFlashTimer = null; }
+  el.classList.add('quote-hit');
+  quoteFlashTimer = setTimeout(() => {
+    el.classList.remove('quote-hit');
+    quoteFlashTimer = null;
+  }, 1600);
 }
 
 // 非错误类的醒目提示（例如「本次回答未检索文档」）。
@@ -1534,6 +1846,21 @@ function setTaskRunning(running) {
   setAIBusy(running);
 }
 
+// 窄条圆点状态：状态只从既有任务事件流推导；sync 只写 DOM 属性，不发任何桥接调用。
+function setRailStatus(status) {
+  if (!RAIL_STATUSES.has(status)) return;
+  aiRailStatus = status;
+  syncRailDot();
+}
+
+function syncRailDot() {
+  const dot = document.querySelector('.agent-status-dot');
+  if (!dot) return;
+  dot.dataset.state = aiRailStatus;
+  const labels = { none: '当前无任务', running: '任务运行中', done: '任务已完成', error: '任务失败' };
+  dot.setAttribute('aria-label', labels[aiRailStatus]);
+}
+
 function formatDuration(ms) {
   return ms < 1000 ? `${Math.max(0, Math.round(ms))} ms` : `${(ms / 1000).toFixed(1)} s`;
 }
@@ -1591,6 +1918,7 @@ async function startAITask() {
   container.appendChild(run);
   container.scrollTop = container.scrollHeight;
   const startedAt = Date.now();
+  setRailStatus('running');
   const waitingEl = run.querySelector('#ai-task-status');
   aiTask = {
     id: started.taskId,
@@ -1630,6 +1958,7 @@ function cancelAITask(reason) {
   const task = aiTask;
   if (!task) return;
   aiTask = null;
+  setRailStatus('none');
   finishAITaskUI(task, 'cancelled', reason || `已中断 · 保留 ${task.steps} 步`);
   try {
     window.desktop?.ai?.taskCancel?.(task.id);
@@ -2348,6 +2677,7 @@ function handleAITaskEvent(event) {
     }
     case 'done': {
       aiTask = null;
+      setRailStatus('done');
       const steps = event.trace?.length || task.steps;
       const seconds = Math.max(0, Math.round((Date.now() - task.startedAt) / 1000));
       let summary = `完成 · ${steps} 步 · 用时 ${seconds} 秒${event.truncated ? '（已达步数上限，可能未做完）' : ''}`;
@@ -2370,11 +2700,13 @@ function handleAITaskEvent(event) {
     }
     case 'cancelled': {
       aiTask = null;
+      setRailStatus('none');
       finishAITaskUI(task, 'cancelled', `已中断 · 保留 ${event.steps} 步`, event.text || '没有已生成的内容');
       break;
     }
     case 'error': {
       aiTask = null;
+      setRailStatus('error');
       finishAITaskUI(task, 'error', '失败', event.message);
       break;
     }

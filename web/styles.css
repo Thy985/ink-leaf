@@ -361,6 +361,28 @@ body.agent-collapsed .ai-panel-tabs,body.agent-collapsed .ai-panel-body,body.age
 .ai-input-row input:focus{border-color:var(--accent)}
 .ai-input-row button{height:34px;padding:0 14px;border:1px solid var(--line);border-radius:5px;background:var(--paper);font-size:12px;font-weight:600;color:var(--ink);cursor:pointer;white-space:nowrap}
 .ai-input-row button:hover{background:var(--wash)}
+/* @ 提及候选浮层：候选只来自已导入白名单；浮层键盘可达，chip 可退格移除。 */
+.ai-mention-host{position:relative}
+.ai-mention-wrap{flex:1;display:flex;flex-direction:column;gap:4px;min-width:0;position:relative}
+.ai-mention-chips{display:flex;flex-wrap:wrap;gap:4px}
+.ai-mention-chips:empty{display:none}
+.ai-mention-chip{display:inline-flex;align-items:center;gap:4px;font-size:11px;color:var(--accent);background:var(--wash);border:1px solid var(--line);border-radius:10px;padding:1px 8px}
+.ai-mention-chip-remove{min-width:18px;height:18px;padding:0;border-radius:50%;color:var(--muted);font-size:11px;line-height:1}
+.ai-mention-chip-remove:hover{color:var(--ink);background:#e2e9da}
+.ai-mention-pop{position:absolute;bottom:calc(100% + 4px);left:0;right:0;z-index:12;background:var(--paper);border:1px solid var(--line);border-radius:8px;box-shadow:0 6px 20px #0002;overflow:hidden;max-height:180px;overflow-y:auto}
+.ai-mention-option{display:flex;width:100%;align-items:center;justify-content:space-between;gap:8px;padding:7px 10px;font-size:12px;text-align:left;background:none;border:0;border-radius:0}
+.ai-mention-option[aria-selected="true"]{background:var(--wash);color:var(--accent)}
+.ai-mention-kind{font-size:10px;color:var(--deco);flex-shrink:0}
+/* 引用跳转的临时块级高亮：CSS 淡出，超时摘类，不插入持久节点。 */
+.block.quote-hit{animation:quote-hit 1.6s ease-out}
+@keyframes quote-hit{0%{background:var(--wash)}60%{background:var(--wash)}100%{background:transparent}}
+/* 窄条状态圆点：只在 44px 折叠窄条上可见；颜色对应任务终态。 */
+.agent-status-dot{width:8px;height:8px;border-radius:50%;background:var(--deco);display:none}
+body.agent-collapsed .agent-status-dot{display:block}
+.agent-status-dot[data-state="running"]{background:var(--accent);animation:rail-pulse 1.2s ease-in-out infinite}
+.agent-status-dot[data-state="done"]{background:#5e9c63}
+.agent-status-dot[data-state="error"]{background:#a34c3e}
+@keyframes rail-pulse{0%,100%{opacity:1}50%{opacity:.35}}
 .ai-context-notice{padding:6px 14px;font-size:11px;color:var(--muted);border-top:1px solid var(--line)}
 .ai-notice-warning{color:#a37a3e}
 /* 工具调用步骤：默认收起，让用户知道 AI 做了什么检索但不占屏。 */
