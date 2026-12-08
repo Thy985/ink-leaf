@@ -4,6 +4,7 @@
 import { getAgentPanel, setAgentPanel, toggleAgentPanel, rememberedAgentPanel, setViewMode, readSession, writeSession, setAgentCollapsed } from './agent-panel-state.js';
 import { addProposal, setProposalStatus, getProposals, clearProposals, moveProposals, subscribe, planEdits } from './proposals.js';
 import { createInlineSuggestion, INLINE_MAX_CANDIDATES } from './inline-suggestion.js';
+import { folderOptions, describeScope, parseMentions } from './ai-scope.js';
 
 let aiProviderConfigured = false;
 // 最近一次读取到的 Provider 配置（不含 API Key），用于设置面板回填。
@@ -148,6 +149,7 @@ export async function initAI() {
     createSelectionToolbar();
     createProviderSettingsDialog();
     updateAIUI();
+    if (typeof window.desktop?.ai?.workspace === 'function') loadChatScopeOptions();
   } catch (error) {
     console.error('AI 面板初始化失败', error);
   }
@@ -185,6 +187,7 @@ function createAIPanel() {
           <button type="button" id="ai-send" aria-label="发送问题">发送</button>
         </div>
         <div class="ai-context-notice" id="ai-context-notice">上下文：当前文档</div>
+        <div class="ai-chat-scope" id="ai-chat-scope" role="group" aria-label="问答范围"></div>
       </div>
       <div class="ai-tab-page" data-page="review">
         <div class="ai-messages" id="ai-review-messages"></div>
@@ -414,9 +417,44 @@ function refreshContextNotice() {
   notice.classList.remove('ai-notice-warning');
 }
 
+// 功能 7 / 阶段 0：问答范围选择。选项只来自已导入文件夹白名单（ai.workspace()），
+// 渲染层不发任意路径；实际读哪些文档、读多少字由主进程复核与截断。
+let aiWorkspace = null;
+
+function selectedChatScope() {
+  const current = document.getElementById('ai-chat-scope-doc')?.checked !== false;
+  const folders = Array.from(document.querySelectorAll('.ai-chat-scope-folder:checked')).map((el) => el.value);
+  return { document: current, folders };
+}
+
+function refreshChatScopeNotice() {
+  const notice = document.getElementById('ai-context-notice');
+  if (!notice) return;
+  notice.textContent = describeScope(selectedChatScope(), aiWorkspace, aiContextLimits);
+}
+
+async function loadChatScopeOptions() {
+  const wrap = document.getElementById('ai-chat-scope');
+  if (!wrap) return;
+  try {
+    const result = await window.desktop?.ai?.workspace?.();
+    aiWorkspace = result?.workspace || null;
+  } catch { aiWorkspace = null; }
+  wrap.replaceChildren();
+  const docLabel = document.createElement('label');
+  docLabel.innerHTML = '<input type="checkbox" id="ai-chat-scope-doc" checked> 当前文档';
+  wrap.append(docLabel);
+  for (const option of folderOptions(aiWorkspace)) {
+    const label = document.createElement('label');
+    label.innerHTML = `<input type="checkbox" class="ai-chat-scope-folder" value="${escapeAttr(option.root)}"> ${escapeHtml(option.name)}`;
+    wrap.append(label);
+  }
+  wrap.addEventListener('change', refreshChatScopeNotice);
+  refreshChatScopeNotice();
+}
+
 function updateAIUI() {
   const panel = document.getElementById('ai-panel');
-  if (!panel) return;
   const notice = panel.querySelector('#ai-context-notice');
   if (notice && !aiProviderConfigured) {
     notice.innerHTML = '⚠ 尚未配置 AI 服务，请先在「AI → AI 服务设置」中配置。';
@@ -882,8 +920,12 @@ async function sendAIQuestion() {
   const pending = addAILoading(container, '正在结合文档思考…');
   const version = aiContextVersion;
   try {
-    const document = { text: getText(), filename: getFilename() };
-    const result = await window.desktop.ai.document(question, document, aiConversation);
+    const scope = selectedChatScope();
+    const document = scope.document ? { text: getText(), filename: getFilename() } : null;
+    // 勾选了文件夹 → 走多文档问答通道；否则维持既有单文档问答。范围只传意图，路径由主进程复核。
+    const result = scope.folders.length
+      ? await window.desktop.ai.multidoc(question, scope, document, aiConversation)
+      : await window.desktop.ai.document(question, document, aiConversation);
     if (version !== aiContextVersion) return;
     if (!result.ok) throw new Error(result.message || 'AI 问答失败');
     // 先看这次回答检索了哪些步骤，再看答案本身。
@@ -891,6 +933,7 @@ async function sendAIQuestion() {
     // 未检索文档就作答时必须如实标注：那条答案只是模型推测，不是文档内容。
     if (result.notice) addAINotice(container, result.notice);
     addAIMessage(container, 'assistant', result.answer);
+    if (Array.isArray(result.references) && result.references.length) addAIReferences(container, result.references);
     rememberAIExchange(question, result.answer);
   } catch (error) {
     addAIMessage(container, 'error', friendlyError(error, 'AI 问答失败'));
@@ -1031,6 +1074,37 @@ function addAINotice(container, text) {
   container.scrollTop = container.scrollHeight;
 }
 
+// 多文档回答的来源引用。只有带 folder + path 的条目给一键打开；
+// 打开走既有 folderOpen 通道（主进程 resolveSafeInFolder 强制文件位于已导入文件夹内）。
+function addAIReferences(container, references) {
+  if (!container || !Array.isArray(references) || !references.length) return;
+  const wrap = document.createElement('div');
+  wrap.className = 'ai-message ai-message-references';
+  const list = document.createElement('ul');
+  for (const ref of references) {
+    const li = document.createElement('li');
+    const label = ref.title || ref.path || ref.folder || '文档';
+    if (ref.folder && ref.path) {
+      const open = document.createElement('button');
+      open.type = 'button';
+      open.className = 'ai-reference-open';
+      open.textContent = `打开 ${label}`;
+      open.onclick = async () => {
+        if (typeof window.inkstoneRunDesktop !== 'function') { toast('当前环境无法打开文档'); return; }
+        try { await window.inkstoneRunDesktop('folderOpen', { folder: ref.folder, path: ref.path }); }
+        catch (error) { toast(friendlyError(error, '打开文档失败')); }
+      };
+      li.append(open);
+    } else {
+      li.textContent = label;
+    }
+    list.append(li);
+  }
+  wrap.append(list);
+  container.appendChild(wrap);
+  container.scrollTop = container.scrollHeight;
+}
+
 // 工具名到用户可读文案的映射。未列出的名字说明模型调用了不存在的工具，
 // 显示成「未知操作」而不是硬套一个像样的名字。
 const TRACE_TOOL_LABELS = {
@@ -1089,6 +1163,25 @@ function formatDuration(ms) {
   return ms < 1000 ? `${Math.max(0, Math.round(ms))} ms` : `${(ms / 1000).toFixed(1)} s`;
 }
 
+// 任务启动核心：只负责 IPC 与版本校验，不碰面板 DOM。
+// startAITask（面板按钮）与 escalateToTask（升级入口）共用同一条通道与同一道守卫。
+async function runTaskCore(goal, scope, doc) {
+  const version = aiContextVersion;
+  let started;
+  try {
+    started = await window.desktop.ai.taskStart(goal, scope, doc);
+  } catch (error) {
+    return { ok: false, message: friendlyError(error, '任务启动失败') };
+  }
+  // 启动 IPC 在途时若切了文档：启动作废并立刻取消，不在新文档面板续跑。
+  if (version !== aiContextVersion) {
+    try { window.desktop?.ai?.taskCancel?.(started?.taskId); } catch { /* 主进程侧已结束：空操作 */ }
+    return { ok: false, stale: true };
+  }
+  if (!started?.ok) return { ok: false, message: started?.message || '任务启动失败' };
+  return { ok: true, taskId: started.taskId };
+}
+
 async function startAITask() {
   const input = document.getElementById('ai-task-goal');
   const goal = input?.value.trim();
@@ -1106,22 +1199,10 @@ async function startAITask() {
     return;
   }
   const doc = scope.document ? { text: getText(), filename: getFilename() } : null;
-  // 与问答 / 审阅 / 分析同一条守卫：启动 IPC 在途时若切了文档，这次启动作废并立刻取消，
-  // 否则旧文档的任务会在新文档面板里续跑，done 条目还可能按新文档文本定位成功。
-  const version = aiContextVersion;
-  let started;
-  try {
-    started = await window.desktop.ai.taskStart(goal, scope, doc);
-  } catch (error) {
-    toast(friendlyError(error, '任务启动失败'));
-    return;
-  }
-  if (version !== aiContextVersion) {
-    try { window.desktop?.ai?.taskCancel?.(started?.taskId); } catch { /* 主进程侧已结束：空操作 */ }
-    return;
-  }
-  if (!started?.ok) {
-    toast(started?.message || '任务启动失败');
+  const started = await runTaskCore(goal, scope, doc);
+  if (started.stale) return;
+  if (!started.ok) {
+    toast(started.message || '任务启动失败');
     return;
   }
   const container = document.getElementById('ai-task-messages');
@@ -1178,6 +1259,31 @@ function cancelAITask(reason) {
   try {
     window.desktop?.ai?.taskCancel?.(task.id);
   } catch { /* 主进程侧任务已结束：中断等于空操作 */ }
+}
+
+// 条目 26 第 3 项：「交给 Agent 处理」升级入口（任务侧提供）。
+// AI 闭环代理在选区操作（runAISelection）或行内候选（openInlineInPanel）需要把当前请求
+// 升级成任务时调用本函数。它复用既有 taskStart 通道，不新增写通道、不新增桥接动作。
+// @param {string} goal 任务目标（用户请求 / 选区诉求）
+// @param {{document?: boolean, folders?: boolean}} [scope] 可选范围，缺省仅当前文档
+export function escalateToTask(goal, scope) {
+  const trimmed = String(goal || '').trim();
+  if (!trimmed) { toast('请先描述要交给 Agent 的内容'); return; }
+  if (aiTask || aiBusy) { toast('已有 AI 任务进行中，请先等待完成或中断'); return; }
+  if (!aiProviderConfigured) { toast('请先配置 AI 服务'); return; }
+  // 范围回填到面板开关，再走既有启动流程；渲染层仍不发任何路径。
+  const nextScope = {
+    document: scope?.document !== false,
+    folders: scope?.folders === true,
+  };
+  const docBox = document.getElementById('ai-task-scope-doc');
+  const folderBox = document.getElementById('ai-task-scope-folders');
+  if (docBox) docBox.checked = nextScope.document;
+  if (folderBox) folderBox.checked = nextScope.folders;
+  const goalInput = document.getElementById('ai-task-goal');
+  if (goalInput) goalInput.value = trimmed;
+  switchAITab('task');
+  startAITask();
 }
 
 // --- 任务历史（条目 22）-----------------------------------------------------------------
@@ -1656,7 +1762,7 @@ function renderConsoleRail() {
     const items = folded ? '' : `<ul class="console-task-list">${group.items.map(consoleRailItem).join('')}</ul>`;
     return `<section class="console-group" data-group-key="${escapeAttr(group.key)}">${consoleGroupHead(group, folded)}${items}</section>`;
   }).join('');
-  rail.innerHTML = `<div class="console-rail-head"><span class="console-rail-title">任务</span><span class="console-rail-count">${aiTaskHistory.length}</span></div>${body}`;
+  rail.innerHTML = `<div class="console-rail-head"><span class="console-rail-title">任务</span><button type="button" class="console-new-task" data-console-new-task>新建任务</button><span class="console-rail-count">${aiTaskHistory.length}</span></div>${body}`;
 }
 
 function consoleOpenDocumentButton(task) {
@@ -1702,9 +1808,13 @@ function renderConsoleDetail() {
     task.scope?.folders ? '已导入文件夹' : '',
     '单任务',
   ].filter(Boolean).map((chip) => `<span class="console-chip">${chip}</span>`).join('');
+  const cancelButton = task.status === 'running'
+    ? '<button type="button" class="console-cancel" data-console-cancel="' + escapeAttr(task.id) + '">中断任务</button>'
+    : '';
   detail.innerHTML = `<div class="console-detail-head">
       <h2 class="console-detail-title">${escapeHtml(task.title)}</h2>
       <span class="console-status" data-status="${escapeAttr(task.status)}">${escapeHtml(TASK_STATUS_LABELS[task.status] || task.status)}</span>
+      ${cancelButton}
     </div>
     <div class="console-chips">${chips}</div>
     <p class="console-goal">${escapeHtml(task.goal)}</p>
@@ -1752,11 +1862,30 @@ async function openConsoleTaskDocument(taskId) {
   }
 }
 
+// 控制台中断任务：与面板「中断」同一条既有 taskCancel 通道。
+// 正在内存里跑的任务先走 cancelAITask（带 UI 复位）；历史里残留的 running 记录直接通知主进程取消。
+function consoleCancelTask(taskId) {
+  if (aiTask?.id === taskId) { cancelAITask(); return; }
+  try { window.desktop?.ai?.taskCancel?.(taskId); } catch { /* 主进程侧已结束：空操作 */ }
+  refreshTaskHistory();
+}
+
+// 控制台新建任务：切回 IDE 形态的任务面板并聚焦目标输入，复用既有启动流程。
+function newTaskFromConsole() {
+  setViewMode('ide');
+  switchAITab('task');
+  document.getElementById('ai-task-goal')?.focus();
+}
+
 function onConsoleClick(event) {
   const locate = event.target.closest('[data-console-locate]');
   if (locate) { locateConsoleProposal(locate.dataset.consoleLocate); return; }
   const open = event.target.closest('[data-console-open]');
   if (open) { openConsoleTaskDocument(open.dataset.consoleOpen); return; }
+  const cancel = event.target.closest('[data-console-cancel]');
+  if (cancel) { consoleCancelTask(cancel.dataset.consoleCancel); return; }
+  const newTask = event.target.closest('[data-console-new-task]');
+  if (newTask) { newTaskFromConsole(); return; }
   // 组头的 key 可能是空串（未归档），所以按属性存在判断，不能按真值判断。
   const head = event.target.closest('[data-console-group]');
   if (head) {
@@ -2065,4 +2194,12 @@ function toast(message) { window.inkstoneToast?.(message); }
 function friendlyError(error, fallback) {
   const message = String(error?.message || error || '');
   return message.replace(/^Error invoking remote method '[^']+':\s*Error:\s*/i, '').replace(/^Error:\s*/i, '') || fallback;
+}
+
+// 任务侧入口挂到命名空间：供 AI 闭环代理（选区 / 行内候选升级为任务）与契约测试调用。
+// 只暴露任务侧函数，不经过桥接、不写盘；真正发起仍走既有 taskStart 通道。
+if (typeof window !== 'undefined') {
+  if (typeof window.inkstoneAI !== 'object' || !window.inkstoneAI) window.inkstoneAI = {};
+  window.inkstoneAI.escalateToTask = escalateToTask;
+  window.inkstoneAI.refreshScope = loadChatScopeOptions;
 }

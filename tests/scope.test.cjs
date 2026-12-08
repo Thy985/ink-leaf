@@ -1,0 +1,136 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const Module = require('node:module');
+
+const {
+  MULTIDOC_LIMITS,
+  validateMultidocQuestion,
+  validateMultidocScope,
+  resolveScopeFolders,
+} = require('../desktop/ai/scope.cjs');
+
+// ---------------------------------------------------------------------------
+// 形状校验：question
+// ---------------------------------------------------------------------------
+
+test('scope: 问题校验——空/非串/超长拒绝，正常串保留 trim 后的值', () => {
+  for (const bad of [undefined, null, '', '   ', 42, [], 'x'.repeat(MULTIDOC_LIMITS.questionMax + 1)]) {
+    assert.throws(() => validateMultidocQuestion(bad), /问题|请输入/, `应当拒绝：${JSON.stringify(bad)?.slice(0, 20)}`);
+  }
+  assert.equal(validateMultidocQuestion('  讲一讲  '), '讲一讲');
+  assert.equal(validateMultidocQuestion('x'.repeat(MULTIDOC_LIMITS.questionMax)).length, MULTIDOC_LIMITS.questionMax);
+});
+
+// ---------------------------------------------------------------------------
+// 形状校验：scope
+// ---------------------------------------------------------------------------
+
+test('scope: 范围校验——只认 document 布尔与 folders 字符串数组，空范围拒绝', () => {
+  const ok = validateMultidocScope({ document: true, folders: ['C:\\docs'] });
+  assert.deepEqual(ok, { document: true, folders: ['C:\\docs'] });
+
+  // 文件夹去重、trim。
+  const dedup = validateMultidocScope({ document: false, folders: ['  C:\\docs ', 'C:\\docs'] });
+  assert.deepEqual(dedup.folders, ['C:\\docs']);
+
+  for (const bad of [
+    null, undefined, 'x', 42, [],
+    { document: 'yes' },
+    { folders: 'all' },
+    { folders: [1, 2] },
+    { folders: [''] },
+    { folders: ['x'.repeat(MULTIDOC_LIMITS.folderEntryMax + 1)] },
+    { folders: Array.from({ length: MULTIDOC_LIMITS.foldersMax + 1 }, (_, i) => `d${i}`) },
+    { extra: true },
+    {},
+  ]) {
+    assert.throws(() => validateMultidocScope(bad), /范围|文件夹/, `应当拒绝：${JSON.stringify(bad)?.slice(0, 40)}`);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 来源白名单：resolveScopeFolders
+// ---------------------------------------------------------------------------
+
+test('scope: 文件夹白名单——未登记拒绝，命中返回登记规范路径，重复去重', () => {
+  const registered = [{ path: 'C:\\docs' }, { path: 'D:\\notes' }];
+  const hit = resolveScopeFolders({ folders: ['D:\\notes', 'C:\\docs'] }, registered);
+  assert.equal(hit.ok, true);
+  assert.deepEqual(hit.roots, ['D:\\notes', 'C:\\docs']);
+
+  const unknown = resolveScopeFolders({ folders: ['C:\\elsewhere'] }, registered);
+  assert.equal(unknown.ok, false);
+  assert.match(unknown.reason, /导入/);
+
+  // 空 folders 合法（仅当前文档时走这条）。
+  const none = resolveScopeFolders({ folders: [] }, registered);
+  assert.equal(none.ok, true);
+  assert.deepEqual(none.roots, []);
+});
+
+// ---------------------------------------------------------------------------
+// preload 与主进程两份校验口径一致性（红线护栏）
+// ---------------------------------------------------------------------------
+
+function loadPreload() {
+  let exposed = null;
+  const electron = {
+    contextBridge: { exposeInMainWorld: (name, value) => { exposed = value; } },
+    ipcRenderer: { invoke: async () => ({ ok: true }), on() {}, removeListener() {} },
+  };
+  const preloadPath = require.resolve('../desktop/preload.cjs');
+  delete require.cache[preloadPath];
+  const originalLoad = Module._load;
+  Module._load = function (request, parent, isMain) {
+    if (request === 'electron') return electron;
+    return originalLoad.call(this, request, parent, isMain);
+  };
+  try { require(preloadPath); } finally { Module._load = originalLoad; }
+  return exposed.ai;
+}
+
+function outcome(fn) {
+  try { return { ok: true, value: fn() }; } catch (error) { return { ok: false, message: error.message }; }
+}
+
+test('scope: preload 与主进程的问题 / 范围校验结论一致', () => {
+  const ai = loadPreload();
+  const questions = [undefined, null, '', '   ', 42, '正常问题', 'x'.repeat(MULTIDOC_LIMITS.questionMax + 1)];
+  for (const question of questions) {
+    const preloadSide = outcome(() => ai.multidoc(question, { document: true }, null, []));
+    const mainSide = outcome(() => validateMultidocQuestion(question));
+    assert.equal(preloadSide.ok, mainSide.ok, `问题 ${JSON.stringify(question)?.slice(0, 20)}：两边结论应一致`);
+    if (!preloadSide.ok) assert.equal(preloadSide.message, mainSide.message);
+  }
+  const scopes = [
+    null, undefined, 'x', [], { document: 'yes' }, { folders: 'all' }, { folders: [1] },
+    { folders: [''] }, {}, { document: false, folders: ['C:\\docs'] }, { document: true },
+  ];
+  for (const scope of scopes) {
+    const preloadSide = outcome(() => ai.multidoc('问题', scope, null, []));
+    const mainSide = outcome(() => validateMultidocScope(scope));
+    assert.equal(preloadSide.ok, mainSide.ok, `范围 ${JSON.stringify(scope)?.slice(0, 40)}：两边结论应一致`);
+    if (!preloadSide.ok) assert.equal(preloadSide.message, mainSide.message);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// gatherScopeDocuments：截断、计数与引用元数据（不调用 Provider）
+// ---------------------------------------------------------------------------
+
+test('scope: gatherScopeDocuments 按档位截断并回传引用元数据', async () => {
+  const ai = require('../desktop/ai.cjs');
+  const gathered = await ai.gatherScopeDocuments({
+    scope: { document: true, folders: [] },
+    folders: [],
+    document: { filename: '当前.md', text: 'a'.repeat(100000) },
+  });
+  assert.equal(gathered.documents.length, 1);
+  // truncateText 会在截断后追加一行截断提示，长度可略超单篇档位，不能超过档位加提示长度。
+  assert.ok(gathered.documents[0].text.length <= ai.CONTEXT_LIMITS.document + 40);
+  assert.match(gathered.documents[0].text, /内容已截断/);
+  assert.equal(gathered.references.length, 0, '当前文档无 folder/path，不给一键打开');
+  assert.equal(gathered.report.docCount, 1);
+  assert.equal(typeof gathered.report.sourceChars, 'number');
+});
