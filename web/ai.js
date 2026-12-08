@@ -3,6 +3,7 @@
 
 import { getAgentPanel, setAgentPanel, toggleAgentPanel, rememberedAgentPanel, setViewMode, readSession, writeSession } from './agent-panel-state.js';
 import { addProposal, setProposalStatus, getProposals, clearProposals, moveProposals, subscribe, planEdits } from './proposals.js';
+import { createInlineSuggestion, INLINE_MAX_CANDIDATES } from './inline-suggestion.js';
 
 let aiProviderConfigured = false;
 // 最近一次读取到的 Provider 配置（不含 API Key），用于设置面板回填。
@@ -16,6 +17,14 @@ const aiProposalSelections = new Map();
 // 当前文档键（与 app.js 的 docKey 同值）：提案仓库按它分桶，切文档时整桶清空。
 let aiDocKey = '(untitled)';
 let reviewProposalSeq = 0;
+
+// 行内建议（阶段 L2）。候选只在内存里：spec 要求「候选数组不落库，只有采纳的那一条成为提案」。
+// 代价是 L2 期间正文没有 data-proposal 标记（那是仓库快照画的）——这是有意的，
+// 为了高亮先把候选塞进仓库，那条约束第一步就破了。
+let inlineState = null; // { actionKey, label, offsets, readonly, items: [{original, suggested}], index, anchor }
+let inlineCard = null;
+// 选区矩形必须在发起时记下：点浮条按钮会移动焦点，事后再取 window.getSelection() 已经是空的。
+let lastSelectionRect = null;
 
 const AI_ACTION_LABELS = {
   rewrite: '改写',
@@ -63,6 +72,8 @@ export function resetAIContext(docKey) {
   if (analysis) analysis.innerHTML = ANALYSIS_PLACEHOLDER;
   setTaskRunning(false);
   hideSelectionToolbar();
+  // 行内候选同样绑定旧文档：切文档后它还浮在那儿，用户选中新文档的文字时会被旧卡挡住。
+  dismissInline();
 }
 
 // 改键但内容不变的路径（另存为 / 首次保存 / 重命名）不经 apply：提案桶跟着键搬而不是清空，
@@ -437,8 +448,12 @@ function showSelectionToolbar(x, y) {
       btn.onclick = () => runAISelection(btn.dataset.action, selection);
     });
   }
-  aiSelectionToolbar.style.left = `${Math.min(x, window.innerWidth - 280)}px`;
-  aiSelectionToolbar.style.top = `${y + 8}px`;
+  // 浮条是 position:fixed，坐标必须是视口坐标。旧实现传的是 rect.bottom + scrollY：
+  // 编辑器内部的滚动不改变 window.scrollY，所以短文档上恰好一直是对的，一旦真出现窗口滚动就整体偏移。
+  // 同时把两端夹进视口——选区在容器底部时浮条会整条落到视口外，等于按钮点不到。
+  const HALF = 140; // 浮条大致半宽，用来避免右端越界
+  aiSelectionToolbar.style.left = `${Math.max(8, Math.min(x - HALF, window.innerWidth - HALF * 2 - 8))}px`;
+  aiSelectionToolbar.style.top = `${Math.max(8, Math.min(y + 8, window.innerHeight - 44))}px`;
   aiSelectionToolbar.hidden = false;
 }
 
@@ -446,7 +461,7 @@ function hideSelectionToolbar() {
   if (aiSelectionToolbar) aiSelectionToolbar.hidden = true;
 }
 
-async function runAISelection(action, selection, existingOffsets) {
+async function runAISelection(action, selection, existingOffsets, options = {}) {
   if (aiBusy) return;
   if (!aiProviderConfigured) {
     toast('请先在「AI → AI 服务设置」中配置 AI 服务');
@@ -454,6 +469,7 @@ async function runAISelection(action, selection, existingOffsets) {
   }
   // 记录发起操作时的选区偏移；接受提案时用它定位原文，不再依赖已被面板清空的实时选区。
   const offsets = normalizeOffsets(existingOffsets || window.inkstoneGetSelection?.());
+  const anchor = inlineAnchor();
   setAIBusy(true);
   hideSelectionToolbar();
   const version = aiContextVersion;
@@ -462,29 +478,159 @@ async function runAISelection(action, selection, existingOffsets) {
     const result = await window.desktop.ai.selection(action, selection, document);
     if (version !== aiContextVersion) return;
     if (!result.ok) throw new Error(result.message || 'AI 操作失败');
-    aiProposalSelections.set(result.proposal.id, offsets);
     const actionKey = result.proposal.actionKey || action;
+    // 后端给的提案 id 要留住：升级进面板时沿用它，比本地现造一个更能对上「同一提案」的语义。
+    const item = { original: result.proposal.originalText, suggested: result.proposal.suggestedText, proposalId: result.proposal.id || '' };
+    const label = result.proposal.action || AI_ACTION_LABELS[actionKey] || actionKey;
     if (AI_READONLY_ACTIONS.has(actionKey)) {
-      // 解释/检查逻辑是回答而非修改方案：不进提案仓库，照旧展示一张只读卡。
-      showAIProposal(result.proposal);
+      // 解释 / 检查逻辑是回答而非修改方案：就地气泡，不进提案仓库、没有候选切换。
+      inlineState = { actionKey, label, offsets, readonly: true, items: [item], index: 0, anchor };
+      renderInline();
       return;
     }
-    addProposal(aiDocKey, {
-      id: result.proposal.id,
-      source: 'selection',
-      actionKey,
-      label: result.proposal.action || AI_ACTION_LABELS[actionKey] || actionKey,
-      original: { text: result.proposal.originalText, start: offsets?.start ?? -1, end: offsets?.end ?? -1 },
-      suggested: result.proposal.suggestedText,
-      createdAt: result.proposal.createdAt,
-    });
-    toggleAIPanel(true);
-    switchAITab('review');
+    // 阶段 L2：改写类默认留在原地，只有用户点「在面板中查看」才跳面板。
+    // 之前这里固定 toggleAIPanel(true) + switchAITab('review')，视线被强制拽走——
+    // 那正是「点改写就别扭」的根因（spec 2.1）。
+    const append = Boolean(options.append) && inlineState?.actionKey === actionKey;
+    if (!append) inlineState = { actionKey, label, offsets, readonly: false, items: [], index: 0, anchor };
+    // 追加式候选：最多留三条可回看。重抽不再丢上一版，成本仍是 1 次调用。
+    inlineState.items = [...inlineState.items, item].slice(-INLINE_MAX_CANDIDATES);
+    inlineState.index = inlineState.items.length - 1;
+    renderInline();
   } catch (error) {
     toast(friendlyError(error, 'AI 操作失败'));
   } finally {
     setAIBusy(false);
   }
+}
+
+function inlineProposalId() {
+  return `inline-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+// 定位锚点：选区矩形优先（发起时记下的那份），退化到浮条位置，再退化为左上角。
+function inlineAnchor() {
+  if (lastSelectionRect && (lastSelectionRect.bottom > 0 || lastSelectionRect.right > 0)) return lastSelectionRect;
+  const toolbar = aiSelectionToolbar?.getBoundingClientRect();
+  if (toolbar && toolbar.width > 0) {
+    return { top: toolbar.top, bottom: toolbar.bottom, left: toolbar.left, right: toolbar.right };
+  }
+  return { top: 80, bottom: 80, left: 80, right: 80 };
+}
+
+function ensureInlineCard() {
+  if (inlineCard) return inlineCard;
+  inlineCard = createInlineSuggestion({
+    scroller: document.getElementById('paper-scroll'),
+    onPrev: () => stepInline(-1),
+    onNext: () => stepInline(1),
+    onAccept: () => acceptInline(),
+    onIgnore: () => dismissInline(),
+    onRegenerate: () => regenerateInline(),
+    onOpenPanel: () => openInlineInPanel(),
+  });
+  return inlineCard;
+}
+
+function currentInlineItem() {
+  return inlineState?.items?.[inlineState.index] || null;
+}
+
+function renderInline() {
+  const item = currentInlineItem();
+  if (!inlineState || !item) return;
+  ensureInlineCard().show(inlineState.anchor, {
+    actionLabel: inlineState.label,
+    readonly: Boolean(inlineState.readonly),
+    index: inlineState.index + 1,
+    total: inlineState.items.length,
+    original: item.original,
+    suggested: item.suggested,
+  });
+}
+
+function stepInline(delta) {
+  if (!inlineState) return;
+  const next = inlineState.index + delta;
+  if (next < 0 || next >= inlineState.items.length) return;
+  inlineState.index = next;
+  renderInline();
+}
+
+function dismissInline() {
+  inlineState = null;
+  inlineCard?.hide();
+}
+
+// 采纳 = 进仓库 + 立刻置 applied，走与面板「接受」完全相同的写入路径
+// （window.inkstoneReplaceRange → 模型层替换，撤销栈里是一个可回退的动作）。
+function acceptInline() {
+  const item = currentInlineItem();
+  if (!inlineState || !item) return;
+  const offsets = inlineState.offsets;
+  const proposal = {
+    id: item.proposalId || inlineProposalId(),
+    source: 'selection',
+    actionKey: inlineState.actionKey,
+    label: inlineState.label,
+    original: { text: item.original, start: offsets?.start ?? -1, end: offsets?.end ?? -1 },
+    suggested: item.suggested,
+    createdAt: new Date().toISOString(),
+  };
+  inlineState = null;
+  inlineCard?.hide();
+  try {
+    addProposal(aiDocKey, proposal);
+  } catch (error) {
+    toast(friendlyError(error, '保存建议失败'));
+    return;
+  }
+  if (offsets) aiProposalSelections.set(proposal.id, offsets);
+  acceptAIProposal(proposal);
+}
+
+function regenerateInline() {
+  if (!inlineState) return;
+  const item = currentInlineItem();
+  if (!item) return;
+  // 只读动作重新生成是「换掉这条回答」；改写类是「追加一版」，可回看。
+  runAISelection(inlineState.actionKey, item.original, inlineState.offsets, { append: !inlineState.readonly });
+}
+
+// 升级入口（spec 2.2 第 2 条修正）：行内流程不留历史，历史只活在 L3。
+function openInlineInPanel() {
+  const item = currentInlineItem();
+  if (!inlineState || !item) return;
+  const state = inlineState;
+  inlineState = null;
+  inlineCard?.hide();
+  if (state.readonly) {
+    showAIProposal({
+      id: item.proposalId || inlineProposalId(),
+      action: state.label,
+      actionKey: state.actionKey,
+      originalText: item.original,
+      suggestedText: item.suggested,
+      createdAt: new Date().toISOString(),
+    });
+    return;
+  }
+  const offsets = state.offsets;
+  const proposal = {
+    id: item.proposalId || inlineProposalId(),
+    source: 'selection',
+    actionKey: state.actionKey,
+    label: state.label,
+    original: { text: item.original, start: offsets?.start ?? -1, end: offsets?.end ?? -1 },
+    suggested: item.suggested,
+    createdAt: new Date().toISOString(),
+  };
+  addProposal(aiDocKey, proposal);
+  if (offsets) aiProposalSelections.set(proposal.id, offsets);
+  toggleAIPanel(true);
+  switchAITab('review');
+  // 卡片要等下一次渲染才存在，直接 focusProposal 会找不到。
+  requestAnimationFrame(() => focusProposal(proposal.id));
 }
 
 function normalizeOffsets(offsets) {
@@ -1877,9 +2023,15 @@ export function setupSelectionToolbar() {
     if (!selection || selection.isCollapsed) { hideSelectionToolbar(); return; }
     const text = selection.toString().trim();
     if (!text) { hideSelectionToolbar(); return; }
+    // 用户重新选了别的文字：旧候选不再对应当前选区，留着只会挡住新的浮条。
+    // 只比文本、不比偏移——点卡片按钮会让选区塌缩（text 为空，上面已经 return），不会被误判。
+    const current = inlineState?.items?.[inlineState.index];
+    if (current && text !== current.original) dismissInline();
     const range = selection.getRangeAt(0);
     const rect = range.getBoundingClientRect();
-    showSelectionToolbar(rect.left + rect.width / 2, rect.bottom + window.scrollY);
+    // 记下选区矩形：行内建议卡按它定位，而点浮条按钮之后 selection 已经没了。
+    lastSelectionRect = { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right };
+    showSelectionToolbar(rect.left + rect.width / 2, rect.bottom);
   });
   document.addEventListener('scroll', hideSelectionToolbar);
   document.addEventListener('mousedown', (e) => {

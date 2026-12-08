@@ -432,6 +432,31 @@ body.focus-mode.immersive #proposal-layer{display:none!important}
 .ai-selection-toolbar button:hover{background:var(--wash);color:var(--accent)}
 .ai-toolbar-hint{font-size:11px;color:var(--muted);padding:4px 8px}
 
+/* 行内建议卡（阶段 L2）：选区改写的原地预览层。
+   position:fixed 用视口坐标——锚点是 range 的 getBoundingClientRect，本来就同坐标系，
+   换算成文档坐标再减去 scrollTop 只会多一处出错的地方。 */
+.inline-suggestion{position:fixed;z-index:40;width:300px;max-width:calc(100vw - 24px);display:flex;flex-direction:column;gap:7px;padding:10px 11px;background:var(--paper);border:1px solid var(--line-strong);border-radius:8px;box-shadow:0 14px 44px #0003;font-size:12.5px;color:var(--ink)}
+.inline-suggestion[hidden]{display:none}
+.inline-suggestion .is-head{display:flex;align-items:center;gap:6px}
+.inline-suggestion .is-action{font-size:11px;font-weight:600;letter-spacing:.5px;color:var(--muted)}
+.inline-suggestion .is-switch{display:flex;align-items:center;gap:1px}
+.inline-suggestion .is-switch button{width:18px;height:18px;padding:0;font-size:13px;line-height:1;color:var(--muted);border-radius:4px}
+.inline-suggestion .is-switch button:disabled{opacity:.28;cursor:default;background:none}
+.inline-suggestion .is-count{min-width:26px;text-align:center;font-size:10.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.inline-suggestion .is-close{margin-left:auto;width:18px;height:18px;padding:0;font-size:13px;line-height:1;color:var(--muted);border-radius:4px}
+.inline-suggestion .is-close:hover{background:var(--wash);color:var(--accent)}
+.inline-suggestion .is-original{max-height:76px;overflow:auto;padding:6px 8px;font-size:12px;color:var(--muted);text-decoration:line-through;background:var(--wash);border-radius:4px;white-space:pre-wrap}
+.inline-suggestion .is-suggested{max-height:190px;overflow:auto;padding:6px 8px;font-size:13px;line-height:1.7;background:#e9eee4;border-radius:4px;white-space:pre-wrap}
+.inline-suggestion.is-readonly .is-suggested{background:#f4f5ef}
+.inline-suggestion .is-actions{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.inline-suggestion .is-actions button{height:26px;padding:0 9px;font-size:11px;border:1px solid var(--line);border-radius:4px;background:var(--paper);color:var(--ink);cursor:pointer}
+.inline-suggestion .is-actions button:hover{opacity:.85}
+.inline-suggestion .is-actions button.is-accept{background:var(--accent);color:#fff;border-color:var(--accent)}
+/* 升级入口靠右：它是「离开原地」的动作，和就地决策的按钮不是一类。 */
+.inline-suggestion .is-actions button.is-panel{margin-left:auto;color:var(--muted)}
+/* 窄屏没有侧边页边距：落为选区下方通栏（JS 也按同一断点算宽度，这里兜底覆盖）。 */
+@media(max-width:640px){.inline-suggestion{left:12px!important;width:calc(100vw - 24px)!important}}
+
 /* AI provider settings dialog. */
 .ai-settings-dialog{border:1px solid var(--line);border-radius:10px;background:var(--bg);padding:0;max-width:480px;width:90vw}
 .ai-settings-dialog::backdrop{background:#0006}
