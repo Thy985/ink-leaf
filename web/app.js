@@ -1,9 +1,9 @@
-import { isAndroid, nativeFile, installMobileUI, compactViewport } from './mobile.js';
+import { isAndroid, nativeFile, installMobileUI, compactViewport, narrowViewport } from './mobile.js';
 import { parseBlocks, serialize, renderInline, buildDocContext } from './model.js';
 import { shouldOpenExternalLink } from './link-activation.js';
 import { previewMarkdown, needsPreview, renderDocumentHTML } from './vendor/renderer.js';
 import { beginFolderScan } from './folder-panel-state.js';
-import { getAgentPanel, restoreAgentPanel, setAgentPanel, syncAgentDock, getViewMode, restoreViewMode, setViewMode } from './agent-panel-state.js';
+import { getAgentPanel, restoreAgentPanel, setAgentPanel, syncAgentDock, getViewMode, restoreViewMode, setViewMode, getAgentCollapsed, setAgentCollapsed } from './agent-panel-state.js';
 import { initAI, isAIAvailable, toggleAIPanel, handleAICommand, setupSelectionToolbar, openAISettings, resetAIContext, moveAIContext, markAIDocumentChanged, syncPanelVisibility, ensureAgentPanelShell, toggleProposalSelection, focusProposal } from './ai.js';
 import { getProposals, blockRanges, blocksIn, applyEditsToText, subscribe as subscribeProposals } from './proposals.js';
 import { initSearch, isSearchAvailable, toggleSearchPanel } from './search.js';
@@ -1684,6 +1684,10 @@ $('sidebar-toggle').onclick = () => {
     document.body.classList.remove('no-sidebar');
     const open = document.body.classList.toggle('mobile-outline');
     $('sidebar-toggle').setAttribute('aria-expanded', String(open));
+  } else if (matchMedia(narrowViewport).matches) {
+    // 窄桌面：大纲是浮层抽屉，默认收起；展开时盖在正文上、带 scrim，点空白 / Esc 关闭。
+    const open = document.body.classList.toggle('outline-drawer');
+    $('sidebar-toggle').setAttribute('aria-expanded', String(open));
   } else {
     const hidden = document.body.classList.toggle('no-sidebar');
     $('sidebar-toggle').setAttribute('aria-expanded', String(!hidden));
@@ -2542,10 +2546,20 @@ document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape' || event.isComposing) return;
   if (document.querySelector('dialog[open]')) return; // the dialog closes itself
   if (!$('find-panel').hidden) { closeFind(); event.preventDefault(); }
+  // 抽屉全屏面板：Esc 走面板自己的关闭键返回文档（与安卓返回键同一条路径，不另写开关）。
+  const agentPanel = document.getElementById('ai-panel');
+  const agentDrawerOpen = !!agentPanel && !agentPanel.hidden && agentPanel.getClientRects().length > 0 && document.body.dataset.dock === 'drawer';
+  if (agentDrawerOpen) { document.querySelector('#ai-panel .ai-panel-close')?.click(); event.preventDefault(); return; }
   // 沉浸态 Esc 退出（条目 18）：子态退父态——只退 immersive，focus-mode 保留。
   if (document.body.classList.contains('immersive')) { immersive(false); event.preventDefault(); return; }
   focusMode(false);
   document.body.classList.remove('mobile-outline');
+  // 窄桌面大纲抽屉：Esc 先关抽屉，再退到父态。
+  if (document.body.classList.contains('outline-drawer')) {
+    document.body.classList.remove('outline-drawer');
+    $('sidebar-toggle').setAttribute('aria-expanded', 'false');
+    event.preventDefault();
+  }
 });
 
 try {
@@ -3241,13 +3255,32 @@ syncAgentDock({ onDrawer: () => toast('窗口较窄，Agent 已切换为抽屉')
 // Web / Android 没有 desktop.ai，initAI 不运行；补一个只含空态的壳，三态入口三端一致。
 if (!isAIAvailable()) ensureAgentPanelShell();
 // 三态控件只在面板头挂一次（工具栏那份已收进「⋯」，工具栏只显示一个「AI 面板」入口）。
+// 文案必须与实际形态一致：抽屉态下右 / 左都是全屏抽屉，标「抽屉」而不是「并排」；
+// left 位标「靠左」（two-modes spec §10.6），不写有误导的「仅 Agent」。
+const agentSwitchLabels = (dock) => ({ hidden: '仅文档', right: dock === 'drawer' ? '抽屉' : '并排', left: '靠左' });
 const syncAgentSwitch = (value) => {
+  const labels = agentSwitchLabels(document.body.dataset.dock);
   for (const button of document.querySelectorAll('.agent-switch [data-agent-value]')) {
     button.setAttribute('aria-pressed', String(button.dataset.agentValue === value));
+    button.textContent = labels[button.dataset.agentValue];
   }
 };
-document.addEventListener('inkleaf:agent-panel', ({ detail }) => syncAgentSwitch(detail.value));
+// 头部附加入口的可见性：返回文档只在抽屉全屏态出现；收起 / 展开只在悬浮窄条档出现。
+const refreshAgentChrome = () => {
+  // 可见性按 body[data-agent] 判，不读 panel.hidden：agent-panel 事件先于 syncPanelVisibility 翻转 hidden 触发，
+  // 读 panel.hidden 会拿到上一帧的值（抽屉态返回文档按钮因此一直藏着）。
+  const visible = getAgentPanel() !== 'hidden';
+  const dock = document.body.dataset.dock;
+  const collapsed = getAgentCollapsed();
+  for (const button of document.querySelectorAll('.agent-return-doc')) button.hidden = !(visible && dock === 'drawer');
+  for (const button of document.querySelectorAll('.agent-collapse')) button.hidden = !(visible && dock === 'floating' && !collapsed);
+  for (const button of document.querySelectorAll('.agent-expand')) button.hidden = !(visible && collapsed);
+};
+document.addEventListener('inkleaf:agent-panel', ({ detail }) => { syncAgentSwitch(detail.value); refreshAgentChrome(); });
+document.addEventListener('inkleaf:dock', () => { syncAgentSwitch(getAgentPanel()); refreshAgentChrome(); });
+document.addEventListener('inkleaf:agent-collapsed', refreshAgentChrome);
 syncAgentSwitch(getAgentPanel());
+refreshAgentChrome();
 // 正文侧变更块：仓库一变就重画；编辑器尺寸一变（折行 / 面板并排让位）复选框要跟着块走。
 subscribeProposals(() => syncProposalDecorations());
 // 拖文档侧页时编辑器每帧都在变尺寸，而全量重算提案标记要用 getBoundingClientRect（强制同步布局），
@@ -3272,7 +3305,19 @@ const syncModeSwitch = (value) => {
     button.setAttribute('aria-pressed', String(button.dataset.modeValue === value));
   }
 };
-document.addEventListener('inkleaf:view-mode', ({ detail }) => syncModeSwitch(detail.value));
+document.addEventListener('inkleaf:view-mode', ({ detail }) => {
+  syncModeSwitch(detail.value);
+  // 焦点随形态走：进控制台落到列表首项（空态落侧栏容器），回文档还给编辑器；
+  // 否则焦点留在被隐藏的按钮上，键盘用户下一步找不到落点。
+  if (detail.value === 'console') {
+    const target = document.querySelector('#console-rail [data-console-task]')
+      || document.querySelector('#console-rail .console-group-head')
+      || $('console-rail');
+    target?.focus?.({ preventScroll: true });
+  } else {
+    editor.focus({ preventScroll: true });
+  }
+});
 document.addEventListener('click', (event) => {
   const button = event.target.closest('.mode-switch [data-mode-value]');
   if (!button) return;

@@ -1,7 +1,7 @@
 // AI 交互层：选区工具栏、AI 面板、Provider 设置
 // 渲染层组件，通过 desktop.ai 调用主进程 AI 能力层。
 
-import { getAgentPanel, setAgentPanel, toggleAgentPanel, rememberedAgentPanel, setViewMode, readSession, writeSession } from './agent-panel-state.js';
+import { getAgentPanel, setAgentPanel, toggleAgentPanel, rememberedAgentPanel, setViewMode, readSession, writeSession, setAgentCollapsed } from './agent-panel-state.js';
 import { addProposal, setProposalStatus, getProposals, clearProposals, moveProposals, subscribe, planEdits } from './proposals.js';
 import { createInlineSuggestion, INLINE_MAX_CANDIDATES } from './inline-suggestion.js';
 
@@ -166,6 +166,9 @@ function createAIPanel() {
   panel.innerHTML = `
     <div class="ai-panel-header">
       <span class="ai-panel-title">AI 助手</span>
+      <button type="button" class="agent-return-doc" hidden>返回文档</button>
+      <button type="button" class="agent-collapse" aria-label="收起面板为窄条" title="收起为窄条">›</button>
+      <button type="button" class="agent-expand" hidden aria-label="展开面板" title="展开面板">‹</button>
       <button type="button" class="ai-panel-close" aria-label="关闭 AI 面板">×</button>
     </div>
     <div class="ai-panel-tabs">
@@ -235,6 +238,11 @@ function createAIPanel() {
   subscribe(() => { renderProposalCards(); updateConfirmBar(); });
 
   panel.querySelector('.ai-panel-close').onclick = () => toggleAIPanel(false);
+  // 抽屉态下全屏覆盖：显式「返回文档」入口，与 × 同一个关闭路径，不新增开关通道。
+  panel.querySelector('.agent-return-doc').onclick = () => { setAgentPanel('hidden'); syncPanelVisibility(true); };
+  // 方案 ③：悬浮态收成窄条 / 从窄条展开；折叠状态只在渲染层（agent-panel-state.js）。
+  panel.querySelector('.agent-collapse').onclick = () => setAgentCollapsed(true);
+  panel.querySelector('.agent-expand').onclick = () => setAgentCollapsed(false);
   panel.querySelector('[data-tab="chat"]').onclick = () => switchAITab('chat');
   panel.querySelector('[data-tab="review"]').onclick = () => switchAITab('review');
   panel.querySelector('[data-tab="task"]').onclick = () => switchAITab('task');
@@ -270,10 +278,12 @@ function createAIPanel() {
 
 // 三态控件只在这里定义一次，挂在面板头部（工具栏那份已随「⋯」收口移除；面板关着时
 // 用「⋯ → AI 面板」重新打开）。
+// 文案以实际形态为准：抽屉态下右 / 左都是全屏抽屉，按钮文字由 app.js 的 dock 同步改成「抽屉」，
+// 不再挂着「并排」；left 位按设计稿（two-modes spec §10.6）标「靠左」，不写有误导的「仅 Agent」。
 const AGENT_SWITCH_HTML = `<div class="agent-switch" role="group" aria-label="Agent 面板位置">
   <button type="button" data-agent-value="hidden" title="仅显示文档，收起 Agent 面板" aria-pressed="true">仅文档</button>
   <button type="button" data-agent-value="right" title="Agent 面板在右侧与文档并排；窗口较窄时自动退为浮层或抽屉" aria-pressed="false">并排</button>
-  <button type="button" data-agent-value="left" title="Agent 面板在左侧为主位，文档在右" aria-pressed="false">仅 Agent</button>
+  <button type="button" data-agent-value="left" title="Agent 面板在左侧，文档在右" aria-pressed="false">靠左</button>
 </div>`;
 export function mountAgentSwitch(container) {
   container.insertAdjacentHTML('afterbegin', AGENT_SWITCH_HTML);
@@ -305,10 +315,12 @@ export function ensureAgentPanelShell() {
   panel.innerHTML = `
     <div class="ai-panel-header">
       <span class="ai-panel-title">AI 助手</span>
+      <button type="button" class="agent-return-doc" hidden>返回文档</button>
       <button type="button" class="ai-panel-close" aria-label="关闭 AI 面板">×</button>
     </div>
     <p class="ai-unavailable-text">AI 助手仅在 Windows 桌面版可用。当前为网页预览，不提供问答与修改建议；打开桌面版后可就当前文档问答、逐条审阅修改建议。文档内容只在发送时经你配置的服务处理。</p>`;
   panel.querySelector('.ai-panel-close').onclick = () => toggleAIPanel(false);
+  panel.querySelector('.agent-return-doc').onclick = () => { setAgentPanel('hidden'); syncPanelVisibility(true); };
   mountAgentSwitch(panel.querySelector('.ai-panel-header'));
   document.body.appendChild(panel);
   syncPanelVisibility();
