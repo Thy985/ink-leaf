@@ -344,6 +344,39 @@ try:
             assert d["collapsed"] and d["width"] <= 30, d
             assert not d["paperWidth"], d
             assert d["title"], d
+
+            # R3 收起态命中契约：折叠钮 32×32 的网格逐点 elementFromPoint，最上层必须是钮自身
+            # 或其子节点，不得被 doc-drawer-gutter 夺走；gutter 在收起态按下也不得启动拖拽。
+            hit = page.evaluate("""() => {
+              const btn = document.getElementById('doc-drawer-collapse');
+              const gutter = document.getElementById('doc-drawer-gutter');
+              const b = btn.getBoundingClientRect();
+              const g = gutter.getBoundingClientRect();
+              const hits = [];
+              for (let i = 0; i < 4; i++) {
+                for (let j = 0; j < 4; j++) {
+                  const x = b.left + (b.width * (i + 0.5)) / 4;
+                  const y = b.top + (b.height * (j + 0.5)) / 4;
+                  const node = document.elementFromPoint(x, y);
+                  hits.push({ x: Math.round(x), y: Math.round(y),
+                    id: node?.id || node?.className || node?.tagName,
+                    inside: !!(node && (node === btn || btn.contains(node))) });
+                }
+              }
+              return { btn: { left: Math.round(b.left), top: Math.round(b.top), w: Math.round(b.width), h: Math.round(b.height) },
+                gutter: { left: Math.round(g.left), top: Math.round(g.top), w: Math.round(g.width), h: Math.round(g.height) }, hits };
+            }""")
+            assert hit["btn"]["w"] >= 32 and hit["btn"]["h"] >= 32, hit
+            bad = [h for h in hit["hits"] if not h["inside"] or h["id"] == "doc-drawer-gutter"]
+            assert not bad, f"折叠钮命中被 gutter 或其他层夺走: {bad} / {hit}"
+            # JS 守卫兜底：收起态即便向 gutter 派发 pointerdown（焦点/合成事件路径），也不得进入拖拽。
+            dispatched = page.evaluate("""() => {
+              const gutter = document.getElementById('doc-drawer-gutter');
+              gutter.dispatchEvent(new PointerEvent('pointerdown', { button: 0, bubbles: true, pointerId: 1 }));
+              return document.body.classList.contains('doc-drawer-resizing');
+            }""")
+            assert dispatched is False, "收起态 gutter 按下不应进入拖拽状态"
+            cases.append("R3 收起态：折叠钮 16 个采样点全部命中自身，gutter 不抢命中、不启动拖拽")
             page.reload()
             app_ready(page)
             ink_load(page, DOC)

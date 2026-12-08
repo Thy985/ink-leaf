@@ -43,7 +43,15 @@ _FAKE_AI = r"""
     // surface, nothing more: restore answers {ok:false} so no native document is
     // installed and the test keeps loading documents through the file input.
     onCommand: () => () => {},
-    perform: async (action, snapshot, params) => { store.calls.push({ kind: 'perform', action, snapshot, params }); return { ok: false, action }; },
+    // performReply 可被测试覆写为值或 (action, snapshot, params) => 值；默认应答不变。
+    perform: async (action, snapshot, params) => {
+      let reply;
+      if (typeof store.performReply === 'function') reply = store.performReply(action, snapshot, params);
+      else if (store.performReply !== undefined) reply = store.performReply;
+      else reply = { ok: false, action };
+      store.calls.push({ kind: 'perform', action, snapshot, params, reply });
+      return reply;
+    },
     // Remaining surface app.js calls once desktop exists: state sync on every persist,
     // and the independent image / export / search channels, all answering "unsupported".
     syncState: () => {},

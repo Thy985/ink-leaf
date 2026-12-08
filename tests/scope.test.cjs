@@ -5,10 +5,12 @@ const Module = require('node:module');
 
 const {
   MULTIDOC_LIMITS,
+  AI_DOCUMENT_MAX_BYTES,
   validateMultidocQuestion,
   validateMultidocScope,
   validateDraftPrompt,
   validateOrganizeMode,
+  validateAiDocument,
   resolveScopeFolders,
 } = require('../desktop/ai/scope.cjs');
 
@@ -71,6 +73,28 @@ test('scope: 整理模式——只认 structure / card / outline，其余拒绝'
 });
 
 // ---------------------------------------------------------------------------
+// 当前文档入参形状守卫（纵深防御，主进程第二道闸）
+// ---------------------------------------------------------------------------
+
+test('scope: 当前文档守卫——null/undefined 放行 null，形状非法或超 10MB 拒绝，文件名截 200', () => {
+  assert.equal(validateAiDocument(null), null);
+  assert.equal(validateAiDocument(undefined), null);
+  for (const bad of [
+    42, 'x', [],
+    { text: 42, filename: 'a.md' },
+    { text: '正文', filename: 42 },
+    { filename: 'a.md' },
+    { text: '正文' },
+    { text: {}, filename: 'a.md' },
+    { text: 'x'.repeat(AI_DOCUMENT_MAX_BYTES + 1) },
+  ]) {
+    assert.throws(() => validateAiDocument(bad), /文档|处理/, `应当拒绝：${JSON.stringify(bad)?.slice(0, 40)}`);
+  }
+  const ok = validateAiDocument({ text: '正文', filename: 'x'.repeat(250) + '.md' });
+  assert.deepEqual(ok, { text: '正文', filename: 'x'.repeat(200) });
+});
+
+// ---------------------------------------------------------------------------
 // 来源白名单：resolveScopeFolders
 // ---------------------------------------------------------------------------
 
@@ -119,7 +143,7 @@ test('scope: preload 与主进程的问题 / 范围校验结论一致', () => {
   const ai = loadPreload();
   const questions = [undefined, null, '', '   ', 42, '正常问题', 'x'.repeat(MULTIDOC_LIMITS.questionMax + 1)];
   for (const question of questions) {
-    const preloadSide = outcome(() => ai.multidoc(question, { document: true }, null, []));
+    const preloadSide = outcome(() => ai.multidoc(question, { document: true }, null));
     const mainSide = outcome(() => validateMultidocQuestion(question));
     assert.equal(preloadSide.ok, mainSide.ok, `问题 ${JSON.stringify(question)?.slice(0, 20)}：两边结论应一致`);
     if (!preloadSide.ok) assert.equal(preloadSide.message, mainSide.message);
@@ -129,7 +153,7 @@ test('scope: preload 与主进程的问题 / 范围校验结论一致', () => {
     { folders: [''] }, {}, { document: false, folders: ['C:\\docs'] }, { document: true },
   ];
   for (const scope of scopes) {
-    const preloadSide = outcome(() => ai.multidoc('问题', scope, null, []));
+    const preloadSide = outcome(() => ai.multidoc('问题', scope, null));
     const mainSide = outcome(() => validateMultidocScope(scope));
     assert.equal(preloadSide.ok, mainSide.ok, `范围 ${JSON.stringify(scope)?.slice(0, 40)}：两边结论应一致`);
     if (!preloadSide.ok) assert.equal(preloadSide.message, mainSide.message);
@@ -144,7 +168,7 @@ test('scope: 生成要求 / 整理模式——preload 与主进程校验结论�
   const ai = loadPreload();
   const prompts = [undefined, null, '', '   ', 42, '写一份读书笔记', 'x'.repeat(4001)];
   for (const prompt of prompts) {
-    const preloadSide = outcome(() => ai.generate(prompt, { document: true }, null, []));
+    const preloadSide = outcome(() => ai.generate(prompt, { document: true }, null));
     const mainSide = outcome(() => validateDraftPrompt(prompt));
     assert.equal(preloadSide.ok, mainSide.ok, `生成要求 ${JSON.stringify(prompt)?.slice(0, 20)}：两边结论应一致`);
     if (!preloadSide.ok) assert.equal(preloadSide.message, mainSide.message);
@@ -155,6 +179,62 @@ test('scope: 生成要求 / 整理模式——preload 与主进程校验结论�
     const mainSide = outcome(() => validateOrganizeMode(mode));
     assert.equal(preloadSide.ok, mainSide.ok, `整理模式 ${JSON.stringify(mode)}：两边结论应一致`);
     if (!preloadSide.ok) assert.equal(preloadSide.message, mainSide.message);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 功能 8 / 9：非法范围与非法文档双侧断言（S2 / R4）
+// 防止将来某通道换成独立校验器时，preload 与主进程口径悄悄分叉无人拦截。
+// ---------------------------------------------------------------------------
+
+test('scope: 生成 / 整理通道——非法范围双侧拒绝（空对象、非法 document 类型、超量 folders）', () => {
+  const ai = loadPreload();
+  const scopes = [
+    {},
+    { document: 'yes' },
+    { folders: 'all' },
+    { folders: [1] },
+    { folders: [''] },
+    { folders: ['x'.repeat(MULTIDOC_LIMITS.folderEntryMax + 1)] },
+    { folders: Array.from({ length: MULTIDOC_LIMITS.foldersMax + 1 }, (_, i) => `d${i}`) },
+    { extra: true },
+  ];
+  for (const scope of scopes) {
+    const sides = [
+      ['generate', () => ai.generate('写一份读书笔记', scope, null)],
+      ['organize', () => ai.organize('structure', scope, null)],
+    ];
+    for (const [channel, fn] of sides) {
+      const preloadSide = outcome(fn);
+      const mainSide = outcome(() => validateMultidocScope(scope));
+      assert.equal(preloadSide.ok, mainSide.ok, `${channel} 范围 ${JSON.stringify(scope)?.slice(0, 40)}：两边结论应一致`);
+      if (!preloadSide.ok) assert.equal(preloadSide.message, mainSide.message);
+    }
+  }
+});
+
+test('scope: 三个通道——文档形状 preload 与主进程校验结论一致', () => {
+  const ai = loadPreload();
+  const docs = [
+    null, undefined, 42, 'x', [],
+    { text: 42, filename: 'a.md' },
+    { text: '正文', filename: 42 },
+    { filename: 'a.md' },
+    { text: '正文' },
+    { text: '正文', filename: 'a.md' },
+  ];
+  for (const document of docs) {
+    const sides = [
+      ['multidoc', () => ai.multidoc('问题', { document: true }, document)],
+      ['generate', () => ai.generate('写一份读书笔记', { document: true }, document)],
+      ['organize', () => ai.organize('structure', { document: true }, document)],
+    ];
+    for (const [channel, fn] of sides) {
+      const preloadSide = outcome(fn);
+      const mainSide = outcome(() => validateAiDocument(document));
+      assert.equal(preloadSide.ok, mainSide.ok, `${channel} 文档 ${JSON.stringify(document)?.slice(0, 40)}：两边结论应一致`);
+      if (!preloadSide.ok) assert.equal(preloadSide.message, mainSide.message);
+    }
   }
 });
 

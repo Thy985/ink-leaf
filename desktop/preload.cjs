@@ -324,13 +324,15 @@ contextBridge.exposeInMainWorld('desktop', Object.freeze({
     document(question, document, history) { return ipcRenderer.invoke('ai:document', validAiText(question, 4000), validAiDocument(document), validAiHistory(history)); },
     // 功能 7：多文档检索与问答。范围由用户显式勾选（当前文档 / 已导入文件夹），
     // 渲染层不指定任意路径；文件夹是否在白名单由主进程复核。
-    multidoc(question, scope, document, history) {
-      return ipcRenderer.invoke('ai:multidoc', validMultidocQuestion(question), validMultidocScope(scope), document ? validAiDocument(document) : null, validAiHistory(history));
+    // 说明：多文档问答 / 生成草稿都是单轮入口，后端消息组不含历史轮次；这里不接 history，
+    // 避免死参伪装成已接线。多轮上下文目前只走单文档问答通道（document 带 history）。
+    multidoc(question, scope, document) {
+      return ipcRenderer.invoke('ai:multidoc', validMultidocQuestion(question), validMultidocScope(scope), document ? validAiDocument(document) : null);
     },
     // 功能 8：基于所选范围的资料生成新文档草稿。结果只回渲染层审阅，不落盘；
     // 范围校验与多文档问答同一口径，文件夹是否在白名单由主进程复核。
-    generate(prompt, scope, document, history) {
-      return ipcRenderer.invoke('ai:generate', validDraftPrompt(prompt), validMultidocScope(scope), document ? validAiDocument(document) : null, validAiHistory(history));
+    generate(prompt, scope, document) {
+      return ipcRenderer.invoke('ai:generate', validDraftPrompt(prompt), validMultidocScope(scope), document ? validAiDocument(document) : null);
     },
     // 功能 9：整理与结构化。structure/card 产出新文档草稿；outline 产出修改提案条目。
     organize(mode, scope, document) {

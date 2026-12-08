@@ -90,6 +90,8 @@ CONTRAST = r"""(sels) => {
 
 # 壳层可点目标：topbar / 工具栏 / 侧栏 / 查找条 / 帮助 / 更多菜单 / AI 壳。
 # 编辑器内联控件（任务框、提案卡、选区工具条）不在本套件范围。
+# 命中测试不只量 getBoundingClientRect：取中心点做 elementFromPoint，确认最上层节点就是
+# 该控件本身或其子节点——尺寸达标但被别的层（拖拽条、浮层）夺走命中的情况同样算违约。
 TARGETS = r"""() => {
   const scope = document.querySelectorAll('.topbar, .toolbar, .sidebar, .find-panel, .help, #more-menu, #ai-panel');
   const out = [];
@@ -103,12 +105,20 @@ TARGETS = r"""() => {
       if (r.width === 0 || r.height === 0) return;
       const cs = getComputedStyle(el);
       if (cs.display === 'none' || cs.visibility === 'hidden') return;
+      // 停在屏外的抽屉/侧栏不参与当前视口命中契约。
+      if (r.left > innerWidth + 1 || r.right < -1) return;
+      const cx = r.left + r.width / 2;
+      const cy = r.top + r.height / 2;
+      const hit = document.elementFromPoint(cx, cy);
+      const hitSelf = !!hit && (hit === el || el.contains(hit));
       out.push({
         tag: el.tagName,
         id: el.id || el.className || '',
         text: el.textContent.trim().slice(0, 12),
         w: Math.round(r.width),
         h: Math.round(r.height),
+        hit: hitSelf,
+        hitBy: hit ? (hit.id || hit.className || hit.tagName) : null,
       });
     });
   });
@@ -153,6 +163,23 @@ def boot(page):
     app_ready(page)
 
 
+def tap_target_sweep(browser, width, height=900):
+    """在给定视口跑点按目标契约：可见壳层控件 ≥32×32，且中心点命中自身。"""
+    context = browser.new_context(viewport={"width": width, "height": height})
+    try:
+        page = context.new_page()
+        boot(page)
+        targets = page.evaluate(TARGETS)
+        assert targets, f"{width}px 未采集到壳层可点目标"
+        small = [t for t in targets if t["w"] < 32 or t["h"] < 32]
+        missed = [t for t in targets if not t["hit"]]
+        assert not small, f"{width}px 壳层可点目标小于 32×32: {small}"
+        assert not missed, f"{width}px 中心点被其他层夺走命中: {missed}"
+        return len(targets)
+    finally:
+        context.close()
+
+
 def main():
     server = wait_server()
     cases = []
@@ -184,13 +211,21 @@ def main():
             cases.append(f"纯装饰文字对比度全部 ≥3:1（{len(deco)} 处，最低 {min(t['ratio'] for t in deco)}）")
             print("PASS", cases[-1], flush=True)
 
-            # --- 点按目标 ≥ 32×32 ---
+            # --- 点按目标 ≥ 32×32 + 中心点命中自身（不只量 rect）---
             targets = page.evaluate(TARGETS)
             small = [t for t in targets if t["w"] < 32 or t["h"] < 32]
+            missed = [t for t in targets if not t["hit"]]
             assert targets, "未采集到壳层可点目标"
             assert not small, f"壳层可点目标小于 32×32: {small}"
-            cases.append(f"壳层 {len(targets)} 个可点目标全部 ≥32×32px")
+            assert not missed, f"中心点被其他层夺走命中: {missed}"
+            cases.append(f"1440 壳层 {len(targets)} 个可点目标全部 ≥32×32px 且中心点命中自身")
             print("PASS", cases[-1], flush=True)
+
+            # --- 窄视口同契约：760 / 899 / 1024（复核 R2：窄档不再只在 1440 锁证）---
+            for narrow in (760, 899, 1024):
+                count = tap_target_sweep(browser, narrow)
+                cases.append(f"{narrow} 窄视口 {count} 个可见可点目标全部 ≥32×32px 且中心点命中自身")
+                print("PASS", cases[-1], flush=True)
 
             # --- 平台快捷键 / 空态 / 侧栏 / 首屏（读启动期默认文档）---
             shell = page.evaluate(SHELL)

@@ -170,6 +170,30 @@ try:
             cases.append("G4 保存为新文档：经既有 save 入口写草稿快照，文件名独立，不覆盖原文")
             context.close()
 
+            # G5 「保存为新文档」在未保存检查对话框点取消：整条链路中止，不发生任何写盘，
+            # 原文档正文保持不动（红线：取消信号必须回传，不得接着把原缓冲区写回原路径）。
+            context, page, errors = boot(browser)
+            page.evaluate(r"""() => { window.__fakeAI.generate = { ok: true, draft: { title: '读书笔记', body: '# 读书笔记\n## 第一章\n草稿正文，待审阅。' }, references: [] }; }""")
+            open_panel(page, "generate")
+            page.locator("#ai-gen-prompt").fill("写读书笔记")
+            page.locator("#ai-gen-send").click()
+            for _ in range(100):
+                if state(page)["genDraftBody"]:
+                    break
+                page.wait_for_timeout(50)
+            # 让 new 返回 canceled：模拟未保存检查对话框点「取消」。
+            page.evaluate(r"""() => { window.__fakeAI.performReply = (action) => action === 'new' ? { canceled: true, action: 'new' } : { ok: false, action }; }""")
+            page.locator("#ai-gen-draft .ai-draft-actions button:nth-child(2)").click()
+            page.wait_for_timeout(300)
+            s = state(page)
+            actions = [c["action"] for c in s["perform"] if c["action"] != "restore"]
+            assert actions == ["new"], s
+            assert s["perform"][-1]["reply"].get("canceled") is True, s
+            assert not any(c["action"] in ("save", "saveAs") for c in s["perform"]), s
+            assert _ink_md(page) == DOC, s
+            cases.append("G5 保存为新文档遇取消：中止链路，无 save/saveAs 写盘，原文档正文保留")
+            context.close()
+
             # O1 章节补全：整理结果进既有提案仓库，正文不变，由用户逐条确认。
             context, page, errors = boot(browser)
             page.evaluate(r"""() => { window.__fakeAI.organize = { ok: true, items: [

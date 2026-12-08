@@ -24,6 +24,8 @@ const MULTIDOC_LIMITS = Object.freeze({
 // 功能 8（生成新文档）/ 功能 9（整理与结构化）的入参档位，与多文档问答同一量级。
 const DRAFT_PROMPT_MAX = 4000;
 const ORGANIZE_MODES = Object.freeze(['structure', 'card', 'outline']);
+// 当前文档正文上限：与桌面文档上限（10 MB）及 preload validAiDocument 同口径。
+const AI_DOCUMENT_MAX_BYTES = 10 * 1024 * 1024;
 
 // Windows 路径大小写不敏感，且可能带 \\?\ 前缀；与 tools.mjs / workspace.mjs
 // 同一套规范化口径，否则 C:\docs 与 c:/Docs 会被当成两个不同文件夹。
@@ -86,6 +88,18 @@ function validateOrganizeMode(value) {
   return value;
 }
 
+// 当前文档入参形状守卫（纵深防御，第二道闸）。contextIsolation 下 preload 是唯一入口，
+// 主进程这里再按同一口径复核：null/undefined → 放行 null；其余必须是纯对象、text 与
+// filename 都是字符串、正文字节封顶 10 MB；文件名截到 200 字。形状不对直接拒绝，不静默降级。
+// 口径与 preload 的 validAiDocument 一致，两侧结论由 tests/scope.test.cjs 一致性用例锁定。
+function validateAiDocument(value) {
+  if (value === undefined || value === null) return null;
+  if (typeof value !== 'object' || Array.isArray(value)) throw new Error('无效的文档数据');
+  if (typeof value.text !== 'string' || typeof value.filename !== 'string') throw new Error('无效的文档数据');
+  if (Buffer.byteLength(value.text, 'utf8') > AI_DOCUMENT_MAX_BYTES) throw new Error('文档内容超过 AI 处理限制');
+  return { text: value.text, filename: value.filename.slice(0, 200) };
+}
+
 // 来源白名单复核：请求的每个文件夹必须命中登记过的已导入文件夹。
 // 命中后返回登记过的规范路径（用登记值，不用请求值）；任一未命中即整体拒绝。
 function resolveScopeFolders(scope, registered) {
@@ -105,10 +119,12 @@ module.exports = {
   MULTIDOC_LIMITS,
   DRAFT_PROMPT_MAX,
   ORGANIZE_MODES,
+  AI_DOCUMENT_MAX_BYTES,
   validateMultidocQuestion,
   validateMultidocScope,
   validateDraftPrompt,
   validateOrganizeMode,
+  validateAiDocument,
   resolveScopeFolders,
   normalizeForCompare,
 };
