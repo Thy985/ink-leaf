@@ -36,14 +36,22 @@ _FAKE_AI = r"""
 (() => {
   const store = { selection: null, review: null, calls: [] };
   window.__fakeAI = store;
-  const answer = (kind, args) => { store.calls.push({ kind, args }); const r = store[kind]; return typeof r === 'function' ? r(...args) : r; };
+  const answer = (kind, args) => { store.calls.push({ kind, args }); const r = store[kind]; if (r === undefined) return undefined; return typeof r === 'function' ? r(...args) : r; };
   window.desktop = {
     // The mere presence of window.desktop sends app.js down its desktop boot path
     // (onCommand subscription + perform('restore')).  These two stubs are that path's
     // surface, nothing more: restore answers {ok:false} so no native document is
     // installed and the test keeps loading documents through the file input.
     onCommand: () => () => {},
-    perform: async (action) => ({ ok: false, action }),
+    // performReply 可被测试覆写为值或 (action, snapshot, params) => 值；默认应答不变。
+    perform: async (action, snapshot, params) => {
+      let reply;
+      if (typeof store.performReply === 'function') reply = store.performReply(action, snapshot, params);
+      else if (store.performReply !== undefined) reply = store.performReply;
+      else reply = { ok: false, action };
+      store.calls.push({ kind: 'perform', action, snapshot, params, reply });
+      return reply;
+    },
     // Remaining surface app.js calls once desktop exists: state sync on every persist,
     // and the independent image / export / search channels, all answering "unsupported".
     syncState: () => {},
@@ -59,8 +67,11 @@ _FAKE_AI = r"""
       selection: async (...args) => answer('selection', args),
       review: async (...args) => answer('review', args),
       document: async (...args) => answer('document', args),
-      analyze: async () => ({ ok: false, message: 'fake: unsupported' }),
-      summarize: async () => ({ ok: false, message: 'fake: unsupported' }),
+      // 功能 8 / 9：生成草稿与整理结构化。与既有通道同一伪造口径，测试经 __fakeAI 编程返回值。
+      generate: async (...args) => answer('generate', args),
+      organize: async (...args) => answer('organize', args),
+      analyze: async (...args) => { const r = answer('analyze', args); return r === undefined ? { ok: false, message: 'fake: unsupported' } : r; },
+      summarize: async (...args) => { const r = answer('summarize', args); return r === undefined ? { ok: false, message: 'fake: unsupported' } : r; },
       saveProvider: async () => ({ ok: true, status: { configured: true, name: 'fake', baseUrl: 'https://fake.invalid/v1', model: 'fake-model' } }),
       clearProvider: async () => ({ ok: true, status: { configured: false } }),
       // 17C task runtime: exactly the preload surface. Events enter the renderer only through
