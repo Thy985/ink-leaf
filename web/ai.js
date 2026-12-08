@@ -327,3 +327,45 @@ function createAIPanel() {
   panel.querySelector('[data-tab="organize"]').onclick = () => switchAITab('organize');
   panel.querySelector('[data-tab="review"]').onclick = () => switchAITab('review');
   panel.querySelector('[data-tab="task"]').onclick = () => switchAITab('task');
+  panel.querySelector('#ai-task-start').onclick = () => (aiTask ? cancelAITask() : startAITask());
+  panel.querySelector('#ai-task-goal').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !aiTask) startAITask(); });
+  // 事件流只在桌面端存在；Web/Android 的面板是空态壳，不订阅。
+  // 订阅在应用生命周期内只做一次、面板不重建，所以不留存取消订阅函数；若将来面板可销毁，这里要补。
+  if (typeof window.desktop?.ai?.onTaskEvent === 'function') {
+    // 面板与控制台共用一个事件源、各自渲染：同一事件不新增监听，也不各写一份校验。
+    window.desktop.ai.onTaskEvent((event) => { handleAITaskEvent(event); handleConsoleTaskEvent(event); });
+  }
+  // 任务历史（条目 22）：只在桌面端存在；Web / Android 的面板是空态壳，没有 taskList。
+  if (typeof window.desktop?.ai?.taskList === 'function') {
+    panel.querySelector('#ai-task-search')?.addEventListener('input', () => renderTaskHistory());
+    panel.querySelector('#ai-task-history')?.addEventListener('click', onTaskHistoryClick);
+    if (typeof window.desktop.ai.onTaskChanged === 'function') window.desktop.ai.onTaskChanged(() => refreshTaskHistory());
+    refreshTaskHistory();
+  }
+  panel.querySelector('[data-tab="analysis"]').onclick = () => switchAITab('analysis');
+  // picker 监听先挂载：浮层打开时 Enter/Tab 由它消费并 stopImmediatePropagation，
+  // 不会再落到下面的发送监听上把刚落的 chip 清掉。
+  attachMentionPicker(panel.querySelector('#ai-question'));
+  attachMentionPicker(panel.querySelector('#ai-instruction'));
+  panel.querySelector('#ai-send').onclick = () => sendAIQuestion();
+  panel.querySelector('#ai-question').addEventListener('keydown', (e) => { if (e.key === 'Enter') sendAIQuestion(); });
+  panel.querySelector('#ai-review-send').onclick = () => sendAIReview();
+  panel.querySelector('#ai-instruction').addEventListener('keydown', (e) => { if (e.key === 'Enter') sendAIReview(); });
+  // 窄条开合时把圆点状态重绘一次：状态本身只跟任务事件流，这里只对齐可见性。
+  document.addEventListener('inkleaf:agent-collapsed', () => syncRailDot());
+  panel.querySelector('#ai-analyze-btn').onclick = () => analyzeDocument();
+  panel.querySelector('#ai-summarize-btn').onclick = () => summarizeDocument();
+  panel.querySelector('#ai-gen-send').onclick = () => sendAIGenerate();
+  panel.querySelector('#ai-gen-prompt').addEventListener('keydown', (e) => { if (e.key === 'Enter') sendAIGenerate(); });
+  panel.querySelector('#ai-org-send').onclick = () => sendAIOrganize();
+  panel.querySelector('#ai-apply-mode-toggle').onclick = () => {
+    setApplyMode(applyMode === 'auto' ? 'manual' : 'auto');
+  };
+  renderApplyModeControl();
+  panel.querySelector('#ai-analysis-refresh').onclick = () => {
+    if (aiAnalysisMode === 'summary') summarizeDocument();
+    else analyzeDocument();
+  };
+  // 启动时 restoreAgentPanel 已先于面板建好，这里对齐一次可见性；不抢编辑器焦点。
+  syncPanelVisibility();
+}
