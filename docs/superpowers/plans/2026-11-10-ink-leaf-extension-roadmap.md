@@ -578,7 +578,6 @@ AI 时代值得重新思考的不是「Markdown 编辑器还缺什么功能」�
 - **Esc 用 capture 阶段**抢在 app.js 的 document keydown 之前并 `stopPropagation`：卡片开着时只关卡片，不连带退出沉浸态。
 - **升级入口**：卡片底部「在面板中查看」走既有 `addProposal` + `focusProposal`，与面板自己的「接受」完全同一条写入路径；后端返回的 `proposal.id` 沿用，不另造 id。
 - **顺手修掉 L1 的两个既有缺陷**：浮条是 `position:fixed` 却传了 `rect.bottom + window.scrollY`（编辑器内部滚动不改 `window.scrollY`，短文档上恰好一直是对的）；选区在容器底部时浮条整条落到视口外、按钮点不到。改为传视口坐标并两端夹取。
-
 - **切文档即失效**：候选绑定的是旧文档的选区偏移，`resetAIContext` 里连同 `hideSelectionToolbar()` 一起 `dismissInline()`；另外用户在正文里重新选了**不同文字**时也关掉旧卡——否则它正好盖住新浮条，点不动。只比文本不比偏移：点卡片按钮会让选区塌缩成空，不会误判。
 
 **实施**：
