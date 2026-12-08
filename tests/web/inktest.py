@@ -36,7 +36,7 @@ _FAKE_AI = r"""
 (() => {
   const store = { selection: null, review: null, calls: [] };
   window.__fakeAI = store;
-  const answer = (kind, args) => { store.calls.push({ kind, args }); const r = store[kind]; return typeof r === 'function' ? r(...args) : r; };
+  const answer = (kind, args) => { store.calls.push({ kind, args }); const r = store[kind]; if (r === undefined) return undefined; return typeof r === 'function' ? r(...args) : r; };
   window.desktop = {
     // The mere presence of window.desktop sends app.js down its desktop boot path
     // (onCommand subscription + perform('restore')).  These two stubs are that path's
@@ -59,8 +59,8 @@ _FAKE_AI = r"""
       selection: async (...args) => answer('selection', args),
       review: async (...args) => answer('review', args),
       document: async (...args) => answer('document', args),
-      analyze: async () => ({ ok: false, message: 'fake: unsupported' }),
-      summarize: async () => ({ ok: false, message: 'fake: unsupported' }),
+      analyze: async (...args) => { const r = answer('analyze', args); return r === undefined ? { ok: false, message: 'fake: unsupported' } : r; },
+      summarize: async (...args) => { const r = answer('summarize', args); return r === undefined ? { ok: false, message: 'fake: unsupported' } : r; },
       saveProvider: async () => ({ ok: true, status: { configured: true, name: 'fake', baseUrl: 'https://fake.invalid/v1', model: 'fake-model' } }),
       clearProvider: async () => ({ ok: true, status: { configured: false } }),
       // 17C task runtime: exactly the preload surface. Events enter the renderer only through
