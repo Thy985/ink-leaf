@@ -6,10 +6,10 @@
 
 ## 四条最高原则
 
-1. **单一事实来源**：编辑器、Markdown 解析与渲染只有一份实现（`web/`）。任何"为某端再写一份"的解析器/编辑器都是错误抽象。
+1. **单一事实来源**：编辑器、Markdown 解析与渲染只有一份实现（`web/`）。任何“为某端再写一份”的解析器/编辑器都是错误抽象。
 2. **本地优先**：文档不上传服务器。远程 AI 调用只在用户显式配置并确认后发生；发送前必须让用户知道本次发送的上下文范围。
 3. **人保留最终控制权**：默认提案制——AI 只产出修改提案，用户逐条确认后才进入文档；任何自动应用都必须可撤销、默认关闭、由维护者显式开启。AI 永不绕过编辑器流水线写盘：写盘只经保存入口。
-4. **最小改动**：只做被要求、可验证的最小变更。不为"以后可能用到"提前抽象；相关改动若开始不断膨胀同一设计，停下来合并根因，而不是叠加特例。
+4. **最小改动**：只做被要求、可验证的最小变更。不为“以后可能用到”提前抽象；相关改动若开始不断膨胀同一设计，停下来合并根因，而不是叠加特例。
 
 ## 常用命令
 
@@ -32,7 +32,7 @@
 
 **合并前必须通过**：`npm run check && npm test`；凡触及 Electron 行为的改动再加 `npm run test:desktop`（Windows 真机）。
 
-Python 网页回归（`tests/web/*.py`）：先 `python3 -m pip install -r tests/web/requirements.txt`、`python3 -m playwright install chromium`，保持 `npm run start:web` 运行，再逐个执行 `smoke_test.py`、`advanced_test.py`、`controls_test.py`、`v04_test.py` … `v09_test.py`、`issues_16_30_test.py`、`issue52_test.py`、`issue52_contract_test.py`、`inline_marker_stage1_test.py`、`inline_marker_decoration_test.py`、`immersive_api_test.py`、`multi_doc_state_test.py`、`dual_view_test.py`、`proposals_test.py`、`task_runtime_test.py`、`task_history_test.py`、`toolbar_menu_test.py`、`compact_toolbar_test.py`、`inline_marker_map_test.py`、`mobile_test.py`。可用 `CHROMIUM_PATH` / `INKSTONE_WEB_URL` 指定浏览器与地址；输出只写忽略目录 `test-results/`。AI 只在桌面端，但提案仓库 / 面板卡 / 正文标记 / 任务轨迹是共享渲染层——`proposals_test.py` 与 `task_runtime_test.py` 用 `inktest.install_fake_ai` 只伪造 `window.desktop` 这一个 IPC 边界（含桌面启动路径的空实现；任务事件只能经 fake 的 `emit` 注入，任务历史由 fake 的 `tasks` 数组与 `emitChanged` 驱动），其上全部走真实路径；伪造边界之外的东西不得伪造，伪造面要变就在 fake 里补显式空实现并写明原因，不在 `app.js` 加测试分支。模拟事件不等于真实中文输入法走查（见 `docs/ime-checklist.md`）。
+Python 网页回归（`tests/web/*.py`）：先 `python3 -m pip install -r tests/web/requirements.txt`、`python3 -m playwright install chromium`，保持 `npm run start:web` 运行，再逐个执行 `smoke_test.py`、`advanced_test.py`、`controls_test.py`、`v04_test.py` … `v09_test.py`、`issues_16_30_test.py`、`issue52_test.py`、`issue52_contract_test.py`、`inline_marker_stage1_test.py`、`inline_marker_decoration_test.py`、`immersive_api_test.py`、`multi_doc_state_test.py`、`dual_view_test.py`、`proposals_test.py`、`task_runtime_test.py`、`task_history_test.py`、`console_mode_test.py`、`inline_suggestion_test.py`、`toolbar_menu_test.py`、`compact_toolbar_test.py`、`inline_marker_map_test.py`、`mobile_test.py`、`kernel_visual_test.py`、`kernel_basics_test.py`、`view_form_test.py`、`task_layer_test.py`、`ai_loop_test.py`、`gen_organize_test.py`、`panel_wiring_test.py`。可用 `CHROMIUM_PATH` / `INKSTONE_WEB_URL` 指定浏览器与地址；输出只写忽略目录 `test-results/`。AI 只在桌面端，但提案仓库 / 面板卡 / 正文标记 / 任务轨迹是共享渲染层——`proposals_test.py` 与 `task_runtime_test.py` 用 `inktest.install_fake_ai` 只伪造 `window.desktop` 这一个 IPC 边界（含桌面启动路径的空实现；任务事件只能经 fake 的 `emit` 注入，任务历史由 fake 的 `tasks` 数组与 `emitChanged` 驱动），其上全部走真实路径；伪造边界之外的东西不得伪造，伪造面要变就在 fake 里补显式空实现并写明原因，不在 `app.js` 加测试分支。模拟事件不等于真实中文输入法走查（见 `docs/ime-checklist.md`）。
 
 ## 仓库布局
 
@@ -63,7 +63,7 @@ Python 网页回归（`tests/web/*.py`）：先 `python3 -m pip install -r tests
 ## 代码风格
 
 - `web/` 用 ES Module，`desktop/` 用 CommonJS；均 `'use strict'` 起头的纯函数式小模块，新逻辑并入既有模块职责，不新造平行抽象。
-- 中文注释解释"为什么"（尤其安全取舍），而不是复述代码。
+- 中文注释解释“为什么”（尤其安全取舍），而不是复述代码。
 - 错误提示面向中文用户，具体可操作；失败要如实报错，不假称成功。
 - 遵循既有约定：消息通道命名 `desktop:*` / `ai:*` / `update:*`；快照参数随 `perform` 动作携带并在主进程复核。
 
@@ -96,3 +96,33 @@ Python 网页回归（`tests/web/*.py`）：先 `python3 -m pip install -r tests
 - Android 构建与验证：`docs/android.md`
 - 产品路线与版本规划：`docs/superpowers/plans/2026-11-10-ink-leaf-extension-roadmap.md`
 - CI/CD 与发布配置：`.github/workflows/`（ci / web / pages / release）
+
+## 代理协作实践（2026-12-06 维护者决策）
+
+以下是代理在本仓库工作的流程约定，与上文规则叠加适用；冲突时仍以「显式聊天指令 > 本文件」为准。本节只增补，不覆盖上文任何既有规则。
+
+1. **任务单位是「版本 / 用户可见能力」，不是「切片 / 提交数」。** 验收写「用户现在能多做什么」，不写「改了几个文件、几个提交」。任务规模无上限：允许连续运行数小时、动任意多文件，禁止为了迁就门禁把一个版本级任务切成「1–3 个提交」的小切片。
+
+2. **门禁分级，且门禁密度不得高于任务价值。**
+   - 必跑：`npm run check` + `npm test`。
+   - 全量 `tests/web`：仅在真正触及 `web/` 共享层时跑；纯前端小改不跑全量。
+   - `npm run test:desktop`：仅在触及 Electron 行为时跑。
+   - 反向约束：不要为了「跑全绿」把时间花在低价值门禁上。红就是红——如实报告失败与 skip 的具体用例名，不允许把红的写成绿的。
+
+3. **对抗性复审只留给红线区。** CSS 改动、纯文档改动、以及小于 50 行的改动不做对抗性复审。
+
+4. **授权边界。** 代理可以创建分支、worktree、本地提交与 PR；**禁止 merge、禁止直接改 main、禁止 force-push 已有 PR 分支**。合并权只在维护者本人。红线区（桥接白名单 / 持久化 schema / AI 边界 / 停靠判定常量 `DOCK_BREAKPOINTS` 与 `DOCK_MIN_MAIN`）碰到就停手上报，不自行决定。
+
+5. **长程任务纪律。** 按里程碑本地提交（每完成一个可验证单元就提交一次）；强制自验证（门禁 + 变异测试 + 截图）；交付物是「可合并分支 + 证据包」，不是「我改完了」。禁止过早宣布完成——自验证未跑完不算完成。
+
+6. **编排：hub-and-spoke。** 主 agent 只做路由与验收，不做领域实现；每个子 agent 拥有独立 worktree、明确预算与文件面隔离，不得改动其他 worktree 的文件。
+
+7. **授权边界由架构与流程保证，不靠提示词。** 合并权、push 权、红线区限制都应由工具与流程约束；提示词里的「请不要」不是安全边界。
+
+8. **新增 `web/` 运行期文件时，必须同步 `scripts/build-site.mjs` 的 `RUNTIME_FILES`，并跑一次 `npm run build:site`。** 漏这条会让 CI 与 Cloudflare 预览构建变红（2026-12-06 的 PR #79 即因此失败）。
+
+9. **Windows 环境事实。** 本机可能无法创建符号链接——相关用例必须加环境守卫（先例：`tests/folder-open-security.test.cjs`、`tests/workspace.test.cjs`），不能让它变红。提交信息用 here-string 落成 UTF-8 无 BOM 文件再 `git commit -F`（PowerShell 无 heredoc）。改完文件检查行尾：仓库使用 LF，不要把文件写成 CRLF。
+
+10. **证据优先。** 结论必须附 `文件:行号` 或运行记录 URL；拿不到证据就写「不确定」，不许用推测填补。
+
+11. **粒度变大 ≠ 门禁放松。** 版本级任务最典型的失败是「量大，先合了再说」。验收必须比切片级更严：每个里程碑都要能独立通过门禁（`npm run check` + `npm test` + 本次触及的 `tests/web` 套件），红线区照旧停手上报，证据包不得因任务大而省略。任务变大连续跑数小时，不等于可以先合再补。
