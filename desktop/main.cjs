@@ -15,7 +15,7 @@ const { sameDesktopState } = require('./state.cjs');
 const { readJsonFile } = require('./json-store.cjs');
 const ai = require('./ai.cjs');
 const { sanitizeTasks } = require('./ai/task-store.cjs');
-const { validateMultidocQuestion, validateMultidocScope, validateDraftPrompt, validateOrganizeMode, resolveScopeFolders } = require('./ai/scope.cjs');
+const { validateMultidocQuestion, validateMultidocScope, validateDraftPrompt, validateOrganizeMode, validateAiDocument, resolveScopeFolders } = require('./ai/scope.cjs');
 
 const MAX_TEXT = files.MAX_BYTES;
 const ENTRY = path.resolve(__dirname, '../web/index.html');
@@ -585,18 +585,19 @@ app.whenReady().then(async () => {
   });
   // 功能 7：多文档检索与问答。渲染层只声明范围意图（当前文档 + 勾选的已导入文件夹），
   // 实际读哪些文档、读多少字由主进程在这里固定；请求的文件夹必须命中已导入白名单。
-  ipcMain.handle('ai:multidoc', async (event, question, scope, document, history) => {
+  ipcMain.handle('ai:multidoc', async (event, question, scope, document) => {
     if (!isTrusted(event)) return { ok: false, message: '不受信任的 AI 请求' };
     try {
       // 与 preload 的 validMultidocQuestion / validMultidocScope 同一口径（tests/scope.test.cjs 锁定）。
       const q = validateMultidocQuestion(question);
       const checkedScope = validateMultidocScope(scope);
+      const checkedDocument = validateAiDocument(document);
       const resolved = resolveScopeFolders(checkedScope, sessionState?.folders || []);
       if (!resolved.ok) return { ok: false, message: resolved.reason };
       const gathered = await ai.gatherScopeDocuments({
         scope: checkedScope,
         folders: resolved.roots,
-        document: typeof document === 'object' && document ? document : null,
+        document: checkedDocument,
       });
       if (!gathered.documents.length) return { ok: false, message: '请至少选择一份文档' };
       const answer = await ai.askMultiDocument(q, gathered.documents);
@@ -614,17 +615,18 @@ app.whenReady().then(async () => {
   });
   // 功能 8：AI 生成新文档草稿。与多文档问答同一套范围解析与白名单复核；
   // 本通道只把模型产出的草稿文本回渲染层审阅，不写盘、不触碰原文档。
-  ipcMain.handle('ai:generate', async (event, prompt, scope, document, history) => {
+  ipcMain.handle('ai:generate', async (event, prompt, scope, document) => {
     if (!isTrusted(event)) return { ok: false, message: '不受信任的 AI 请求' };
     try {
       const checkedPrompt = validateDraftPrompt(prompt);
       const checkedScope = validateMultidocScope(scope);
+      const checkedDocument = validateAiDocument(document);
       const resolved = resolveScopeFolders(checkedScope, sessionState?.folders || []);
       if (!resolved.ok) return { ok: false, message: resolved.reason };
       const gathered = await ai.gatherScopeDocuments({
         scope: checkedScope,
         folders: resolved.roots,
-        document: typeof document === 'object' && document ? document : null,
+        document: checkedDocument,
       });
       if (!gathered.documents.length) return { ok: false, message: '请至少选择一份参考资料' };
       const draft = await ai.generateDocument({ prompt: checkedPrompt, documents: gathered.documents });
@@ -647,12 +649,13 @@ app.whenReady().then(async () => {
     try {
       const checkedMode = validateOrganizeMode(mode);
       const checkedScope = validateMultidocScope(scope);
+      const checkedDocument = validateAiDocument(document);
       const resolved = resolveScopeFolders(checkedScope, sessionState?.folders || []);
       if (!resolved.ok) return { ok: false, message: resolved.reason };
       const gathered = await ai.gatherScopeDocuments({
         scope: checkedScope,
         folders: resolved.roots,
-        document: typeof document === 'object' && document ? document : null,
+        document: checkedDocument,
       });
       if (!gathered.documents.length) return { ok: false, message: '请至少选择一份整理范围' };
       const result = await ai.organizeDocument({ mode: checkedMode, documents: gathered.documents });

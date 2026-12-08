@@ -1350,7 +1350,7 @@ async function sendAIQuestion() {
     const document = scope.document ? { text: getText(), filename: getFilename() } : null;
     // 勾选了文件夹 → 走多文档问答通道；否则维持既有单文档问答。范围只传意图，路径由主进程复核。
     const result = scope.folders.length
-      ? await window.desktop.ai.multidoc(question, scope, document, aiConversation)
+      ? await window.desktop.ai.multidoc(question, scope, document)
       : await window.desktop.ai.document(question, document, aiConversation);
     if (version !== aiContextVersion) return;
     if (!result.ok) throw new Error(result.message || 'AI 问答失败');
@@ -1447,21 +1447,26 @@ function renderDraftCard(wrap, draft, actions) {
 
 // 把草稿载入一个新页：先走既有 new 文档流程（桌面端带未保存修改检查），再经既有
 // 安装入口把草稿放进干净缓冲区。此步不写盘。
+// 返回 true = 草稿已载入新页；false = 用户在未保存检查对话框点了取消（或流程中止），
+// 调用方必须中止后续保存动作，不得把原缓冲区写回原路径。
 async function openDraftInNewDocument(draft) {
-  if (!draft) return;
+  if (!draft) return false;
   if (window.desktop) {
     const result = await window.inkstoneRunDesktop('new');
-    if (result && result.canceled) return;
+    if (result && result.canceled) return false;
   }
   window.inkstoneInstallNativeDocument({ text: draft.body, filename: draft.filename, savedText: draft.body }, 'new');
   toast('草稿已载入新页；保存时另存为独立 .md，原文档未改动');
+  return true;
 }
 
 // 保存为新文档：载入新页后只调既有保存入口。未命名文档在桌面端弹另存为，
 // 写盘复用原子替换（临时文件 + 改名，保留 BOM/CRLF，≤10MB），不新增写通道。
+// 取消未保存检查时整条链路在此中止：不调 save，原文档保持未写盘状态。
 async function saveDraftAsNewDocument(draft) {
   if (!draft) return;
-  await openDraftInNewDocument(draft);
+  const opened = await openDraftInNewDocument(draft);
+  if (!opened) return;
   await window.inkstoneRunDesktop('save');
 }
 
@@ -1487,7 +1492,7 @@ async function sendAIGenerate() {
   try {
     const scope = selectedScope('ai-gen-scope-doc', 'ai-gen-scope-folder');
     const currentDoc = scope.document ? { text: getText(), filename: getFilename() } : null;
-    const result = await window.desktop.ai.generate(prompt, scope, currentDoc, aiConversation);
+    const result = await window.desktop.ai.generate(prompt, scope, currentDoc);
     if (version !== aiContextVersion) return;
     if (!result.ok) throw new Error(result.message || 'AI 生成失败');
     genDraft = createDraft({
@@ -2282,6 +2287,9 @@ function onDrawerPointerDown(event) {
   if (event.button !== 0) return;
   // 抽屉态没有并排空间，CSS 已隐藏 gutter；这里再判一次是因为焦点/合成事件仍可能送到它。
   if (document.body.dataset.dock === 'drawer') return;
+  // 用户手动收起的 28px 窄条：gutter 命中区压在折叠钮左上角上，收起态再启动拖拽会抢走
+  // 折叠钮的命中（pointer capture 先把拐角按压当成拖拽开始）。收起态 gutter 不参与拖拽。
+  if (docDrawer.collapsed) return;
   const paper = document.getElementById('paper-scroll');
   if (!paper) return;
   event.preventDefault();

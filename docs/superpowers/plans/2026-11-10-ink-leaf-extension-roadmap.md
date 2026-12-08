@@ -199,7 +199,7 @@ AI 时代值得重新思考的不是「Markdown 编辑器还缺什么功能」�
 
 让 AI 理解文档集合，能够跨文档检索、生成、修改和创建文档。这是墨页从「编辑器」走向「写作工作空间」的关键一步。
 
-**状态**：功能 7 已在 v0.15 任务层包桥接落地——独立通道 `ai:multidoc` + preload / 主进程双口径校验（`desktop/ai/scope.cjs`，一致性单测 `tests/scope.test.cjs`）+ 渲染层显式范围勾选与发送前范围说明（`web/ai-scope.js`、`web/ai.js`）+ 大集合截断（`desktop/ai.cjs` `gatherScopeDocuments`）+ 引用一键定位（`web/ai.js` `addAIReferences`）；契约 `tests/web/task_layer_test.py` L1–L4。功能 8（AI 生成新文档）、功能 9（AI 整理与结构化）：**进行中 / 待回填**，由另一工作包实现，结果由集成侧最终回填，本轮不预判。
+**状态**：功能 7 已在 v0.15 任务层包桥接落地——独立通道 `ai:multidoc` + preload / 主进程双口径校验（`desktop/ai/scope.cjs`，一致性单测 `tests/scope.test.cjs`）+ 渲染层显式范围勾选与发送前范围说明（`web/ai-scope.js`、`web/ai.js`）+ 大集合截断（`desktop/ai.cjs` `gatherScopeDocuments`）+ 引用一键定位（`web/ai.js` `addAIReferences`）；契约 `tests/web/task_layer_test.py` L1–L4。功能 8（AI 生成新文档）、功能 9（AI 整理与结构化）**已随 v0.15 合并落地**：独立通道 `ai:generate` / `ai:organize`（`desktop/main.cjs`），草稿数据层 `web/drafts.js`，审阅卡三动作（在新页打开 / 保存为新文档 / 丢弃）在 `web/ai.js`，契约 `tests/web/gen_organize_test.py` G1–G4、O1–O2；实施记录见 `docs/superpowers/plans/2026-12-08-gen-organize.md`。
 **验收标准（补充）**：多文档问答必须由用户显式勾选文档/文件夹，并在发送前显示本次上下文范围；引用可定位到具体文档与段落；生成的文档另存为独立 `.md`，不覆盖原文。
 
 ### 功能 7：多文档检索与问答
@@ -222,9 +222,11 @@ AI 时代值得重新思考的不是「Markdown 编辑器还缺什么功能」�
 - 基于当前文档或指定资料，生成新文档草稿
 - 用户审阅后决定是否保留、修改或合并
 
-**改动**：`desktop/ai.cjs`（文档创建 IPC）。
+**状态**：已实现（v0.15，工作包 `v015/gen-organize`）。
 
-**边界**：生成的新文档保存为独立 `.md` 文件，不覆盖原文档。
+**改动**：`desktop/main.cjs` `ai:generate` 通道（范围复核 → `gatherScopeDocuments` → `ai.generateDocument`，主进程不落盘）；`desktop/ai.cjs` `generateDocument`；草稿数据层 `web/drafts.js`；审阅卡与「在新页打开 / 保存为新文档 / 丢弃」动作在 `web/ai.js`。契约 `tests/web/gen_organize_test.py` G1–G4；实施记录 `docs/superpowers/plans/2026-12-08-gen-organize.md`。
+
+**边界**：生成的新文档保存为独立 `.md` 文件，不覆盖原文档；草稿先进审阅卡，不自动写盘。
 
 ### 功能 9：AI 整理与结构化
 
@@ -233,7 +235,9 @@ AI 时代值得重新思考的不是「Markdown 编辑器还缺什么功能」�
 - 提取关键信息生成知识卡片
 - 自动补全缺失的章节结构
 
-**改动**：`desktop/ai.cjs`、`web/ai/`。
+**状态**：已实现（v0.15，工作包 `v015/gen-organize`）。
+
+**改动**：`desktop/main.cjs` `ai:organize` 通道（`structure` / `card` 出草稿，`outline` 出修改提案条目）；`desktop/ai.cjs` `organizeDocument`；`web/ai.js` 整理页签与草稿卡 / 提案仓库。契约 `tests/web/gen_organize_test.py` O1–O2；实施记录 `docs/superpowers/plans/2026-12-08-gen-organize.md`。
 
 **边界**：整理结果作为新文档或修改提案，不直接覆盖原文。
 
@@ -611,8 +615,10 @@ AI 时代值得重新思考的不是「Markdown 编辑器还缺什么功能」�
 | 24 | 已实现 | `AGENTS.md:89` 选项②「单 Agent、本地工作区、人逐条确认」；`:91` 形态切换不构成多 Agent 依据 | 无 |
 | 25 | 部分实现 | 方案①落地：`agent-panel-state.js` floatTop/syncAgentFloatTop + ResizeObserver；styles.css `--agent-float-top`；dual_view V6 | 悬浮态正文右侧遮挡未解决（900–1180 仍遮文档栏 33%–49%，路线图 25「未做」已记）；彻底解决需方案③窄条完整形态评估 |
 | 26 | 已实现（切片 1/2/3）；T 包补齐控制台中断 / 新建与升级入口 | `agent-panel-state.js` VIEW_MODES；`index.html` console-shell/console-rail；`web/ai.js` 控制台渲染；console_mode_test C1–C13、view_form C1–C3；控制台中断/新建 `web/ai.js` consoleCancelTask/newTaskFromConsole；升级入口 escalateToTask；task_layer_test L1–L3 | `left` 态「仅 Agent」文案未做；阶段 0 上下文服务增强另做评估 |
+| 27（功能 8） | 已实现 | `desktop/main.cjs` `ai:generate`；`desktop/ai.cjs` `generateDocument`；`web/drafts.js`；`web/ai.js` 生成草稿审阅卡；`tests/web/gen_organize_test.py` G1–G4；记录 `docs/superpowers/plans/2026-12-08-gen-organize.md` | 生成草稿不携带多轮对话历史（单轮入口）；跨文档自动合并未做 |
+| 28（功能 9） | 已实现 | `desktop/main.cjs` `ai:organize`；`desktop/ai.cjs` `organizeDocument`；`web/ai.js` 整理页签；`tests/web/gen_organize_test.py` O1–O2；记录 `docs/superpowers/plans/2026-12-08-gen-organize.md` | `outline` 章节补全以提案条目形式入库，逐条确认后才写入正文 |
 
-> 功能 8（AI 生成新文档）、功能 9（AI 整理与结构化）由另一工作包实现，本轮结果未知，状态一律留「进行中 / 待回填」，由集成侧最终回填，不在本表预判。
+> 功能 8（AI 生成新文档）、功能 9（AI 整理与结构化）已随 v0.15 合并落地，证据见上表 27 / 28 行与 `tests/web/gen_organize_test.py`、`web/drafts.js`、`desktop/main.cjs` 的 `ai:generate` / `ai:organize` 通道、`docs/superpowers/plans/2026-12-08-gen-organize.md`。
 
 ---
 
