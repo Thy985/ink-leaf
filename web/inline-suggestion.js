@@ -5,9 +5,11 @@
 //
 // 不改变 data-mode / data-agent / data-dock：L2 是瞬时浮层，不是第三种布局状态。
 
-// 候选上限。设计稿写「3 候选」，这里的 3 是「最多留三条可回看」，
-// 不是「一次生成三条」——后者要么改 AI 协议，要么付三倍调用。
+// 候选上限：最多留三条可回看（含一次批量生成的候选与之后「换一版」追加的历史）。
 export const INLINE_MAX_CANDIDATES = 3;
+// 一次生成动作并发请求的候选数。N 次请求就是 N 次远程调用：发起前必须把发送范围与
+// 请求次数如实写进卡片告知用户（红线：本地优先 + 发送前告知范围）。只读动作不批量。
+export const INLINE_BATCH_SIZE = 3;
 
 const CARD_WIDTH = 300;
 const GAP = 10; // 卡片与锚点之间
@@ -65,6 +67,7 @@ export function createInlineSuggestion({ scroller, onPrev, onNext, onAccept, onI
       : `<button type="button" class="is-accept" data-inline="accept">采纳</button>
          <button type="button" data-inline="ignore">忽略</button>
          <button type="button" data-inline="regenerate">换一版</button>`;
+    const notice = view.notice ? `<div class="is-notice">${escapeHtml(view.notice)}</div>` : '';
     el.className = `inline-suggestion${readonly ? ' is-readonly' : ''}`;
     el.innerHTML = `
       <div class="is-head">
@@ -72,6 +75,7 @@ export function createInlineSuggestion({ scroller, onPrev, onNext, onAccept, onI
         ${switcher}
         <button type="button" class="is-close" data-inline="dismiss" aria-label="关闭建议">×</button>
       </div>
+      ${notice}
       ${body}
       <div class="is-actions">
         ${actions}

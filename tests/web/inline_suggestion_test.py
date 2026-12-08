@@ -137,31 +137,32 @@ try:
             assert s["panelAgent"] in ("", "hidden"), s["panelAgent"]
             assert s["action"] == "改写" and "实验数据表明" in s["original"], s
             assert "12%" in s["suggested"], s
-            assert not s["hasSwitch"] and s["count"] == "", s
+            # 一次生成动作并发取回 3 个候选，切换器可用；候选阶段不进仓库。
+            assert s["hasSwitch"] and s["count"] == "3/3", s
             assert s["markers"] == 0, "候选阶段不进仓库，正文不该有标记"
             assert {"采纳", "忽略", "换一版", "在面板中查看"} <= set(s["buttons"]), s["buttons"]
             cases.append("I1 改写留在原地：面板不开、行内卡出现（原文 / 建议 / 四个动作），候选阶段不写入提案仓库")
 
-            # I2 换一版追加候选，可回看，不丢上一版
+            # I2 换一版追加候选，可回看，不丢上一版（批量基线 3 条，追加后仍按上限 3 条截断）
             page.evaluate("(p) => { window.__fakeAI.selection = p; }", reply("p2", "改写", "rewrite", "实验数据表明效果很好。", "在三次重复实验中，处理组的均值提高了 12%。"))
             click_card(page, "regenerate")
             s = card_state(page)
-            assert s["count"] == "2/2" and s["hasSwitch"], s
+            assert s["count"] == "3/3" and s["hasSwitch"], s
             assert "提高了" in s["suggested"], s
             assert s["prevDisabled"] is False and s["nextDisabled"] is True, s
             page.locator('.inline-suggestion .is-prev').click()
             page.wait_for_timeout(200)
             s = card_state(page)
-            assert s["count"] == "1/2" and "处理组均值提升" in s["suggested"], s
-            assert s["prevDisabled"] is True and s["nextDisabled"] is False, s
-            # 第三条之后旧的被挤掉，上限仍是 3
+            assert s["count"] == "2/3" and "处理组均值提升" in s["suggested"], s
+            assert s["prevDisabled"] is False and s["nextDisabled"] is False, s
+            # 继续换一版：旧的被挤掉，上限仍是 3
             page.evaluate("(p) => { window.__fakeAI.selection = p; }", reply("p3", "改写", "rewrite", "实验数据表明效果很好。", "第三条候选。"))
             click_card(page, "regenerate")
             page.evaluate("(p) => { window.__fakeAI.selection = p; }", reply("p4", "改写", "rewrite", "实验数据表明效果很好。", "第四条候选。"))
             click_card(page, "regenerate")
             s = card_state(page)
             assert s["count"] == "3/3", s
-            cases.append("I2 候选回看：换一版追加为新候选、‹ 2/2 › 可回看上一版、最多留三条")
+            cases.append("I2 候选回看：换一版追加为新候选、‹ n/3 › 可回看上一版、最多留三条")
 
             # I4 忽略：关卡片、正文不变、仓库无残留
             before = card_state(page)["editorText"]
