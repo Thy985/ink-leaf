@@ -22,7 +22,7 @@ const escapeHtml = (value) => String(value ?? '')
 
 const clamp = (value, min, max) => Math.min(Math.max(value, min), Math.max(min, max));
 
-export function createInlineSuggestion({ scroller, onPrev, onNext, onAccept, onIgnore, onRegenerate, onOpenPanel }) {
+export function createInlineSuggestion({ scroller, onPrev, onNext, onAccept, onIgnore, onRegenerate, onOpenPanel, onEscalate }) {
   let el = null;
   let anchorRect = null;
   let rendered = null; // 最近一次渲染的 view，用于滚动/resize 时只挪位置不重绘
@@ -79,6 +79,7 @@ export function createInlineSuggestion({ scroller, onPrev, onNext, onAccept, onI
       ${body}
       <div class="is-actions">
         ${actions}
+        <button type="button" class="is-escalate" data-inline="escalate">交给 Agent</button>
         <button type="button" class="is-panel" data-inline="panel">在面板中查看</button>
       </div>`;
     el.querySelectorAll('[data-inline]').forEach((button) => {
@@ -91,6 +92,7 @@ export function createInlineSuggestion({ scroller, onPrev, onNext, onAccept, onI
         else if (action === 'ignore' || action === 'dismiss') onIgnore?.();
         else if (action === 'regenerate') onRegenerate?.();
         else if (action === 'panel') onOpenPanel?.();
+        else if (action === 'escalate') onEscalate?.();
       };
     });
   }
