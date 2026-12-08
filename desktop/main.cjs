@@ -760,7 +760,9 @@ app.whenReady().then(async () => {
     try {
       if (!await taskStore.remove(taskId)) return { ok: false, message: '任务不存在或已被删除' };
       return { ok: true, tasks: await taskStore.list() };
-    } catch (error) { return { ok: false, message: error.message || '删除失败' }; }
+    } catch (error) {
+      return { ok: false, message: error.message || '删除失败' };
+    }
   });
   // 全文搜索：跨已导入文件夹的纯内存扫描
   ipcMain.handle('desktop:search', async (event, query, options) => {
