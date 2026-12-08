@@ -393,7 +393,7 @@ const HEADING_RE = /^(#{1,6})\s+(.+)$/;
 const MAX_OUTLINE_DEPTH = 6;
 const MAX_OUTLINE_ITEMS = 200;
 // CJK 统一表意文字、日文假名、韩文音节：这些文字不以空格分词。
-const CJK_CHAR_RE = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3040-\u30ff\ac00-\ud7af]/g;
+const CJK_CHAR_RE = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u3040-\u30ff\uac00-\ud7af]/g;
 
 // 中文按字计数、西文按词计数：直接 split(/\s+/) 会把整段中文算成 1 个词。
 function countWords(line) {
