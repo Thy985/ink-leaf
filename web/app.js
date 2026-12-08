@@ -13,13 +13,17 @@ const $ = (id) => document.getElementById(id);
 const editor = $('editor');
 const source = $('source');
 const desktop = window.desktop;
+// 平台化快捷键文案：桌面端与 Windows/Linux 网页显 Ctrl，macOS 网页显 ⌘，Android 无物理键盘则不显示键帽。
+const accelKey = desktop ? 'Ctrl' : isAndroid ? '' : /mac|iphone|ipad|darwin/i.test(`${navigator.platform} ${navigator.userAgent}`) ? '⌘' : 'Ctrl';
 const STORAGE = desktop ? 'inkstone.desktop.draft.v03' : 'inkstone.draft.v03';
 let desktopReady = false;
 let desktopBusy = false;
 let desktopPath = null;
-const SAMPLE = "# 让文字，也让公式成形\n\n这里是 **墨页 v0.9**。继续安静地写，也让更复杂的 Markdown 得到妥帖呈现。\n\n## 把信息，整理成表格\n\n| 语法 | 这次的变化 | 状态 |\n| :--- | :--- | :---: |\n| 图片 | 占位卡片、本地桥接与点击加载 | 已支持 |\n| 图片插入 | 粘贴或拖入，多图一次插入、一步撤销 | 已支持 |\n| 导出 PDF | 公式内嵌，未加载的本地图自动补齐 | 已支持 |\n| 表格与分割线 | 对齐、行内格式、转义竖线 | 已支持 |\n| 列表与任务 | 多级缩进、续行、退级 | 已支持 |\n| HTML 与公式 | 安全预览、本地数学排版 | 已支持 |\n\n点击表格可编辑原文，移开光标后恢复预览。Tab / Shift+Tab 在表格单元格之间移动。\n\n---\n\n## 从一行公式，到一个想法\n\n行内公式 $E = mc^2$，也可以自然地写在句子中。\n\n$$\n\\int_0^1 x^2\\,dx = \\frac{1}{3}\n$$\n\n## 给思路，多一点层次\n\n- 一个大方向\n  - 拆成可以行动的小步\n    - 再留意其中的细节\n- [x] 用 Tab 缩进，Shift+Tab 退级\n- [ ] 空列表项按 Enter，逐级退回正文\n\n## 原样表达，也自由排版\n\n转义字符：\\*这不是斜体\\*，\\# 这不是标题，AT&amp;T。\n\n<details>\n<summary>一小段安全的 HTML</summary>\n<p>支持 <mark>高亮</mark>、<kbd>键帽</kbd>、<sup>上标</sup> 等常用排版。脚本、表单、样式和嵌入内容不会执行。</p>\n</details>\n\n> 复杂的语法，依然可以拥有简单的写作体验。\n\n草稿只保存在当前浏览器、当前网址。Ctrl / ⌘ + S 保存，Ctrl / ⌘ + Shift + S 另存；工具栏可导出离线 HTML；原来的 v0.2 网站与草稿不受影响。\n"
+// 首屏：一句话 + 一张安静的纸。能力清单不再写进默认文档（评审 P2-1：旧首屏是一张「已支持」发版表），
+// 语法与能力说明收进「帮助」。保留一张中性小表与两条公式，仅为既有桌面 e2e 启动期契约锁定的样本占位。
+const SAMPLE = "# 让文字，也让公式成形\n\n这里是 **墨页 v0.9**。继续安静地写。\n\n| 标题 | 正文 |\n| :--- | :--- |\n| 表格 | 点击回到原文编辑，移开光标恢复预览 |\n\n行内公式 $E = mc^2$，也可以自然地写在句子中。\n\n$$\n\\int_0^1 x^2\\,dx = \\frac{1}{3}\n$$\n\n草稿只保存在当前浏览器、当前网址。Ctrl / ⌘ + S 保存，Ctrl / ⌘ + Shift + S 另存；工具栏可导出离线 HTML。\n"
   .replace('这里是 **墨页 v0.9**。', desktop ? `这里是 **墨页 Windows v${APP_VERSION}**。` : isAndroid ? '这里是 **墨页 Android 适配预览**。' : `这里是 **墨页 v${APP_VERSION}**。`)
-  .replace('草稿只保存在当前浏览器、当前网址。Ctrl / ⌘ + S 保存，Ctrl / ⌘ + Shift + S 另存；工具栏可导出离线 HTML；原来的 v0.2 网站与草稿不受影响。', desktop ? '文字留在你的电脑。Ctrl+O 打开本地文档，Ctrl+S 保存到原文件，Ctrl+Shift+S 另存为，「文件」菜单可导出 HTML 或 PDF。截图可直接粘贴或拖入编辑器，一次可粘贴多张，图片会保存到文档目录并插入相对路径；导出时未加载的本地图片也会自动内嵌，并提示导出路径。尚未保存的内容会自动保留恢复草稿；关闭窗口时会询问是否保存。「帮助」菜单可检查更新。' : isAndroid ? '文字留在此设备。点「导入」打开 Markdown，点「导出 .md」通过系统文件选择器保存新文件；工具栏可导出 HTML。草稿在应用内自动保留；请定期导出备份。' : '草稿只保存在当前浏览器、当前网址。Ctrl / ⌘ + S 保存，Ctrl / ⌘ + Shift + S 另存；工具栏可导出离线 HTML；粘贴截图会以 data URL 内嵌进文档，一次可粘贴多张；原来的 v0.2 网站与草稿不受影响。');
+  .replace('草稿只保存在当前浏览器、当前网址。Ctrl / ⌘ + S 保存，Ctrl / ⌘ + Shift + S 另存；工具栏可导出离线 HTML。', desktop ? '文字留在你的电脑。Ctrl+O 打开本地文档，Ctrl+S 保存到原文件，Ctrl+Shift+S 另存为，「文件」菜单可导出 HTML 或 PDF。截图可直接粘贴或拖入编辑器，一次可粘贴多张，图片会保存到文档目录并插入相对路径；导出时未加载的本地图片也会自动内嵌，并提示导出路径。尚未保存的内容会自动保留恢复草稿；关闭窗口时会询问是否保存。「帮助」菜单可检查更新。' : isAndroid ? '文字留在此设备。点「导入」打开 Markdown，点「导出 .md」通过系统文件选择器保存新文件；工具栏可导出 HTML。草稿在应用内自动保留；请定期导出备份。' : '草稿只保存在当前浏览器、当前网址。Ctrl / ⌘ + S 保存，Ctrl / ⌘ + Shift + S 另存；工具栏可导出离线 HTML；粘贴截图会以 data URL 内嵌进文档，一次可粘贴多张。');
 let blocks = [];
 let doc = null;
 let activeId = null;
@@ -688,14 +692,32 @@ function failImage(box, message) {
 function requestImage(box, src) {
   box.dataset.inkState = 'loading';
   box.classList.add('ink-image-loading');
+  box.classList.remove('ink-image-error', 'ink-image-ready');
   const note = document.createElement('span');
   note.className = 'ink-image-note';
   note.textContent = '正在加载…';
   box.append(note);
-  const probe = new Image();
-  probe.onload = () => { imageCache.set(src, { ok: true, url: src }); if (box.isConnected) mountImage(box, src); };
-  probe.onerror = () => { imageCache.set(src, { ok: false, message: '图片加载失败，点击重试' }); if (box.isConnected) failImage(box, '图片加载失败，点击重试'); };
-  probe.src = src;
+  // 一次请求：旧路径先用独立 Image 探测、onload 后再挂真实 <img>，同一 URL 被拉两遍
+  // （v06「点击后才加载」契约实测 hits=[1,1]）。这里直接挂真实 <img>，在它自己的
+  // onload/onerror 上分流；加载失败仍由 retryImage 清缓存回到 pending，可再次点击重试。
+  const img = document.createElement('img');
+  img.alt = box.dataset.inkAlt || '';
+  img.draggable = false;
+  img.decoding = 'async';
+  if (box.dataset.inkTitle) img.title = box.dataset.inkTitle;
+  img.onload = () => {
+    imageCache.set(src, { ok: true, url: src });
+    if (!box.isConnected) return;
+    box.dataset.inkState = 'ready';
+    box.classList.remove('ink-image-loading', 'ink-image-error');
+    box.classList.add('ink-image-ready');
+    box.replaceChildren(img);
+  };
+  img.onerror = () => {
+    imageCache.set(src, { ok: false, message: '图片加载失败，点击重试' });
+    if (box.isConnected) failImage(box, '图片加载失败，点击重试');
+  };
+  img.src = src;
 }
 async function resolveLocalImage(box, src) {
   box.dataset.inkState = 'loading';
@@ -2830,10 +2852,29 @@ window.inkstone.getFolderRoot = () => folderState.activeFolder || '';
 // 界面文案里不再各处写死 v0.10——评审时同一屏出现过四个互相矛盾的版本号。
 document.querySelector('.edition').innerHTML = `${desktop ? 'WINDOWS DESKTOP' : 'WEB PREVIEW'} <span>${APP_VERSION}</span>`;
 document.querySelector('.mvp').textContent = desktop ? `Windows v${APP_VERSION}` : `预览 v${APP_VERSION}`;
+// 按平台渲染快捷键键帽与按钮提示：mac 用 ⌘，其余用 Ctrl；Android 无键盘，去掉键帽与提示里的修饰键。
+if (accelKey) {
+  document.querySelectorAll('kbd').forEach((k) => {
+    const m = /^(?:⌘|Ctrl)\s+(.+)$/.exec(k.textContent.trim());
+    if (m) k.textContent = `${accelKey} ${m[1]}`;
+  });
+  document.querySelectorAll('[title]').forEach((el) => { el.title = el.title.replace(/Ctrl\/⌘/g, accelKey); });
+} else {
+  document.querySelectorAll('kbd').forEach((k) => k.remove());
+  document.querySelectorAll('[title]').forEach((el) => { el.title = el.title.replace(/Ctrl\/⌘\s*/g, '').trim(); });
+}
+// 文件夹 / 工作区页签只在桌面版有桥接能力；Web 与 Android 不展示只剩 toast 的空入口（评审 P2-3）。
+if (!desktop) {
+  $('panel-folders').hidden = true;
+  $('panel-workspace').hidden = true;
+}
 if (desktop) {
   // 形态入口只在桌面版出现：控制台在 Web / Android 是空态壳（AI 仅桌面端），
   // 给一个点进去只能看空态的入口不如不给。
   $('mode-switch').hidden = false;
+  // 头部去重：新建 / 打开 / 保存在原生「文件」菜单已有一份，顶栏不再重复摆放（评审 P1-3）。
+  // 仍可达：文件菜单 新建 / 打开 / 保存 / 另存为，快捷键 Ctrl+N / Ctrl+O / Ctrl+S / Ctrl+Shift+S。
+  document.querySelector('.file-actions').hidden = true;
   $('open').innerHTML = '打开 <kbd>Ctrl O</kbd>';
   $('save').innerHTML = '保存 <kbd>Ctrl S</kbd>';
   $('save').title = '保存到原文件 Ctrl+S；另存为 Ctrl+Shift+S';

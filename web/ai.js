@@ -307,7 +307,7 @@ export function ensureAgentPanelShell() {
       <span class="ai-panel-title">AI 助手</span>
       <button type="button" class="ai-panel-close" aria-label="关闭 AI 面板">×</button>
     </div>
-    <p class="ai-unavailable-text">AI 助手仅在桌面版可用。桌面版可就当前文档问答、逐条审阅修改建议；文档内容只在发送时经你配置的服务处理。</p>`;
+    <p class="ai-unavailable-text">AI 助手仅在 Windows 桌面版可用。当前为网页预览，不提供问答与修改建议；打开桌面版后可就当前文档问答、逐条审阅修改建议。文档内容只在发送时经你配置的服务处理。</p>`;
   panel.querySelector('.ai-panel-close').onclick = () => toggleAIPanel(false);
   mountAgentSwitch(panel.querySelector('.ai-panel-header'));
   document.body.appendChild(panel);
