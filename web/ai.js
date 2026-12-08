@@ -369,3 +369,313 @@ function createAIPanel() {
   // 启动时 restoreAgentPanel 已先于面板建好，这里对齐一次可见性；不抢编辑器焦点。
   syncPanelVisibility();
 }
+
+// 三态控件只在这里定义一次，挂在面板头部（工具栏那份已随「⋯」收口移除；面板关着时
+// 用「⋯ → AI 面板」重新打开）。
+// 文案以实际形态为准：抽屉态下右 / 左都是全屏抽屉，按钮文字由 app.js 的 dock 同步改成「抽屉」，
+// 不再挂着「并排」；left 位按设计稿（two-modes spec §10.6）标「靠左」，不写有误导的「仅 Agent」。
+const AGENT_SWITCH_HTML = `<div class="agent-switch" role="group" aria-label="Agent 面板位置">
+  <button type="button" data-agent-value="hidden" title="仅显示文档，收起 Agent 面板" aria-pressed="true">仅文档</button>
+  <button type="button" data-agent-value="right" title="Agent 面板在右侧与文档并排；窗口较窄时自动退为浮层或抽屉" aria-pressed="false">并排</button>
+  <button type="button" data-agent-value="left" title="Agent 面板在左侧，文档在右" aria-pressed="false">靠左</button>
+</div>`;
+export function mountAgentSwitch(container) {
+  container.insertAdjacentHTML('afterbegin', AGENT_SWITCH_HTML);
+  // 面板可能晚于 restoreAgentPanel 建好，挂载时就按当前位置对齐，不等下一次切换。
+  for (const button of container.querySelectorAll('.agent-switch [data-agent-value]')) {
+    button.setAttribute('aria-pressed', String(button.dataset.agentValue === getAgentPanel()));
+  }
+}
+
+// 面板可见性只在这里与 body[data-agent] 对齐；其他地方不再直接写 panel.hidden。
+export function syncPanelVisibility(focusInput = false) {
+  const panel = document.getElementById('ai-panel');
+  if (!panel) return;
+  const hidden = getAgentPanel() === 'hidden';
+  panel.hidden = hidden;
+  const input = panel.querySelector('#ai-question');
+  if (!hidden && focusInput && input) input.focus({ preventScroll: true });
+}
+
+// Web / Android 没有 desktop.ai，initAI 不会运行，面板 DOM 也就不存在。
+// 这里建一个只含空态的壳，让「仅文档 / 并排 / 仅 Agent」入口在三端行为一致。
+export function ensureAgentPanelShell() {
+  if (document.getElementById('ai-panel')) return;
+  const panel = document.createElement('aside');
+  panel.id = 'ai-panel';
+  panel.className = 'ai-panel ai-unavailable';
+  panel.hidden = true;
+  panel.setAttribute('aria-label', 'AI 助手面板');
+  panel.innerHTML = `
+    <div class="ai-panel-header">
+      <span class="ai-panel-title">AI 助手</span>
+      <button type="button" class="agent-return-doc" hidden>返回文档</button>
+      <button type="button" class="ai-panel-close" aria-label="关闭 AI 面板">×</button>
+    </div>
+    <p class="ai-unavailable-text">AI 助手仅在 Windows 桌面版可用。当前为网页预览，不提供问答与修改建议；打开桌面版后可就当前文档问答、逐条审阅修改建议。文档内容只在发送时经你配置的服务处理。</p>`;
+  panel.querySelector('.ai-panel-close').onclick = () => toggleAIPanel(false);
+  panel.querySelector('.agent-return-doc').onclick = () => { setAgentPanel('hidden'); syncPanelVisibility(true); };
+  mountAgentSwitch(panel.querySelector('.ai-panel-header'));
+  document.body.appendChild(panel);
+  syncPanelVisibility();
+}
+
+function createSelectionToolbar() {
+  const toolbar = document.createElement('div');
+  toolbar.id = 'ai-selection-toolbar';
+  toolbar.className = 'ai-selection-toolbar';
+  toolbar.hidden = true;
+  toolbar.setAttribute('role', 'toolbar');
+  toolbar.setAttribute('aria-label', 'AI 选区操作');
+  document.body.appendChild(toolbar);
+  aiSelectionToolbar = toolbar;
+}
+
+function createProviderSettingsDialog() {
+  const dialog = document.createElement('dialog');
+  dialog.id = 'ai-settings-dialog';
+  dialog.className = 'ai-settings-dialog';
+  dialog.innerHTML = `
+    <form method="dialog" class="ai-settings-form">
+      <h2>AI 服务设置</h2>
+      <p class="ai-settings-hint">配置 OpenAI 兼容的 AI 服务。API Key 存储在本机安全存储中，不会写入文档或同步文件。</p>
+      <label>服务名称
+        <input type="text" id="ai-provider-name" placeholder="例如：OpenAI / DeepSeek / 通义千问">
+      </label>
+      <label>服务地址
+        <input type="url" id="ai-provider-url" placeholder="https://api.openai.com/v1">
+      </label>
+      <label>模型
+        <input type="text" id="ai-provider-model" placeholder="gpt-4o-mini">
+      </label>
+      <label>API Key
+        <input type="password" id="ai-provider-key" placeholder="sk-...">
+      </label>
+      <div class="ai-settings-actions">
+        <button type="button" id="ai-provider-save">保存</button>
+        <button type="button" id="ai-provider-clear">清除配置</button>
+        <button type="submit" value="cancel">关闭</button>
+      </div>
+      <div class="ai-provider-status" id="ai-provider-status"></div>
+    </form>`;
+  document.body.appendChild(dialog);
+
+  dialog.querySelector('#ai-provider-save').onclick = async (e) => {
+    e.preventDefault();
+    await saveAIProvider();
+  };
+  dialog.querySelector('#ai-provider-clear').onclick = async (e) => {
+    e.preventDefault();
+    await clearAIProvider();
+  };
+  // 「关闭」是表单里唯一的 submit 按钮，输入框内回车会触发隐式提交直接关掉对话框，
+  // 填了一半的配置就丢了。这里把输入框内的回车改为保存（输入法组合态除外）。
+  dialog.querySelectorAll('input').forEach((input) => {
+    input.addEventListener('keydown', (e) => {
+      if (e.key !== 'Enter' || e.isComposing) return;
+      e.preventDefault();
+      saveAIProvider();
+    });
+  });
+}
+
+// 长文档会改用检索，用户需要事先知道「这次发送的不是整篇」，否则会误以为 AI 读了全文。
+// 阈值由主进程经 ai:limits 下发，不在前端硬编码——两份常量一旦漂移，
+// 提示说的发送范围就与实际行为不符。
+let aiContextLimits = { document: 32000 };
+
+async function loadContextLimits() {
+  try {
+    const result = await window.desktop?.ai?.limits?.();
+    if (result?.ok && result.limits && typeof result.limits.document === 'number') {
+      aiContextLimits = result.limits;
+      refreshContextNotice();
+    }
+  } catch { /* 取不到就沿用保守默认值，提示仍大致正确 */ }
+}
+
+// 只刷新上下文提示文字，不碰其他 UI。
+// 单独拆出来是因为文档内容变化时需要实时更新（见 markAIDocumentChanged）。
+function documentScopeText(kind) {
+  const length = getText().length;
+  if (length <= aiContextLimits.document) return `当前文档（整篇发送，${length} 字）`;
+  // 问答长文档走工具按需检索；审阅 / 摘要长文档是截断开头发送——两条路径措辞必须各自如实。
+  return kind === 'review'
+    ? `当前文档较长（${length} 字），仅发送开头 ${aiContextLimits.document} 字`
+    : `当前文档较长（${length} 字），将按需检索相关段落再发送`;
+}
+
+function refreshContextNotice() {
+  const notice = document.querySelector('#ai-context-notice');
+  if (notice && aiProviderConfigured) {
+    notice.textContent = `上下文：${documentScopeText('chat')}`;
+    notice.classList.remove('ai-notice-warning');
+  }
+  // 审阅路径同样要在发送前如实告知范围：不能只在问答页留一行静态说明。
+  const reviewNotice = document.getElementById('ai-review-notice');
+  if (reviewNotice) {
+    reviewNotice.textContent = aiProviderConfigured
+      ? `上下文：${documentScopeText('review')}；AI 只提出修改建议，不会直接修改文档`
+      : 'AI 将提出修改建议，不会直接修改文档';
+  }
+}
+
+function renderApplyModeControl() {
+  const label = document.getElementById('ai-apply-mode-label');
+  const toggle = document.getElementById('ai-apply-mode-toggle');
+  if (!label || !toggle) return;
+  if (applyMode === 'auto') {
+    label.textContent = '权限模式：自动应用（提案生成后即写入文档，仍可一次撤销回退）';
+    toggle.textContent = '关闭自动应用，回到逐条确认';
+    toggle.setAttribute('aria-pressed', 'true');
+  } else {
+    label.textContent = '权限模式：逐条确认（提案需你逐条采纳后才进入文档）';
+    toggle.textContent = '开启自动应用';
+    toggle.setAttribute('aria-pressed', 'false');
+  }
+}
+
+// 功能 7 / 阶段 0：问答范围选择。选项只来自已导入文件夹白名单（ai.workspace()），
+// 渲染层不发任意路径；实际读哪些文档、读多少字由主进程复核与截断。
+let aiWorkspace = null;
+
+function selectedChatScope() {
+  return selectedScope('ai-chat-scope-doc', 'ai-chat-scope-folder');
+}
+
+// 通用范围读取：当前文档开关 + 勾选的已导入文件夹标识。三个页面（问答 / 生成 / 整理）
+// 共用同一形状，选项只来自 aiWorkspace 白名单，渲染层不发任意路径。
+function selectedScope(docId, folderClass) {
+  const current = document.getElementById(docId)?.checked !== false;
+  const folders = Array.from(document.querySelectorAll(`.${folderClass}:checked`)).map((el) => el.value);
+  return { document: current, folders };
+}
+
+function refreshChatScopeNotice() {
+  const notice = document.getElementById('ai-context-notice');
+  if (!notice) return;
+  notice.textContent = describeScope(selectedChatScope(), aiWorkspace, aiContextLimits);
+}
+
+// 把已导入文件夹选项渲染进指定范围组；notice 文案随勾选实时刷新。
+function renderScopeOptions(wrap, { docId, folderClass, noticeId, getScope }) {
+  wrap.replaceChildren();
+  const docLabel = document.createElement('label');
+  docLabel.innerHTML = `<input type="checkbox" id="${docId}" checked> 当前文档`;
+  wrap.append(docLabel);
+  for (const option of folderOptions(aiWorkspace)) {
+    const label = document.createElement('label');
+    label.innerHTML = `<input type="checkbox" class="${folderClass}" value="${escapeAttr(option.root)}"> ${escapeHtml(option.name)}`;
+    wrap.append(label);
+  }
+  const refresh = () => {
+    const notice = document.getElementById(noticeId);
+    if (notice) notice.textContent = describeScope(getScope(), aiWorkspace, aiContextLimits);
+  };
+  wrap.addEventListener('change', refresh);
+  refresh();
+}
+
+async function loadChatScopeOptions() {
+  const wrap = document.getElementById('ai-chat-scope');
+  if (!wrap) return;
+  try {
+    const result = await window.desktop?.ai?.workspace?.();
+    aiWorkspace = result?.workspace || null;
+  } catch { aiWorkspace = null; }
+  renderScopeOptions(wrap, { docId: 'ai-chat-scope-doc', folderClass: 'ai-chat-scope-folder', noticeId: 'ai-context-notice', getScope: selectedChatScope });
+  // 生成 / 整理页共用同一份白名单选项，不必再请求一次工作区索引。
+  const genWrap = document.getElementById('ai-gen-scope');
+  if (genWrap) renderScopeOptions(genWrap, { docId: 'ai-gen-scope-doc', folderClass: 'ai-gen-scope-folder', noticeId: 'ai-gen-notice', getScope: () => selectedScope('ai-gen-scope-doc', 'ai-gen-scope-folder') });
+  const orgWrap = document.getElementById('ai-org-scope');
+  if (orgWrap) renderScopeOptions(orgWrap, { docId: 'ai-org-scope-doc', folderClass: 'ai-org-scope-folder', noticeId: 'ai-org-notice', getScope: () => selectedScope('ai-org-scope-doc', 'ai-org-scope-folder') });
+}
+
+// --- @ 提及候选浮层（条目 26 遗留接线）---------------------------------------------
+// 候选只来自 aiWorkspace（desktop.ai.workspace() 已导入白名单）：文件夹名 + 文档标题。
+// 渲染层不持有、也不回传任意磁盘路径；chip 选中项只作为提示词里的 @ 文本，范围仍由既有
+// 勾选框与主进程复核决定。浮层键盘可达：↑↓ 移动、Enter/Tab 落 chip、Esc / 外部点击关闭。
+const mentionPickers = new Map();
+
+function mentionCandidates() {
+  const folders = folderOptions(aiWorkspace).map((f) => ({ kind: 'folder', name: f.name, root: f.root }));
+  const docs = (Array.isArray(aiWorkspace?.documents) ? aiWorkspace.documents : [])
+    .filter((d) => d && typeof d.title === 'string')
+    .map((d) => ({ kind: 'document', name: d.title, root: d.root, path: d.path }));
+  return [...folders, ...docs];
+}
+
+function attachMentionPicker(input) {
+  const host = input.closest('.ai-mention-host');
+  if (!host) return;
+  const chipsHost = host.querySelector('.ai-mention-chips');
+  const state = {
+    input,
+    chipsHost,
+    chips: [],
+    pop: null,
+    open: false,
+    active: -1,
+    candidates: [],
+    query: '',
+  };
+  mentionPickers.set(input.id, state);
+  // 回填：输入里既有的 @ 提及先落成 chip（parseMentions 只做白名单内匹配，不绕过主进程校验）。
+  for (const picked of parseMentions(input.value, aiWorkspace)) {
+    state.chips.push({ kind: picked.kind, name: picked.name || picked.title, root: picked.root, path: picked.path });
+  }
+  renderMentionChips(state);
+  input.addEventListener('input', () => onMentionInput(state));
+  input.addEventListener('keydown', (event) => onMentionKeydown(state, event));
+  document.addEventListener('mousedown', (event) => {
+    if (!state.open || host.contains(event.target)) return;
+    closeMention(state);
+  });
+}
+
+function mentionPop(state) {
+  if (state.pop) return state.pop;
+  const pop = document.createElement('div');
+  pop.className = 'ai-mention-pop';
+  pop.id = `ai-mention-pop-${state.input.id}`;
+  pop.setAttribute('role', 'listbox');
+  pop.setAttribute('aria-label', '引用候选');
+  state.input.closest('.ai-mention-host')?.appendChild(pop);
+  state.pop = pop;
+  return pop;
+}
+
+function onMentionInput(state) {
+  const value = state.input.value;
+  const caret = state.input.selectionStart ?? value.length;
+  const before = value.slice(0, caret);
+  const match = /@([^\s@]*)$/.exec(before);
+  if (!match) { closeMention(state); return; }
+  state.query = match[1];
+  openMention(state);
+}
+
+function openMention(state) {
+  const q = state.query.toLowerCase();
+  state.candidates = mentionCandidates().filter((c) => c.name.toLowerCase().includes(q));
+  state.active = state.candidates.length ? 0 : -1;
+  renderMentionOptions(state);
+  state.open = true;
+  state.input.setAttribute('aria-expanded', 'true');
+  state.input.setAttribute('aria-controls', mentionPop(state).id);
+}
+
+function closeMention(state) {
+  state.open = false;
+  state.active = -1;
+  state.candidates = [];
+  if (state.pop) state.pop.hidden = true;
+  state.input.setAttribute('aria-expanded', 'false');
+  state.input.removeAttribute('aria-controls');
+}
+
+function renderMentionOptions(state) {
+  const pop = mentionPop(state);
+  pop.replaceChildren();
+  state.candidates.forEach((c, i) => {
+    const option = document.createElement('button');
