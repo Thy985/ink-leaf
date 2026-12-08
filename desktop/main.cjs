@@ -15,6 +15,7 @@ const { sameDesktopState } = require('./state.cjs');
 const { readJsonFile } = require('./json-store.cjs');
 const ai = require('./ai.cjs');
 const { sanitizeTasks } = require('./ai/task-store.cjs');
+const { validateMultidocQuestion, validateMultidocScope, resolveScopeFolders } = require('./ai/scope.cjs');
 
 const MAX_TEXT = files.MAX_BYTES;
 const ENTRY = path.resolve(__dirname, '../web/index.html');
@@ -578,6 +579,35 @@ app.whenReady().then(async () => {
       return { ok: true, review: result };
     } catch (error) {
       return { ok: false, message: error.message || 'AI 审阅失败' };
+    }
+  });
+  // 功能 7：多文档检索与问答。渲染层只声明范围意图（当前文档 + 勾选的已导入文件夹），
+  // 实际读哪些文档、读多少字由主进程在这里固定；请求的文件夹必须命中已导入白名单。
+  ipcMain.handle('ai:multidoc', async (event, question, scope, document, history) => {
+    if (!isTrusted(event)) return { ok: false, message: '不受信任的 AI 请求' };
+    try {
+      // 与 preload 的 validMultidocQuestion / validMultidocScope 同一口径（tests/scope.test.cjs 锁定）。
+      const q = validateMultidocQuestion(question);
+      const checkedScope = validateMultidocScope(scope);
+      const resolved = resolveScopeFolders(checkedScope, sessionState?.folders || []);
+      if (!resolved.ok) return { ok: false, message: resolved.reason };
+      const gathered = await ai.gatherScopeDocuments({
+        scope: checkedScope,
+        folders: resolved.roots,
+        document: typeof document === 'object' && document ? document : null,
+      });
+      if (!gathered.documents.length) return { ok: false, message: '请至少选择一份文档' };
+      const answer = await ai.askMultiDocument(q, gathered.documents);
+      return {
+        ok: true,
+        answer,
+        references: gathered.references,
+        report: gathered.report,
+        trace: [],
+        truncated: gathered.report.truncated,
+      };
+    } catch (error) {
+      return { ok: false, message: error.message || '多文档问答失败' };
     }
   });
   ipcMain.handle('ai:provider:status', async (event) => { if (!isTrusted(event)) return { ok: false }; return ai.getProviderStatus(); });

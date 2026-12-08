@@ -527,6 +527,7 @@ module.exports = {
   describeWorkspace,
   documentLinks,
   invalidateWorkspace,
+  gatherScopeDocuments,
 };
 
 // 便捷包装：跑一轮可调用工具的问答。
@@ -674,6 +675,55 @@ function getWorkspaceIndex(folders = []) {
 // 让缓存失效：文件夹增删、保存文件、或用户点「重建索引」时调用。
 function invalidateWorkspace() {
   workspaceCache = { key: '', promise: null };
+}
+
+// 阶段 0 上下文服务：把「范围意图」解析成实际读取的文档集合。
+// 渲染层只传 { document, folders }；这里按已导入文件夹白名单从本地索引取文档，
+// 逐篇与合集都过 CONTEXT_LIMITS 截断。返回给调用方的 references 只含定位元数据，
+// 不含正文——它会随回答回渲染层，用于一键打开来源文档。
+async function gatherScopeDocuments({ scope = {}, folders = [], document = null } = {}) {
+  const documents = [];
+  const references = [];
+
+  if (scope.document && document?.text) {
+    documents.push({ filename: document.filename || '当前文档', text: document.text, title: document.filename || '' });
+  }
+
+  const roots = (Array.isArray(folders) ? folders : []).filter((entry) => typeof entry === 'string' && entry);
+  if (roots.length) {
+    const index = await getWorkspaceIndex(roots);
+    for (const file of index.files) {
+      documents.push({
+        filename: file.name,
+        text: file.text,
+        folder: file.root,
+        path: file.rel,
+        title: file.title,
+      });
+      references.push({ folder: file.root, path: file.rel, title: file.title });
+    }
+  }
+
+  // 截断口径与 buildMultiDocumentContext 一致：单篇封顶 document 档，合集封顶 folder 档。
+  const perDocCap = Math.max(200, Math.floor(CONTEXT_LIMITS.document / Math.max(1, documents.length)));
+  let combined = 0;
+  let truncated = false;
+  for (const doc of documents) {
+    doc.text = truncateText(doc.text || '', perDocCap);
+    combined += doc.text.length;
+  }
+  if (combined > CONTEXT_LIMITS.folder) truncated = true;
+
+  return {
+    documents,
+    references,
+    report: {
+      folderCount: roots.length,
+      docCount: documents.length,
+      sourceChars: combined,
+      truncated,
+    },
+  };
 }
 
 // 工作区概览：文件夹 + 文档清单（不含正文）。
