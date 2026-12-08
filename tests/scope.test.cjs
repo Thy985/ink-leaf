@@ -7,6 +7,8 @@ const {
   MULTIDOC_LIMITS,
   validateMultidocQuestion,
   validateMultidocScope,
+  validateDraftPrompt,
+  validateOrganizeMode,
   resolveScopeFolders,
 } = require('../desktop/ai/scope.cjs');
 
@@ -46,6 +48,25 @@ test('scope: 范围校验——只认 document 布尔与 folders 字符串数组
     {},
   ]) {
     assert.throws(() => validateMultidocScope(bad), /范围|文件夹/, `应当拒绝：${JSON.stringify(bad)?.slice(0, 40)}`);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 功能 8 / 9：生成要求与整理模式校验
+// ---------------------------------------------------------------------------
+
+test('scope: 生成要求——空/非串/超长拒绝，正常串保留 trim 后的值', () => {
+  for (const bad of [undefined, null, '', '   ', 42, [], 'x'.repeat(4001)]) {
+    assert.throws(() => validateDraftPrompt(bad), /描述|限制/, `应当拒绝：${JSON.stringify(bad)?.slice(0, 20)}`);
+  }
+  assert.equal(validateDraftPrompt('  写一份读书笔记  '), '写一份读书笔记');
+  assert.equal(validateDraftPrompt('x'.repeat(4000)).length, 4000);
+});
+
+test('scope: 整理模式——只认 structure / card / outline，其余拒绝', () => {
+  for (const ok of ['structure', 'card', 'outline']) assert.equal(validateOrganizeMode(ok), ok);
+  for (const bad of [undefined, null, '', 'all', 42, [], 'STRUCTURE']) {
+    assert.throws(() => validateOrganizeMode(bad), /整理方式/, `应当拒绝：${JSON.stringify(bad)}`);
   }
 });
 
@@ -111,6 +132,28 @@ test('scope: preload 与主进程的问题 / 范围校验结论一致', () => {
     const preloadSide = outcome(() => ai.multidoc('问题', scope, null, []));
     const mainSide = outcome(() => validateMultidocScope(scope));
     assert.equal(preloadSide.ok, mainSide.ok, `范围 ${JSON.stringify(scope)?.slice(0, 40)}：两边结论应一致`);
+    if (!preloadSide.ok) assert.equal(preloadSide.message, mainSide.message);
+  }
+});
+
+// ---------------------------------------------------------------------------
+// 功能 8 / 9：preload 与主进程两份校验口径一致性（红线护栏）
+// ---------------------------------------------------------------------------
+
+test('scope: 生成要求 / 整理模式——preload 与主进程校验结论一致', () => {
+  const ai = loadPreload();
+  const prompts = [undefined, null, '', '   ', 42, '写一份读书笔记', 'x'.repeat(4001)];
+  for (const prompt of prompts) {
+    const preloadSide = outcome(() => ai.generate(prompt, { document: true }, null, []));
+    const mainSide = outcome(() => validateDraftPrompt(prompt));
+    assert.equal(preloadSide.ok, mainSide.ok, `生成要求 ${JSON.stringify(prompt)?.slice(0, 20)}：两边结论应一致`);
+    if (!preloadSide.ok) assert.equal(preloadSide.message, mainSide.message);
+  }
+  const modes = [undefined, null, '', 'structure', 'card', 'outline', 'unknown', 42, [], 'STRUCTURE'];
+  for (const mode of modes) {
+    const preloadSide = outcome(() => ai.organize(mode, { document: true }, null));
+    const mainSide = outcome(() => validateOrganizeMode(mode));
+    assert.equal(preloadSide.ok, mainSide.ok, `整理模式 ${JSON.stringify(mode)}：两边结论应一致`);
     if (!preloadSide.ok) assert.equal(preloadSide.message, mainSide.message);
   }
 });

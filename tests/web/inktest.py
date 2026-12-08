@@ -43,7 +43,7 @@ _FAKE_AI = r"""
     // surface, nothing more: restore answers {ok:false} so no native document is
     // installed and the test keeps loading documents through the file input.
     onCommand: () => () => {},
-    perform: async (action) => ({ ok: false, action }),
+    perform: async (action, snapshot, params) => { store.calls.push({ kind: 'perform', action, snapshot, params }); return { ok: false, action }; },
     // Remaining surface app.js calls once desktop exists: state sync on every persist,
     // and the independent image / export / search channels, all answering "unsupported".
     syncState: () => {},
@@ -59,6 +59,9 @@ _FAKE_AI = r"""
       selection: async (...args) => answer('selection', args),
       review: async (...args) => answer('review', args),
       document: async (...args) => answer('document', args),
+      // 功能 8 / 9：生成草稿与整理结构化。与既有通道同一伪造口径，测试经 __fakeAI 编程返回值。
+      generate: async (...args) => answer('generate', args),
+      organize: async (...args) => answer('organize', args),
       analyze: async (...args) => { const r = answer('analyze', args); return r === undefined ? { ok: false, message: 'fake: unsupported' } : r; },
       summarize: async (...args) => { const r = answer('summarize', args); return r === undefined ? { ok: false, message: 'fake: unsupported' } : r; },
       saveProvider: async () => ({ ok: true, status: { configured: true, name: 'fake', baseUrl: 'https://fake.invalid/v1', model: 'fake-model' } }),
