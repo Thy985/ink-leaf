@@ -7,6 +7,7 @@ import { getAgentPanel, restoreAgentPanel, setAgentPanel, syncAgentDock, getView
 import { initAI, isAIAvailable, toggleAIPanel, handleAICommand, setupSelectionToolbar, openAISettings, resetAIContext, moveAIContext, markAIDocumentChanged, syncPanelVisibility, ensureAgentPanelShell, toggleProposalSelection, focusProposal } from './ai.js';
 import { getProposals, blockRanges, blocksIn, applyEditsToText, subscribe as subscribeProposals } from './proposals.js';
 import { initSearch, isSearchAvailable, toggleSearchPanel } from './search.js';
+import { initEditorExtras } from './editor-extras.js';
 import { APP_VERSION } from './version.js';
 
 const $ = (id) => document.getElementById(id);
@@ -2873,6 +2874,9 @@ window.inkstoneReplaceRanges = (edits) => replaceRanges(edits);
 // 控制台「打开任务文档」用：只暴露 runDesktop 这一个入口，动作与参数仍由主进程白名单与
 // resolveSafeInFolder 复核（folderOpen 强制文件位于已导入文件夹内），渲染层不新增写通道。
 window.inkstoneRunDesktop = (action, params) => runDesktop(action, params);
+
+// 基础功能模块（k2）：代码块复制 / 设置面板 / 阅读模式 / 拼写检查 / Ctrl+P 快速切换。
+initEditorExtras();
 
 // --- Folder panel: read-only import of a local folder (desktop only). ---
 // Every filesystem operation goes through desktop.perform's allowlist; the renderer
