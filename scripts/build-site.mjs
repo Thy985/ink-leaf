@@ -25,6 +25,7 @@ const RUNTIME_FILES = [
   'inline-suggestion.js',
   'editor-extras.js',
   'ai-scope.js',
+  'drafts.js',
   'version.js',
 ];
 

@@ -107,6 +107,21 @@ function validMultidocScope(value) {
   if (!out.document && out.folders.length === 0) throw new Error('请至少选择一个问答范围');
   return out;
 }
+// 功能 8 / 9：生成要求与整理模式。形状口径与 desktop/ai/scope.cjs 的
+// validateDraftPrompt / validateOrganizeMode 一致，两处结论由 tests/scope.test.cjs
+// 的一致性用例锁定。范围复用 validMultidocScope（当前文档 + 已导入文件夹，同一意图）。
+const DRAFT_PROMPT_MAX = 4000;
+const ORGANIZE_MODES = ['structure', 'card', 'outline'];
+function validDraftPrompt(value) {
+  if (typeof value !== 'string' || !value.trim()) throw new Error('请描述想生成的文档内容');
+  const prompt = value.trim();
+  if (prompt.length > DRAFT_PROMPT_MAX) throw new Error('生成要求超过 4000 字限制');
+  return prompt;
+}
+function validOrganizeMode(value) {
+  if (typeof value !== 'string' || !ORGANIZE_MODES.includes(value)) throw new Error('无效的整理方式');
+  return value;
+}
 function validSearchQuery(value) {
   if (typeof value !== 'string' || !value.trim()) throw new Error('请输入搜索关键词');
   if (value.length > 200) throw new Error('搜索关键词过长');
@@ -311,6 +326,15 @@ contextBridge.exposeInMainWorld('desktop', Object.freeze({
     // 渲染层不指定任意路径；文件夹是否在白名单由主进程复核。
     multidoc(question, scope, document, history) {
       return ipcRenderer.invoke('ai:multidoc', validMultidocQuestion(question), validMultidocScope(scope), document ? validAiDocument(document) : null, validAiHistory(history));
+    },
+    // 功能 8：基于所选范围的资料生成新文档草稿。结果只回渲染层审阅，不落盘；
+    // 范围校验与多文档问答同一口径，文件夹是否在白名单由主进程复核。
+    generate(prompt, scope, document, history) {
+      return ipcRenderer.invoke('ai:generate', validDraftPrompt(prompt), validMultidocScope(scope), document ? validAiDocument(document) : null, validAiHistory(history));
+    },
+    // 功能 9：整理与结构化。structure/card 产出新文档草稿；outline 产出修改提案条目。
+    organize(mode, scope, document) {
+      return ipcRenderer.invoke('ai:organize', validOrganizeMode(mode), validMultidocScope(scope), document ? validAiDocument(document) : null);
     },
     review(instruction, document) { return ipcRenderer.invoke('ai:review', validAiText(instruction, 4000), validAiDocument(document)); },
     analyze(document) { return ipcRenderer.invoke('ai:analyze', validAiDocument(document)); },

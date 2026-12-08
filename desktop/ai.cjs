@@ -457,6 +457,87 @@ async function summarizeDocument(document) {
   return await callProvider(messages, { temperature: 0.2 });
 }
 
+// ---------------------------------------------------------------------------
+// 功能 8：生成新文档草稿 / 功能 9：整理与结构化
+//
+// 这两条通道只把模型产出交回渲染层审阅：不写盘、不覆盖原文档。落盘与否、
+// 落到哪个文件，全部由用户在面板里显式决定，再走既有保存入口。
+// ---------------------------------------------------------------------------
+
+// 模型偶尔把整篇 Markdown 包进 ```markdown 围栏；落回草稿前剥掉外壳，
+// 保留围栏内正文。剥不掉就原样返回，交给渲染层当纯文本展示。
+function stripOuterFence(text) {
+  const body = String(text || '').trim();
+  const fence = /^```(?:markdown|md|text)?\s*([\s\S]*?)\s*```$/.exec(body);
+  return fence ? fence[1].trim() : body;
+}
+
+// 从正文首行一级标题取标题；取不到返回空串，由调用方给兜底名。
+function extractDraftTitle(body) {
+  const first = String(body || '').split('\n').find((line) => line.trim());
+  const match = /^#\s+(.+)$/.exec(first || '');
+  return match ? match[1].trim().slice(0, 120) : '';
+}
+
+function draftContext(documents) {
+  const combined = documents
+    .map((doc) => `--- 资料：${doc.filename} ---\n${truncateText(doc.text, CONTEXT_LIMITS.document / Math.max(1, documents.length))}`)
+    .join('\n\n');
+  return truncateText(combined, CONTEXT_LIMITS.folder);
+}
+
+// 功能 8：基于所选参考资料生成一份新文档草稿。返回 { title, body }，不含任何写盘动作。
+async function generateDocument({ prompt, documents }) {
+  if (!prompt || !prompt.trim()) throw new Error('请描述想生成的文档内容');
+  if (!documents?.length) throw new Error('请至少选择一份参考资料');
+
+  const messages = [
+    { role: 'system', content: SYSTEM_PROMPT },
+    { role: 'user', content: `参考资料：\n${draftContext(documents)}\n\n用户要求：${prompt}\n\n请基于以上资料撰写一份新的 Markdown 文档草稿。要求：\n- 直接输出 Markdown 正文（可含一级标题），不要解释写作思路，不要用代码围栏包裹整篇；\n- 保留资料中的关键事实，不确定的内容不要编造；\n- 不要改动或回写参考资料本身。` },
+  ];
+  const raw = await callProvider(messages, { temperature: 0.5 });
+  const body = stripOuterFence(raw);
+  if (!body) throw new Error('AI 未返回可生成的文档内容');
+  const title = extractDraftTitle(body) || prompt.trim().slice(0, 40);
+  return { title: title || '未命名草稿', body: truncateText(body, 59980) };
+}
+
+// 功能 9 三种模式：structure 杂乱记录 → 结构化文档；card 提取关键信息 → 知识卡片；
+// outline 补全缺失章节结构 → 修改提案条目（走既有提案仓库，不直接改原文）。
+const ORGANIZE_DOC_MODES = ['structure', 'card', 'outline'];
+const ORGANIZE_PROMPTS = {
+  structure: `请把以下杂乱记录整理成一份结构化的 Markdown 文档：合并重复条目、梳理层级标题与段落顺序、补全必要的过渡，保留原意与关键事实。直接输出整理后的 Markdown 正文，不要解释整理思路，不要用代码围栏包裹整篇。`,
+  card: `请从以下记录中提取关键信息，生成一张知识卡片（Markdown）：包含卡片标题、核心要点列表、关键术语或数据、待办/备注（如有）。直接输出卡片正文，不要解释，不要用代码围栏包裹整篇。`,
+  // outline 的格式说明复用审阅条目约定（REVIEW_FORMAT_INSTRUCTIONS 在文件后段定义），
+  // 在函数体内拼接，避免模块初始化时进入暂时性死区。
+  outline: null,
+};
+
+async function organizeDocument({ mode, documents }) {
+  if (!ORGANIZE_DOC_MODES.includes(mode)) throw new Error('无效的整理方式');
+  if (!documents?.length) throw new Error('请至少选择一份整理范围');
+
+  const instruction = mode === 'outline'
+    ? `请检查以下记录缺失的章节结构，列出建议补充的章节及其内容要点。\n${REVIEW_FORMAT_INSTRUCTIONS}`
+    : ORGANIZE_PROMPTS[mode];
+  const messages = [
+    { role: 'system', content: SYSTEM_PROMPT },
+    { role: 'user', content: `${instruction}\n\n待整理内容：\n${draftContext(documents)}` },
+  ];
+  const raw = await callProvider(messages, { temperature: 0.3 });
+
+  if (mode === 'outline') {
+    const { parseReviewItems } = await import('./ai/schema.mjs');
+    const items = parseReviewItems(raw);
+    return { items: items || null };
+  }
+
+  const body = stripOuterFence(raw);
+  if (!body) throw new Error('AI 未返回可整理的内容');
+  const title = extractDraftTitle(body) || (mode === 'card' ? '知识卡片' : '整理后文档');
+  return { draft: { title, body: truncateText(body, 59980) } };
+}
+
 function getAvailableActions() {
   return Object.entries(ACTIONS).map(([key, action]) => ({
     key,
@@ -505,6 +586,8 @@ module.exports = {
   reviewDocument,
   analyzeDocument,
   summarizeDocument,
+  generateDocument,
+  organizeDocument,
   getAvailableActions,
   getProviderStatus,
   saveProviderConfig,

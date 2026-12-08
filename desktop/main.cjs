@@ -15,7 +15,7 @@ const { sameDesktopState } = require('./state.cjs');
 const { readJsonFile } = require('./json-store.cjs');
 const ai = require('./ai.cjs');
 const { sanitizeTasks } = require('./ai/task-store.cjs');
-const { validateMultidocQuestion, validateMultidocScope, resolveScopeFolders } = require('./ai/scope.cjs');
+const { validateMultidocQuestion, validateMultidocScope, validateDraftPrompt, validateOrganizeMode, resolveScopeFolders } = require('./ai/scope.cjs');
 
 const MAX_TEXT = files.MAX_BYTES;
 const ENTRY = path.resolve(__dirname, '../web/index.html');
@@ -610,6 +610,62 @@ app.whenReady().then(async () => {
       };
     } catch (error) {
       return { ok: false, message: error.message || '多文档问答失败' };
+    }
+  });
+  // 功能 8：AI 生成新文档草稿。与多文档问答同一套范围解析与白名单复核；
+  // 本通道只把模型产出的草稿文本回渲染层审阅，不写盘、不触碰原文档。
+  ipcMain.handle('ai:generate', async (event, prompt, scope, document, history) => {
+    if (!isTrusted(event)) return { ok: false, message: '不受信任的 AI 请求' };
+    try {
+      const checkedPrompt = validateDraftPrompt(prompt);
+      const checkedScope = validateMultidocScope(scope);
+      const resolved = resolveScopeFolders(checkedScope, sessionState?.folders || []);
+      if (!resolved.ok) return { ok: false, message: resolved.reason };
+      const gathered = await ai.gatherScopeDocuments({
+        scope: checkedScope,
+        folders: resolved.roots,
+        document: typeof document === 'object' && document ? document : null,
+      });
+      if (!gathered.documents.length) return { ok: false, message: '请至少选择一份参考资料' };
+      const draft = await ai.generateDocument({ prompt: checkedPrompt, documents: gathered.documents });
+      return {
+        ok: true,
+        draft,
+        references: gathered.references,
+        report: gathered.report,
+        trace: [],
+        truncated: gathered.report.truncated,
+      };
+    } catch (error) {
+      return { ok: false, message: error.message || 'AI 生成失败' };
+    }
+  });
+  // 功能 9：AI 整理与结构化。structure/card 产出待审阅的新文档草稿；
+  // outline 产出修改提案条目，二者都不直接覆盖原文。
+  ipcMain.handle('ai:organize', async (event, mode, scope, document) => {
+    if (!isTrusted(event)) return { ok: false, message: '不受信任的 AI 请求' };
+    try {
+      const checkedMode = validateOrganizeMode(mode);
+      const checkedScope = validateMultidocScope(scope);
+      const resolved = resolveScopeFolders(checkedScope, sessionState?.folders || []);
+      if (!resolved.ok) return { ok: false, message: resolved.reason };
+      const gathered = await ai.gatherScopeDocuments({
+        scope: checkedScope,
+        folders: resolved.roots,
+        document: typeof document === 'object' && document ? document : null,
+      });
+      if (!gathered.documents.length) return { ok: false, message: '请至少选择一份整理范围' };
+      const result = await ai.organizeDocument({ mode: checkedMode, documents: gathered.documents });
+      return {
+        ok: true,
+        ...result,
+        references: gathered.references,
+        report: gathered.report,
+        trace: [],
+        truncated: gathered.report.truncated,
+      };
+    } catch (error) {
+      return { ok: false, message: error.message || 'AI 整理失败' };
     }
   });
   ipcMain.handle('ai:provider:status', async (event) => { if (!isTrusted(event)) return { ok: false }; return ai.getProviderStatus(); });

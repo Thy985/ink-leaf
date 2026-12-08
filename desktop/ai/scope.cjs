@@ -21,6 +21,10 @@ const MULTIDOC_LIMITS = Object.freeze({
   folderEntryMax: 1024,
 });
 
+// 功能 8（生成新文档）/ 功能 9（整理与结构化）的入参档位，与多文档问答同一量级。
+const DRAFT_PROMPT_MAX = 4000;
+const ORGANIZE_MODES = Object.freeze(['structure', 'card', 'outline']);
+
 // Windows 路径大小写不敏感，且可能带 \\?\ 前缀；与 tools.mjs / workspace.mjs
 // 同一套规范化口径，否则 C:\docs 与 c:/Docs 会被当成两个不同文件夹。
 function normalizeForCompare(target) {
@@ -68,6 +72,20 @@ function validateMultidocScope(value) {
   return out;
 }
 
+// 功能 8：生成请求的用户意图（想写什么）。与问题同档长度，只收非空字符串。
+function validateDraftPrompt(value) {
+  if (typeof value !== 'string' || !value.trim()) throw new Error('请描述想生成的文档内容');
+  const prompt = value.trim();
+  if (prompt.length > DRAFT_PROMPT_MAX) throw new Error('生成要求超过 4000 字限制');
+  return prompt;
+}
+
+// 功能 9：整理模式枚举。只认结构化整理 / 知识卡片 / 章节补全三种，其余形状一律拒绝。
+function validateOrganizeMode(value) {
+  if (typeof value !== 'string' || !ORGANIZE_MODES.includes(value)) throw new Error('无效的整理方式');
+  return value;
+}
+
 // 来源白名单复核：请求的每个文件夹必须命中登记过的已导入文件夹。
 // 命中后返回登记过的规范路径（用登记值，不用请求值）；任一未命中即整体拒绝。
 function resolveScopeFolders(scope, registered) {
@@ -85,8 +103,12 @@ function resolveScopeFolders(scope, registered) {
 
 module.exports = {
   MULTIDOC_LIMITS,
+  DRAFT_PROMPT_MAX,
+  ORGANIZE_MODES,
   validateMultidocQuestion,
   validateMultidocScope,
+  validateDraftPrompt,
+  validateOrganizeMode,
   resolveScopeFolders,
   normalizeForCompare,
 };

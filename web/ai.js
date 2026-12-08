@@ -5,6 +5,7 @@ import { getAgentPanel, setAgentPanel, toggleAgentPanel, rememberedAgentPanel, s
 import { addProposal, setProposalStatus, getProposals, clearProposals, moveProposals, subscribe, planEdits, blockRanges, blocksIn, isValidApplyMode, DEFAULT_APPLY_MODE } from './proposals.js';
 import { createInlineSuggestion, INLINE_MAX_CANDIDATES, INLINE_BATCH_SIZE } from './inline-suggestion.js';
 import { folderOptions, describeScope, parseMentions } from './ai-scope.js';
+import { createDraft } from './drafts.js';
 
 let aiProviderConfigured = false;
 // 最近一次读取到的 Provider 配置（不含 API Key），用于设置面板回填。
@@ -59,7 +60,7 @@ const AI_ACTION_LABELS = {
 };
 
 const AI_HISTORY_LIMIT = 20;
-const AI_BUSY_BUTTONS = ['ai-send', 'ai-review-send', 'ai-analyze-btn', 'ai-summarize-btn'];
+const AI_BUSY_BUTTONS = ['ai-send', 'ai-review-send', 'ai-analyze-btn', 'ai-summarize-btn', 'ai-gen-send', 'ai-org-send'];
 const TASK_STEP_OUTCOMES = new Set(['ok', 'rejected', 'error']);
 // 理解型动作只产出回答，不提供"接受"写入，避免用解释文字覆盖原文。
 const AI_READONLY_ACTIONS = new Set(['explain', 'logic']);
@@ -72,6 +73,9 @@ let aiAnalysisStale = false;
 const ANALYSIS_PLACEHOLDER = '<div class="ai-analysis-placeholder">点击上方按钮分析当前文档</div>';
 // 任务运行时（17C）：同一时间最多一个任务；事件按 taskId + 文档版本双重校验，串台的直接丢弃。
 let aiTask = null; // { id, version, run, waiting, steps, trace, text, timer, startedAt, stepEls: Map }
+// 功能 8 / 9 的待审阅草稿：只在内存里，用户显式保留方式之前不落盘。
+let genDraft = null;
+let orgDraft = null;
 
 // 切换文档时清空问答、审阅、文档分析与待处理提案，避免旧文档的数据串到新文档。
 // docKey 是新文档的键；清掉的是离开的那份文档的提案桶，再切到新桶。
@@ -80,8 +84,15 @@ export function resetAIContext(docKey) {
   aiConversation = [];
   aiProposalSelections.clear();
   clearProposals(aiDocKey);
-  // 任务针对的是旧文档：让它跑完只会把提案写进错误的桶，切文档即中断。
+  // 任务针对的旧文档：让它跑完只会把提案写进错误的桶，切文档即中断。
   cancelAITask('已切换文档，任务已中断');
+  // 待审阅草稿绑定旧文档：切文档即丢弃，不串到新文档。
+  genDraft = null;
+  orgDraft = null;
+  for (const wrap of ['ai-gen-draft', 'ai-org-draft']) {
+    const el = document.getElementById(wrap);
+    if (el) { el.hidden = true; el.replaceChildren(); }
+  }
   if (typeof docKey === 'string' && docKey) aiDocKey = docKey;
   aiAnalysisSnapshot = null;
   aiAnalysisMode = null;
@@ -198,6 +209,8 @@ function createAIPanel() {
     </div>
     <div class="ai-panel-tabs">
       <button type="button" class="ai-tab active" data-tab="chat">问答</button>
+      <button type="button" class="ai-tab" data-tab="generate">生成</button>
+      <button type="button" class="ai-tab" data-tab="organize">整理</button>
       <button type="button" class="ai-tab" data-tab="review">修改审阅</button>
       <button type="button" class="ai-tab" data-tab="task">任务</button>
       <button type="button" class="ai-tab" data-tab="analysis">分析</button>
@@ -215,6 +228,30 @@ function createAIPanel() {
         </div>
         <div class="ai-context-notice" id="ai-context-notice">上下文：当前文档</div>
         <div class="ai-chat-scope" id="ai-chat-scope" role="group" aria-label="问答范围"></div>
+      </div>
+      <div class="ai-tab-page" data-page="generate">
+        <div class="ai-messages" id="ai-gen-messages"></div>
+        <div class="ai-input-row">
+          <input type="text" id="ai-gen-prompt" placeholder="想写什么？如「基于这些笔记整理一份读书笔记」…" aria-label="生成要求">
+          <button type="button" id="ai-gen-send" aria-label="生成草稿">生成</button>
+        </div>
+        <div class="ai-context-notice" id="ai-gen-notice"></div>
+        <div class="ai-chat-scope" id="ai-gen-scope" role="group" aria-label="生成范围"></div>
+        <div class="ai-draft" id="ai-gen-draft" hidden></div>
+      </div>
+      <div class="ai-tab-page" data-page="organize">
+        <div class="ai-messages" id="ai-org-messages"></div>
+        <div class="ai-task-scope" role="group" aria-label="整理方式">
+          <label><input type="radio" name="ai-org-mode" value="structure" checked> 结构化整理</label>
+          <label><input type="radio" name="ai-org-mode" value="card"> 知识卡片</label>
+          <label><input type="radio" name="ai-org-mode" value="outline"> 章节补全（修改提案）</label>
+        </div>
+        <div class="ai-input-row">
+          <button type="button" id="ai-org-send" aria-label="开始整理">整理</button>
+        </div>
+        <div class="ai-context-notice" id="ai-org-notice"></div>
+        <div class="ai-chat-scope" id="ai-org-scope" role="group" aria-label="整理范围"></div>
+        <div class="ai-draft" id="ai-org-draft" hidden></div>
       </div>
       <div class="ai-tab-page" data-page="review">
         <div class="ai-messages" id="ai-review-messages"></div>
@@ -274,6 +311,8 @@ function createAIPanel() {
   panel.querySelector('.agent-collapse').onclick = () => setAgentCollapsed(true);
   panel.querySelector('.agent-expand').onclick = () => setAgentCollapsed(false);
   panel.querySelector('[data-tab="chat"]').onclick = () => switchAITab('chat');
+  panel.querySelector('[data-tab="generate"]').onclick = () => switchAITab('generate');
+  panel.querySelector('[data-tab="organize"]').onclick = () => switchAITab('organize');
   panel.querySelector('[data-tab="review"]').onclick = () => switchAITab('review');
   panel.querySelector('[data-tab="task"]').onclick = () => switchAITab('task');
   panel.querySelector('#ai-task-start').onclick = () => (aiTask ? cancelAITask() : startAITask());
@@ -298,6 +337,9 @@ function createAIPanel() {
   panel.querySelector('#ai-instruction').addEventListener('keydown', (e) => { if (e.key === 'Enter') sendAIReview(); });
   panel.querySelector('#ai-analyze-btn').onclick = () => analyzeDocument();
   panel.querySelector('#ai-summarize-btn').onclick = () => summarizeDocument();
+  panel.querySelector('#ai-gen-send').onclick = () => sendAIGenerate();
+  panel.querySelector('#ai-gen-prompt').addEventListener('keydown', (e) => { if (e.key === 'Enter') sendAIGenerate(); });
+  panel.querySelector('#ai-org-send').onclick = () => sendAIOrganize();
   panel.querySelector('#ai-apply-mode-toggle').onclick = () => {
     setApplyMode(applyMode === 'auto' ? 'manual' : 'auto');
   };
@@ -480,8 +522,14 @@ function renderApplyModeControl() {
 let aiWorkspace = null;
 
 function selectedChatScope() {
-  const current = document.getElementById('ai-chat-scope-doc')?.checked !== false;
-  const folders = Array.from(document.querySelectorAll('.ai-chat-scope-folder:checked')).map((el) => el.value);
+  return selectedScope('ai-chat-scope-doc', 'ai-chat-scope-folder');
+}
+
+// 通用范围读取：当前文档开关 + 勾选的已导入文件夹标识。三个页面（问答 / 生成 / 整理）
+// 共用同一形状，选项只来自 aiWorkspace 白名单，渲染层不发任意路径。
+function selectedScope(docId, folderClass) {
+  const current = document.getElementById(docId)?.checked !== false;
+  const folders = Array.from(document.querySelectorAll(`.${folderClass}:checked`)).map((el) => el.value);
   return { document: current, folders };
 }
 
@@ -491,6 +539,25 @@ function refreshChatScopeNotice() {
   notice.textContent = describeScope(selectedChatScope(), aiWorkspace, aiContextLimits);
 }
 
+// 把已导入文件夹选项渲染进指定范围组；notice 文案随勾选实时刷新。
+function renderScopeOptions(wrap, { docId, folderClass, noticeId, getScope }) {
+  wrap.replaceChildren();
+  const docLabel = document.createElement('label');
+  docLabel.innerHTML = `<input type="checkbox" id="${docId}" checked> 当前文档`;
+  wrap.append(docLabel);
+  for (const option of folderOptions(aiWorkspace)) {
+    const label = document.createElement('label');
+    label.innerHTML = `<input type="checkbox" class="${folderClass}" value="${escapeAttr(option.root)}"> ${escapeHtml(option.name)}`;
+    wrap.append(label);
+  }
+  const refresh = () => {
+    const notice = document.getElementById(noticeId);
+    if (notice) notice.textContent = describeScope(getScope(), aiWorkspace, aiContextLimits);
+  };
+  wrap.addEventListener('change', refresh);
+  refresh();
+}
+
 async function loadChatScopeOptions() {
   const wrap = document.getElementById('ai-chat-scope');
   if (!wrap) return;
@@ -498,17 +565,12 @@ async function loadChatScopeOptions() {
     const result = await window.desktop?.ai?.workspace?.();
     aiWorkspace = result?.workspace || null;
   } catch { aiWorkspace = null; }
-  wrap.replaceChildren();
-  const docLabel = document.createElement('label');
-  docLabel.innerHTML = '<input type="checkbox" id="ai-chat-scope-doc" checked> 当前文档';
-  wrap.append(docLabel);
-  for (const option of folderOptions(aiWorkspace)) {
-    const label = document.createElement('label');
-    label.innerHTML = `<input type="checkbox" class="ai-chat-scope-folder" value="${escapeAttr(option.root)}"> ${escapeHtml(option.name)}`;
-    wrap.append(label);
-  }
-  wrap.addEventListener('change', refreshChatScopeNotice);
-  refreshChatScopeNotice();
+  renderScopeOptions(wrap, { docId: 'ai-chat-scope-doc', folderClass: 'ai-chat-scope-folder', noticeId: 'ai-context-notice', getScope: selectedChatScope });
+  // 生成 / 整理页共用同一份白名单选项，不必再请求一次工作区索引。
+  const genWrap = document.getElementById('ai-gen-scope');
+  if (genWrap) renderScopeOptions(genWrap, { docId: 'ai-gen-scope-doc', folderClass: 'ai-gen-scope-folder', noticeId: 'ai-gen-notice', getScope: () => selectedScope('ai-gen-scope-doc', 'ai-gen-scope-folder') });
+  const orgWrap = document.getElementById('ai-org-scope');
+  if (orgWrap) renderScopeOptions(orgWrap, { docId: 'ai-org-scope-doc', folderClass: 'ai-org-scope-folder', noticeId: 'ai-org-notice', getScope: () => selectedScope('ai-org-scope-doc', 'ai-org-scope-folder') });
 }
 
 function updateAIUI() {
@@ -1093,6 +1155,152 @@ async function sendAIReview() {
     }
   } catch (error) {
     addAIMessage(container, 'error', friendlyError(error, 'AI 审阅失败'));
+  } finally {
+    pending?.remove();
+    setAIBusy(false);
+  }
+}
+
+// 草稿审阅卡：标题、正文预览与保留方式动作。草稿在此之前不落盘，原文档不被触碰。
+function renderDraftCard(wrap, draft, actions) {
+  wrap.replaceChildren();
+  wrap.hidden = false;
+  const head = document.createElement('div');
+  head.className = 'ai-draft-head';
+  const title = document.createElement('div');
+  title.className = 'ai-draft-title';
+  title.textContent = draft.title;
+  const meta = document.createElement('div');
+  meta.className = 'ai-draft-meta';
+  meta.textContent = '草稿尚未保存，不会改动原文档；审阅后请选择保留方式。';
+  head.append(title, meta);
+  const body = document.createElement('div');
+  body.className = 'ai-draft-body';
+  body.textContent = draft.body;
+  const row = document.createElement('div');
+  row.className = 'ai-draft-actions';
+  const openBtn = document.createElement('button');
+  openBtn.type = 'button';
+  openBtn.className = 'ai-analysis-btn';
+  openBtn.textContent = '在新页打开';
+  openBtn.onclick = actions.onOpen;
+  const saveBtn = document.createElement('button');
+  saveBtn.type = 'button';
+  saveBtn.className = 'ai-analysis-btn';
+  saveBtn.textContent = '保存为新文档';
+  saveBtn.onclick = actions.onSave;
+  const discardBtn = document.createElement('button');
+  discardBtn.type = 'button';
+  discardBtn.className = 'ai-analysis-btn';
+  discardBtn.textContent = '丢弃';
+  discardBtn.onclick = actions.onDiscard;
+  row.append(openBtn, saveBtn, discardBtn);
+  wrap.append(head, body, row);
+}
+
+// 把草稿载入一个新页：先走既有 new 文档流程（桌面端带未保存修改检查），再经既有
+// 安装入口把草稿放进干净缓冲区。此步不写盘。
+async function openDraftInNewDocument(draft) {
+  if (!draft) return;
+  if (window.desktop) {
+    const result = await window.inkstoneRunDesktop('new');
+    if (result && result.canceled) return;
+  }
+  window.inkstoneInstallNativeDocument({ text: draft.body, filename: draft.filename, savedText: draft.body }, 'new');
+  toast('草稿已载入新页；保存时另存为独立 .md，原文档未改动');
+}
+
+// 保存为新文档：载入新页后只调既有保存入口。未命名文档在桌面端弹另存为，
+// 写盘复用原子替换（临时文件 + 改名，保留 BOM/CRLF，≤10MB），不新增写通道。
+async function saveDraftAsNewDocument(draft) {
+  if (!draft) return;
+  await openDraftInNewDocument(draft);
+  await window.inkstoneRunDesktop('save');
+}
+
+function discardDraft(wrap, which) {
+  if (which === 'gen') genDraft = null;
+  else orgDraft = null;
+  wrap.hidden = true;
+  wrap.replaceChildren();
+}
+
+// 功能 8：基于所选参考资料生成新文档草稿。结果先进审阅卡，不自动写盘。
+async function sendAIGenerate() {
+  const input = document.getElementById('ai-gen-prompt');
+  const prompt = input?.value.trim();
+  if (!prompt || aiBusy) return;
+  if (!aiProviderConfigured) { toast('请先配置 AI 服务'); return; }
+  setAIBusy(true);
+  const container = document.getElementById('ai-gen-messages');
+  addAIMessage(container, 'user', prompt);
+  input.value = '';
+  const pending = addAILoading(container, '正在生成草稿…');
+  const version = aiContextVersion;
+  try {
+    const scope = selectedScope('ai-gen-scope-doc', 'ai-gen-scope-folder');
+    const currentDoc = scope.document ? { text: getText(), filename: getFilename() } : null;
+    const result = await window.desktop.ai.generate(prompt, scope, currentDoc, aiConversation);
+    if (version !== aiContextVersion) return;
+    if (!result.ok) throw new Error(result.message || 'AI 生成失败');
+    genDraft = createDraft({
+      kind: 'generate',
+      title: result.draft.title,
+      body: result.draft.body,
+      source: { filename: getFilename() },
+      scopeNotice: describeScope(scope, aiWorkspace, aiContextLimits),
+    });
+    renderDraftCard(document.getElementById('ai-gen-draft'), genDraft, {
+      onOpen: () => openDraftInNewDocument(genDraft),
+      onSave: () => saveDraftAsNewDocument(genDraft),
+      onDiscard: () => discardDraft(document.getElementById('ai-gen-draft'), 'gen'),
+    });
+    if (Array.isArray(result.references) && result.references.length) addAIReferences(container, result.references);
+  } catch (error) {
+    addAIMessage(container, 'error', friendlyError(error, 'AI 生成失败'));
+  } finally {
+    pending?.remove();
+    setAIBusy(false);
+  }
+}
+
+// 功能 9：整理与结构化。structure/card 产出待审阅新文档草稿；outline 产出修改提案条目。
+async function sendAIOrganize() {
+  if (aiBusy) return;
+  if (!aiProviderConfigured) { toast('请先配置 AI 服务'); return; }
+  const mode = document.querySelector('input[name="ai-org-mode"]:checked')?.value || 'structure';
+  setAIBusy(true);
+  const container = document.getElementById('ai-org-messages');
+  const pending = addAILoading(container, '正在整理…');
+  const version = aiContextVersion;
+  try {
+    const scope = selectedScope('ai-org-scope-doc', 'ai-org-scope-folder');
+    const currentDoc = scope.document ? { text: getText(), filename: getFilename() } : null;
+    const result = await window.desktop.ai.organize(mode, scope, currentDoc);
+    if (version !== aiContextVersion) return;
+    if (!result.ok) throw new Error(result.message || 'AI 整理失败');
+    if (mode === 'outline') {
+      const items = Array.isArray(result.items) ? result.items : [];
+      if (items.length) renderReviewItems(container, items, { source: 'review', labelPrefix: '整理建议' });
+      else addAIMessage(container, 'assistant', '这次没有提出章节补充建议。');
+    } else {
+      if (!result.draft) throw new Error('AI 未返回可整理的内容');
+      orgDraft = createDraft({
+        kind: 'organize',
+        mode,
+        title: result.draft.title,
+        body: result.draft.body,
+        source: { filename: getFilename() },
+        scopeNotice: describeScope(scope, aiWorkspace, aiContextLimits),
+      });
+      renderDraftCard(document.getElementById('ai-org-draft'), orgDraft, {
+        onOpen: () => openDraftInNewDocument(orgDraft),
+        onSave: () => saveDraftAsNewDocument(orgDraft),
+        onDiscard: () => discardDraft(document.getElementById('ai-org-draft'), 'org'),
+      });
+    }
+  } catch (error) {
+    addAIMessage(container, 'error', friendlyError(error, 'AI 整理失败'));
   } finally {
     pending?.remove();
     setAIBusy(false);
@@ -2215,14 +2423,16 @@ function addProposalsFromItems(items, { source, actionKey, labelPrefix, onlyInDo
 
 // 结构化审阅：每条建议单独展示，用户能看清「改哪、怎么改、为什么」。
 // 注意：这里只展示，**不写入文档**——是否采纳仍由用户决定（AGENTS.md 最高原则 3）。
-function renderReviewItems(container, items) {
+function renderReviewItems(container, items, options = {}) {
   if (!container) return;
+  const source = options.source === 'review' || options.source === 'task' ? options.source : 'review';
+  const labelPrefix = typeof options.labelPrefix === 'string' && options.labelPrefix ? options.labelPrefix : '审阅建议';
   const rest = [];
   const ids = [];
   for (const item of items) {
     // 带原文与建议的条目是修改方案：进提案仓库，由 renderProposalCards 渲染成可勾选的变更块。
     if (item.original && item.suggested) {
-      const result = addProposalsFromItems([item], { source: 'review', actionKey: 'review', labelPrefix: '审阅建议' });
+      const result = addProposalsFromItems([item], { source, actionKey: 'review', labelPrefix });
       ids.push(...result.ids);
     } else rest.push(item);
   }
