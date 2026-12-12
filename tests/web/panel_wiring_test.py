@@ -124,7 +124,9 @@ cases = []
 server = wait_server()
 try:
     with sync_playwright() as p:
-        browser = p.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH", "/usr/local/bin/chromium"))
+        # 未设置 CHROMIUM_PATH 时必须传 None，让 Playwright 用自己安装的浏览器；
+        # 写死 /usr/local/bin/chromium 会让 GitHub runner 上的本套件直接起不来。
+        browser = p.chromium.launch(executable_path=os.environ.get("CHROMIUM_PATH"))
         try:
             context = browser.new_context(viewport=WIDE)
             page = context.new_page()
