@@ -52,7 +52,9 @@ async function reset(page) {
 (async () => {
   const server = await serve();
   const base = `http://127.0.0.1:${server.address().port}/`;
-  const browser = await chromium.launch();
+  // 与 tests/web/*.py 同口径：允许用 CHROMIUM_PATH 指向本机已装的 Chromium，
+  // 否则在没跑过 `npx playwright install` 的机器上这条门禁根本起不来（假红）。
+  const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
   const page = await (await browser.newContext({ viewport: { width: 1440, height: 900 } })).newPage();
   await page.goto(base, { waitUntil: 'networkidle' });
   await page.waitForTimeout(400);

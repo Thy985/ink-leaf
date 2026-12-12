@@ -6,9 +6,17 @@ export const PROPOSAL_STATUS = ['pending', 'selected', 'applied', 'rejected'];
 const TERMINAL = new Set(['applied', 'rejected']);
 const NEXT = { pending: 'selected', selected: 'pending' };
 
-// 权限模式预留：本期恒为 manual，「自动应用」只是把 pending→applied 的触发者从点击换成事件，
-// 协议与数据结构不变。这不是一条旁路——写工具能力本期不开。
-export const APPLY_MODE = 'manual';
+// 权限模式（17A 决策：成果形态是权限模式而非禁令）：
+// - manual（默认）：提案只进仓库，用户逐条确认后才进入文档；
+// - auto（默认关闭，只能由用户在面板里显式开启）：提案生成后立即走同一套编辑器流水线
+//   （planEdits → applyEditsToText → inkstoneReplaceRanges，一次撤销项），天然可撤销。
+// auto 不绕过流水线、不开写工具通道；这里只定义枚举与校验，状态持久化在 ai.js（localStorage）。
+export const APPLY_MODES = Object.freeze(['manual', 'auto']);
+export const DEFAULT_APPLY_MODE = 'manual';
+
+export function isValidApplyMode(value) {
+  return APPLY_MODES.includes(value);
+}
 
 // docKey → (id → Proposal)。按文档分桶，离开文档时整桶清空（与切文档清空问答的行为一致）。
 const store = new Map();
@@ -37,6 +45,8 @@ export function addProposal(docKey, proposal) {
     original: Object.freeze({ text: proposal.original.text, start: proposal.original.start ?? -1, end: proposal.original.end ?? -1 }),
     suggested: proposal.suggested,
     reason: typeof proposal.reason === 'string' ? proposal.reason : '',
+    // 审阅条目的位置描述（如「第 3 段」「## 标题下」）；选区提案没有位置，留空。
+    position: typeof proposal.position === 'string' ? proposal.position.slice(0, 200) : '',
     status: 'pending',
     createdAt: Number.isFinite(proposal.createdAt) ? proposal.createdAt : Date.now(),
   });
