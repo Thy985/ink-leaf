@@ -1453,7 +1453,11 @@ async function openDraftInNewDocument(draft) {
   if (!draft) return false;
   if (window.desktop) {
     const result = await window.inkstoneRunDesktop('new');
-    if (result && result.canceled) return false;
+    // 第三态：runDesktop 在 desktopBusy / 输入法组词 / perform 抛错时返回 undefined，
+    // 不是 {canceled:true}。这些同样是一条中止的链路——若继续往下走，草稿会顶掉原缓冲区
+    // 并清空 undo/redo，而界面提示恰恰是「你的内容仍保留在编辑器中」。宁可不动，
+    // 也不要在没拿到明确成功应答时替换用户的文档。
+    if (!result || result.canceled) return false;
   }
   window.inkstoneInstallNativeDocument({ text: draft.body, filename: draft.filename, savedText: draft.body }, 'new');
   toast('草稿已载入新页；保存时另存为独立 .md，原文档未改动');

@@ -194,6 +194,31 @@ try:
             cases.append("G5 保存为新文档遇取消：中止链路，无 save/saveAs 写盘，原文档正文保留")
             context.close()
 
+            # G6 runDesktop 第三态：desktopBusy / 输入法组词 / perform 抛错时返回 undefined，
+            # 而不是 {canceled:true}。守卫必须同样中止——否则草稿会顶掉原缓冲区并清空
+            # undo/redo，但提示仍说「你的内容仍保留在编辑器中」。
+            context, page, errors = boot(browser)
+            page.evaluate(r"""() => { window.__fakeAI.generate = { ok: true, draft: { title: '读书笔记', body: '# 读书笔记\n## 第一章\n草稿正文，待审阅。' }, references: [] }; }""")
+            open_panel(page, "generate")
+            page.locator("#ai-gen-prompt").fill("写读书笔记")
+            page.locator("#ai-gen-send").click()
+            for _ in range(100):
+                if state(page)["genDraftBody"]:
+                    break
+                page.wait_for_timeout(50)
+            # new 返回 undefined：模拟忙 / 组词 / 异常这三条不返回对象的路径。
+            page.evaluate(r"""() => { window.__fakeAI.performReply = (action) => action === 'new' ? undefined : { ok: false, action }; }""")
+            page.locator("#ai-gen-draft .ai-draft-actions button:nth-child(2)").click()
+            page.wait_for_timeout(300)
+            s = state(page)
+            actions = [c["action"] for c in s["perform"] if c["action"] != "restore"]
+            assert actions == ["new"], s
+            assert s["perform"][-1].get("reply") is None, s
+            assert not any(c["action"] in ("save", "saveAs") for c in s["perform"]), s
+            assert _ink_md(page) == DOC, s
+            cases.append("G6 保存为新文档遇 runDesktop 第三态（undefined）：同样中止，不替换正文、不写盘")
+            context.close()
+
             # O1 章节补全：整理结果进既有提案仓库，正文不变，由用户逐条确认。
             context, page, errors = boot(browser)
             page.evaluate(r"""() => { window.__fakeAI.organize = { ok: true, items: [
