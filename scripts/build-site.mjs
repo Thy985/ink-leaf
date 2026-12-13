@@ -22,6 +22,10 @@ const RUNTIME_FILES = [
   'folder-panel-state.js',
   'agent-panel-state.js',
   'proposals.js',
+  'inline-suggestion.js',
+  'editor-extras.js',
+  'ai-scope.js',
+  'drafts.js',
   'version.js',
 ];
 

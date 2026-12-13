@@ -102,3 +102,27 @@ test('moveProposals：改键时整桶搬走，目标桶被替换，空桶不通�
   assert.deepEqual(getProposals('new.md').map((p) => [p.id, p.status]), [['m1', 'selected'], ['m2', 'pending']], '状态随桶保留');
   off();
 });
+
+test('权限模式：枚举只认 manual/auto，默认 manual', async () => {
+  const { isValidApplyMode, APPLY_MODES, DEFAULT_APPLY_MODE } = await import('../web/proposals.js');
+  assert.deepEqual([...APPLY_MODES], ['manual', 'auto']);
+  assert.equal(DEFAULT_APPLY_MODE, 'manual');
+  assert.equal(isValidApplyMode('manual'), true);
+  assert.equal(isValidApplyMode('auto'), true);
+  assert.equal(isValidApplyMode('ban'), false);
+  assert.equal(isValidApplyMode(''), false);
+  assert.equal(isValidApplyMode(null), false);
+  assert.equal(isValidApplyMode(undefined), false);
+});
+
+test('提案记录：position 字段落库，缺省为空字符串并冻结', async () => {
+  const { addProposal, getProposals, clearProposals } = await import('../web/proposals.js');
+  const base = { source: 'review', actionKey: 'review', label: '审阅建议 1', original: { text: '原文', start: 0, end: 2 }, suggested: '改后', reason: '理由' };
+  clearProposals('pos.md');
+  addProposal('pos.md', { ...base, id: 'r_1', position: '## 标题下 · 第 3 段', createdAt: 1 });
+  addProposal('pos.md', { ...base, id: 'r_2', createdAt: 2 });
+  const [p1, p2] = getProposals('pos.md');
+  assert.equal(p1.position, '## 标题下 · 第 3 段');
+  assert.equal(p2.position, '');
+  assert.equal(Object.isFrozen(p1), true, '记录冻结');
+});

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+  墨页应用图标 · 纯文本 SVG 起点稿（未接入打包）。
+  本轮推送通道不支持二进制产物：.ico/.icns/.png 均未生成，package.json 的 build 配置
+  也未引用本文件。后续维护者拍板后，需由设计/构建流程从本稿导出
+  Windows .ico（16/24/32/48/64/256）与各平台位图，并回填 electron-builder 配置。
+  配色取自 web/styles.css 既有变量：--accent #526b52，纸面 #fffefa。
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
+  <rect width="512" height="512" rx="112" fill="#526b52"/>
+  <!-- 书页 + 一叶墨色：左上折角为纸面，右下叶片为墨绿反白 -->
+  <path d="M150 120 h176 a32 32 0 0 1 32 32 v208 a32 32 0 0 1 -32 32 h-176 a32 32 0 0 1 -32 -32 v-208 a32 32 0 0 1 32 -32 z"
+        fill="#fffefa" opacity="0.95"/>
+  <path d="M300 250 c44 10 72 42 76 84 -42 4 -76 -20 -92 -60 z" fill="#526b52"/>
+  <path d="M170 172 h120 M170 216 h96 M170 260 h72" stroke="#526b52" stroke-width="16" stroke-linecap="round" opacity="0.55"/>
+</svg>

@@ -68,6 +68,60 @@ function validLinkQuery(value) {
   }
   return out;
 }
+// 多文档问答（功能 7）：问题 ≤4000；范围只认当前文档布尔 + 已导入文件夹标识数组。
+// 形状口径与 desktop/ai/scope.cjs 的 validateMultidocQuestion / validateMultidocScope
+// 一致，两处结论由 tests/scope.test.cjs 的一致性用例锁定。文件夹是否已导入由主进程白名单复核。
+const MULTIDOC_FOLDERS_MAX = 50;
+const MULTIDOC_FOLDER_ENTRY_MAX = 1024;
+function validMultidocQuestion(value) {
+  if (typeof value !== 'string' || !value.trim()) throw new Error('请输入问题');
+  const question = value.trim();
+  if (question.length > 4000) throw new Error('问题超过 4000 字限制');
+  return question;
+}
+function validMultidocScope(value) {
+  if (value === undefined || value === null) throw new Error('请选择问答范围');
+  if (typeof value !== 'object' || Array.isArray(value)) throw new Error('无效的问答范围');
+  const out = { document: false, folders: [] };
+  for (const key of Object.keys(value)) {
+    if (key === 'document') {
+      if (typeof value.document !== 'boolean') throw new Error('无效的问答范围');
+      out.document = value.document;
+    } else if (key === 'folders') {
+      if (!Array.isArray(value.folders)) throw new Error('无效的问答范围');
+      if (value.folders.length > MULTIDOC_FOLDERS_MAX) throw new Error('选择的文件夹数量过多');
+      const seen = new Set();
+      out.folders = [];
+      for (const entry of value.folders) {
+        if (typeof entry !== 'string' || !entry.trim()) throw new Error('无效的问答范围');
+        if (entry.length > MULTIDOC_FOLDER_ENTRY_MAX) throw new Error('文件夹标识过长');
+        const trimmed = entry.trim();
+        if (seen.has(trimmed)) continue;
+        seen.add(trimmed);
+        out.folders.push(trimmed);
+      }
+    } else {
+      throw new Error('无效的问答范围');
+    }
+  }
+  if (!out.document && out.folders.length === 0) throw new Error('请至少选择一个问答范围');
+  return out;
+}
+// 功能 8 / 9：生成要求与整理模式。形状口径与 desktop/ai/scope.cjs 的
+// validateDraftPrompt / validateOrganizeMode 一致，两处结论由 tests/scope.test.cjs
+// 的一致性用例锁定。范围复用 validMultidocScope（当前文档 + 已导入文件夹，同一意图）。
+const DRAFT_PROMPT_MAX = 4000;
+const ORGANIZE_MODES = ['structure', 'card', 'outline'];
+function validDraftPrompt(value) {
+  if (typeof value !== 'string' || !value.trim()) throw new Error('请描述想生成的文档内容');
+  const prompt = value.trim();
+  if (prompt.length > DRAFT_PROMPT_MAX) throw new Error('生成要求超过 4000 字限制');
+  return prompt;
+}
+function validOrganizeMode(value) {
+  if (typeof value !== 'string' || !ORGANIZE_MODES.includes(value)) throw new Error('无效的整理方式');
+  return value;
+}
 function validSearchQuery(value) {
   if (typeof value !== 'string' || !value.trim()) throw new Error('请输入搜索关键词');
   if (value.length > 200) throw new Error('搜索关键词过长');
@@ -268,6 +322,22 @@ contextBridge.exposeInMainWorld('desktop', Object.freeze({
     actions() { return ipcRenderer.invoke('ai:actions'); },
     selection(action, selectionText, document) { return ipcRenderer.invoke('ai:selection', validAiAction(action), validAiText(selectionText, 8000), validAiDocument(document)); },
     document(question, document, history) { return ipcRenderer.invoke('ai:document', validAiText(question, 4000), validAiDocument(document), validAiHistory(history)); },
+    // 功能 7：多文档检索与问答。范围由用户显式勾选（当前文档 / 已导入文件夹），
+    // 渲染层不指定任意路径；文件夹是否在白名单由主进程复核。
+    // 说明：多文档问答 / 生成草稿都是单轮入口，后端消息组不含历史轮次；这里不接 history，
+    // 避免死参伪装成已接线。多轮上下文目前只走单文档问答通道（document 带 history）。
+    multidoc(question, scope, document) {
+      return ipcRenderer.invoke('ai:multidoc', validMultidocQuestion(question), validMultidocScope(scope), document ? validAiDocument(document) : null);
+    },
+    // 功能 8：基于所选范围的资料生成新文档草稿。结果只回渲染层审阅，不落盘；
+    // 范围校验与多文档问答同一口径，文件夹是否在白名单由主进程复核。
+    generate(prompt, scope, document) {
+      return ipcRenderer.invoke('ai:generate', validDraftPrompt(prompt), validMultidocScope(scope), document ? validAiDocument(document) : null);
+    },
+    // 功能 9：整理与结构化。structure/card 产出新文档草稿；outline 产出修改提案条目。
+    organize(mode, scope, document) {
+      return ipcRenderer.invoke('ai:organize', validOrganizeMode(mode), validMultidocScope(scope), document ? validAiDocument(document) : null);
+    },
     review(instruction, document) { return ipcRenderer.invoke('ai:review', validAiText(instruction, 4000), validAiDocument(document)); },
     analyze(document) { return ipcRenderer.invoke('ai:analyze', validAiDocument(document)); },
     summarize(document) { return ipcRenderer.invoke('ai:summarize', validAiDocument(document)); },

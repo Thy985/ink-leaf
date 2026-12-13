@@ -199,7 +199,7 @@ AI 时代值得重新思考的不是「Markdown 编辑器还缺什么功能」�
 
 让 AI 理解文档集合，能够跨文档检索、生成、修改和创建文档。这是墨页从「编辑器」走向「写作工作空间」的关键一步。
 
-**状态**：功能 7 部分实现（`desktop/ai.cjs` 已有 `askMultiDocument`，但未经 `preload.cjs` 暴露，界面未接）；功能 8、9 未实现。
+**状态**：功能 7 已在 v0.15 任务层包桥接落地——独立通道 `ai:multidoc` + preload / 主进程双口径校验（`desktop/ai/scope.cjs`，一致性单测 `tests/scope.test.cjs`）+ 渲染层显式范围勾选与发送前范围说明（`web/ai-scope.js`、`web/ai.js`）+ 大集合截断（`desktop/ai.cjs` `gatherScopeDocuments`）+ 引用一键定位（`web/ai.js` `addAIReferences`）；契约 `tests/web/task_layer_test.py` L1–L4。功能 8（AI 生成新文档）、功能 9（AI 整理与结构化）**已随 v0.15 合并落地**：独立通道 `ai:generate` / `ai:organize`（`desktop/main.cjs`），草稿数据层 `web/drafts.js`，审阅卡三动作（在新页打开 / 保存为新文档 / 丢弃）在 `web/ai.js`，契约 `tests/web/gen_organize_test.py` G1–G4、O1–O2；实施记录见 `docs/superpowers/plans/2026-12-08-gen-organize.md`。
 **验收标准（补充）**：多文档问答必须由用户显式勾选文档/文件夹，并在发送前显示本次上下文范围；引用可定位到具体文档与段落；生成的文档另存为独立 `.md`，不覆盖原文。
 
 ### 功能 7：多文档检索与问答
@@ -222,9 +222,11 @@ AI 时代值得重新思考的不是「Markdown 编辑器还缺什么功能」�
 - 基于当前文档或指定资料，生成新文档草稿
 - 用户审阅后决定是否保留、修改或合并
 
-**改动**：`desktop/ai.cjs`（文档创建 IPC）。
+**状态**：已实现（v0.15，工作包 `v015/gen-organize`）。
 
-**边界**：生成的新文档保存为独立 `.md` 文件，不覆盖原文档。
+**改动**：`desktop/main.cjs` `ai:generate` 通道（范围复核 → `gatherScopeDocuments` → `ai.generateDocument`，主进程不落盘）；`desktop/ai.cjs` `generateDocument`；草稿数据层 `web/drafts.js`；审阅卡与「在新页打开 / 保存为新文档 / 丢弃」动作在 `web/ai.js`。契约 `tests/web/gen_organize_test.py` G1–G4；实施记录 `docs/superpowers/plans/2026-12-08-gen-organize.md`。
+
+**边界**：生成的新文档保存为独立 `.md` 文件，不覆盖原文档；草稿先进审阅卡，不自动写盘。
 
 ### 功能 9：AI 整理与结构化
 
@@ -233,7 +235,9 @@ AI 时代值得重新思考的不是「Markdown 编辑器还缺什么功能」�
 - 提取关键信息生成知识卡片
 - 自动补全缺失的章节结构
 
-**改动**：`desktop/ai.cjs`、`web/ai/`。
+**状态**：已实现（v0.15，工作包 `v015/gen-organize`）。
+
+**改动**：`desktop/main.cjs` `ai:organize` 通道（`structure` / `card` 出草稿，`outline` 出修改提案条目）；`desktop/ai.cjs` `organizeDocument`；`web/ai.js` 整理页签与草稿卡 / 提案仓库。契约 `tests/web/gen_organize_test.py` O1–O2；实施记录 `docs/superpowers/plans/2026-12-08-gen-organize.md`。
 
 **边界**：整理结果作为新文档或修改提案，不直接覆盖原文。
 
@@ -558,6 +562,63 @@ AI 时代值得重新思考的不是「Markdown 编辑器还缺什么功能」�
 **切片 3 变异测试（`test-results/mutation_check_slice3.py`，不入库）**：首轮 M10（宽度不 clamp）**未被抓住**——原 C11 只拖 70px，两端都没越界，prove 不了 clamp 存在。补「拖到越上界 → 560、越下界 → 403」后 6/6 全红。这是第二次由变异测试救回的断言空转（切片 2 的 M6/M7 是第一次）。
 
 **切片 3 门禁**：`npm run check` 通过；`npm test` 285/285；`tests/web` 25/25（`console_mode_test` 13 条）；`test:desktop` 45/45。
+
+### 条目 27：双形态 · 阶段 L2 行内建议卡（P1，2026-12-06 实施）
+
+**来源**：spec 第 2.1 / 2.2 节（三层交互与三条调研修正）、设计稿第 855–922 行；计划 `docs/superpowers/plans/2026-12-06-stage-l2-inline-suggestion.md`。
+
+**背景**：L1 浮条负责「快」、L3 面板负责「多与久」，中间缺一层原地预览——点了「改写」，结果直接落进右侧面板，视线被强制拽走，文档区只剩一块高亮，这是「点改写就别扭」的根因。L2 补的就是这一层：不改形态、不改停靠，只在选区旁边给一张能当场决断的卡。
+
+**决策（2026-12-06）**：
+
+- **候选集用「追加式」，不是「一次三条」**。主进程 `ai.selection` 一次只返回一条 proposal；要一次给三条只有「改协议让模型吐数组」或「并发三次」两条路，两条都不划算。改为首次 1 条（`1/1` 时不显示切换器）、「换一版」追加为新候选、`‹ 2/3 ›` 回看、最多留 3 条——设计稿的真实价值是「重抽不丢上一版」，这样成本仍是 1 次调用就拿到了。
+- **候选不落库，采纳那一刻才成提案**。`inlineState.items` 只在内存，L2 期间正文没有 `data-proposal` 标记（那是仓库快照画的）——这是**有意**的：为了转场高亮先把候选塞进仓库，spec「L2 是瞬时浮层」那条约束第一步就破了。
+- **视图与动作分离**：新文件 `web/inline-suggestion.js` 只管 DOM、定位、键盘与关闭，动作全部由 `ai.js` 注入回调。理由是定位算法要能被单独走查（三种落位 + 夹取 + 重排都在一个纯几何函数里）。
+- **三种落位**：右侧页边距 → 选区下方 → 选区上方，`position:fixed` 用视口坐标（锚点是 `range.getBoundingClientRect()`）。不做「正上方」首选——那是 Grammarly 被投诉最多的位置（spec 2.2 第 3 条）。
+- **Esc 用 capture 阶段**抢在 app.js 的 document keydown 之前并 `stopPropagation`：卡片开着时只关卡片，不连带退出沉浸态。
+- **升级入口**：卡片底部「在面板中查看」走既有 `addProposal` + `focusProposal`，与面板自己的「接受」完全同一条写入路径；后端返回的 `proposal.id` 沿用，不另造 id。
+- **顺手修掉 L1 的两个既有缺陷**：浮条是 `position:fixed` 却传了 `rect.bottom + window.scrollY`（编辑器内部滚动不改 `window.scrollY`，短文档上恰好一直是对的）；选区在容器底部时浮条整条落到视口外、按钮点不到。改为传视口坐标并两端夹取。
+- **切文档即失效**：候选绑定的是旧文档的选区偏移，`resetAIContext` 里连同 `hideSelectionToolbar()` 一起 `dismissInline()`；另外用户在正文里重新选了**不同文字**时也关掉旧卡——否则它正好盖住新浮条，点不动。只比文本不比偏移：点卡片按钮会让选区塌缩成空，不会误判。
+
+**实施**：
+
+- `web/inline-suggestion.js`（新）：`createInlineSuggestion({scroller,onPrev,onNext,onAccept,onIgnore,onRegenerate,onOpenPanel})` → `{show,update,hide,isOpen,reposition,view}`；`data-place` 三态；`requestAnimationFrame` 合批重排；capture Esc；外部 pointerdown 关闭；滚动跟随；`is-readonly` 只读样式分支。
+- `web/ai.js`：`runAISelection` 不再 `toggleAIPanel(true)`；只读动作走气泡；`inlineState / inlineCard / lastSelectionRect`；`inlineAnchor / ensureInlineCard / renderInline / stepInline / dismissInline / acceptInline / regenerateInline / openInlineInPanel / inlineProposalId`；`showSelectionToolbar` 坐标系修正与夹取。
+- `web/styles.css`：`.inline-suggestion` 全套（头部 / 候选切换器 / 原文 / 建议 / 动作行 / 只读 / ≤640 通栏）。
+- `package.json`：`check` 覆盖新文件；`tests/web/proposals_test.py` 的 V5 / V8 与 `tests/desktop-e2e.cjs` 的 R1 按新入口迁移（改写后经「在面板中查看」入库，核心断言不变）。
+
+**验收**：`tests/web/inline_suggestion_test.py` I1–I7——I1 改写留在原地（面板不开、四个动作齐全、候选阶段 `markers==0`）、I2 换一版追加 + 回看 + 上限 3、I3 采纳写入正文 + 无残留卡 + Ctrl+Z 可回退、I4 忽略不改正文无残留、I5 在面板中查看后面板 1 卡 + 正文 1 标记 + 落在审阅页签、I6a 1100 视口长段落落到下方、I6b 短视口滚到底落到上方 + resize 重落位 + 点外部关闭、I7 只读动作出气泡不落库。
+
+**机器门**：`npm run check` 通过；`npm test` 285/285；`tests/web` 26 个套件全部通过（`proposals` 4 条、`console_mode` 13 条、`dual_view` 13 条）；`npm run test:desktop` 45/45（R1 真实 Provider 改走新入口后仍通过）。
+
+**变异测试（`test-results/mutation_check_l2.py`，不入库）**：5 项全部被抓——改写后仍强制开面板、候选上限放到 5、采纳不写正文、只读动作也进候选分支、落位去掉「上方」退化。
+
+**未做**：候选跨会话保留（L2 本就是瞬时层，历史在 L3）；同一次操作的三条并行生成（要改协议或并发，见上）；行内卡在控制台形态下的行为（控制台没有正文选区入口）；只读气泡的复制按钮。
+
+---
+
+## v0.15 完成度复核（2026-12-08，集成分支 HEAD f7a53c1）
+
+复核口径：判「已实现」须有契约套件用例 / 单测 / 代码路径 + 本轮实跑记录；「部分实现」标注缺口；「范围外」引用宪章「范围外」节。本机门禁：`npm run check` 通过；`npm test` 299 例（298 通过 / 1 跳过 / 0 失败）；桌面 e2e `xvfb-run -a npm run test:desktop` ALL PASS 46（R1/R2/R3 无 `.env` 预期 SKIP）；复跑网页套件 kernel_visual 8、kernel_basics 6、task_layer 4、view_form 11、ai_loop 10、dual_view 13、proposals 4、task_runtime 11、task_history 7、immersive_api 7、compact_toolbar 12、multi_doc_state 11、console_mode 13、inline_suggestion 9、issue52_contract 11 全绿。
+
+| 条目 | 结论 | 证据（套件 / 代码路径） | 缺口 |
+| --- | --- | --- | --- |
+| 15 | 已实现 | `web/app.js` blockMarker/blockPrefix/stripBlockMark/withMarkers；`tests/web/issue52_contract_test.py` 11 例 | 无新增缺口 |
+| 16 | 已实现 | `web/app.js:1307 stripBlockMark`、`:1364` beforeinput 块首退格分支；issue52_contract C2/C4/C9 | 行内标记不在本条目范围 |
+| 17 | 已实现（17A 面板模型 / 17B 提案同源 / 17C 任务运行时 / 17D L2 行内建议） | 17A `agent-panel-state.js` + dual_view V1–V5b；17B `proposals.js` + proposals_test V5/V6/V7/V8；17C `harness.mjs` signal/onStepStart + task_runtime_test V9-1…V9-11；17D `inline-suggestion.js` + inline_suggestion_test I1–I7 | `@` chip 浮层选择器未做（仅 `parseMentions` 数据层）；同一次操作三条并行生成未做（现为追加式候选） |
+| 18 | 已实现 | `web/app.js` `immersive()`、`window.inkstoneView`；immersive_api_test E1–E7 | 原型壳 `!important` 覆写复核随条目 17 落地时一并验收（历史记录留档） |
+| 19 | 已实现 | `web/app.js` fitToolbar/formatTier/ResizeObserver；compact_toolbar_test C1–C13、toolbar_menu_test | 无新增缺口 |
+| 20 | 已实现 | `agent-panel-state.js` DOCK_MIN_MAIN=598、panelWidth/sidebarWidth 实测；dual_view V2c/V2d/V2e | 悬浮档正文遮挡不在本条（见 25） |
+| 21 | 已实现 | `web/app.js` documentStates/leaveDocState/restoreDocState；multi_doc_state_test M1–M11 | Android 真机与真实 IME 未走查；`inkstoneView.applyPatch` 与多文档状态组合无契约用例（历史记录留档） |
+| 22 | 已实现 | `desktop/ai/task-store.cjs`；task-store.test.cjs；task_history_test H1–H7；桌面 e2e R3（.env 缺键 SKIP） | 文档改名/移动后 `documentPath` 悬挂只标路径不重定位；列表随接口返回全量 steps，200 条满载内存成本可观 |
+| 23 | 已实现（历史治理项，结论留档） | git tag 含 v0.13.3；package.json 0.14.0；路线图记 v0.4–v0.8 / v0.11 不补、stash 已处置 | 本轮 v0.15 发版（合并 / 打 tag / Release）属宪章范围外 |
+| 24 | 已实现 | `AGENTS.md:89` 选项②「单 Agent、本地工作区、人逐条确认」；`:91` 形态切换不构成多 Agent 依据 | 无 |
+| 25 | 部分实现 | 方案①落地：`agent-panel-state.js` floatTop/syncAgentFloatTop + ResizeObserver；styles.css `--agent-float-top`；dual_view V6 | 悬浮态正文右侧遮挡未解决（900–1180 仍遮文档栏 33%–49%，路线图 25「未做」已记）；彻底解决需方案③窄条完整形态评估 |
+| 26 | 已实现（切片 1/2/3）；T 包补齐控制台中断 / 新建与升级入口 | `agent-panel-state.js` VIEW_MODES；`index.html` console-shell/console-rail；`web/ai.js` 控制台渲染；console_mode_test C1–C13、view_form C1–C3；控制台中断/新建 `web/ai.js` consoleCancelTask/newTaskFromConsole；升级入口 escalateToTask；task_layer_test L1–L3 | `left` 态「仅 Agent」文案未做；阶段 0 上下文服务增强另做评估 |
+| 27（功能 8） | 已实现 | `desktop/main.cjs` `ai:generate`；`desktop/ai.cjs` `generateDocument`；`web/drafts.js`；`web/ai.js` 生成草稿审阅卡；`tests/web/gen_organize_test.py` G1–G4；记录 `docs/superpowers/plans/2026-12-08-gen-organize.md` | 生成草稿不携带多轮对话历史（单轮入口）；跨文档自动合并未做 |
+| 28（功能 9） | 已实现 | `desktop/main.cjs` `ai:organize`；`desktop/ai.cjs` `organizeDocument`；`web/ai.js` 整理页签；`tests/web/gen_organize_test.py` O1–O2；记录 `docs/superpowers/plans/2026-12-08-gen-organize.md` | `outline` 章节补全以提案条目形式入库，逐条确认后才写入正文 |
+
+> 功能 8（AI 生成新文档）、功能 9（AI 整理与结构化）已随 v0.15 合并落地，证据见上表 27 / 28 行与 `tests/web/gen_organize_test.py`、`web/drafts.js`、`desktop/main.cjs` 的 `ai:generate` / `ai:organize` 通道、`docs/superpowers/plans/2026-12-08-gen-organize.md`。
 
 ---
 

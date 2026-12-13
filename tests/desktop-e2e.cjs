@@ -81,19 +81,29 @@ const releaseServer=http.createServer((req,res)=>{
   await clickUpdates();await updateSettled();
   const newer=await updateDialog();
   assert.equal(newer.open,true);assert.equal(newer.title,'发现新版本');assert(newer.message.includes('99.0.0'),newer.message);
-  assert.equal(newer.value,'download');assert.equal(newer.text,'下载并安装');assert.equal(newer.revealHidden,true);
-  await page.locator('#update-confirm').click();
- // 点击「下载并安装」后对话框必须保持打开：method="dialog" 的提交按钮会顺带关闭对话框，
- // 一旦关闭，下载进度与「立即安装」就再也看不到（用户表现为“点了没反应”）。
- assert.equal((await updateDialog()).open,true);
-  await page.waitForFunction(()=>document.getElementById('update-confirm').value==='install');
-  const downloaded=await updateDialog();
-  assert.equal(downloaded.open,true);assert.equal(downloaded.progressHidden,true);assert.equal(downloaded.text,'立即安装');assert.equal(downloaded.revealHidden,false);
-  const setupPath=path.join(os.tmpdir(),'inkstone-update',setupName);
-  assert.equal((await waitFile(setupPath,10000)).size,setupBytes.length);
-  assert.equal(crypto.createHash('sha256').update(await fs.readFile(setupPath)).digest('hex'),setupDigest.slice(7));
-  assert.deepEqual(await app.evaluate(()=>globalThis.__testDialogs.external),[]);
-  await closeUpdate();
+  // 下载 / 校验链路只在 win32 成立：desktop/update.cjs 的 selectAsset() 只认 Windows 安装包
+  // （Release 资产必须以 -Setup.exe 结尾），非 win32 一律返回 null，确认按钮停在 ok。
+  // 这里按平台分支而不是放宽断言：win32 的覆盖一个字都不能少，非 win32 如实记 SKIP。
+  if(process.platform==='win32'){
+   assert.equal(newer.value,'download');assert.equal(newer.text,'下载并安装');assert.equal(newer.revealHidden,true);
+   await page.locator('#update-confirm').click();
+   // 点击「下载并安装」后对话框必须保持打开：method="dialog" 的提交按钮会顺带关闭对话框，
+   // 一旦关闭，下载进度与「立即安装」就再也看不到（用户表现为“点了没反应”）。
+   assert.equal((await updateDialog()).open,true);
+   await page.waitForFunction(()=>document.getElementById('update-confirm').value==='install');
+   const downloaded=await updateDialog();
+   assert.equal(downloaded.open,true);assert.equal(downloaded.progressHidden,true);assert.equal(downloaded.text,'立即安装');assert.equal(downloaded.revealHidden,false);
+   const setupPath=path.join(os.tmpdir(),'inkstone-update',setupName);
+   assert.equal((await waitFile(setupPath,10000)).size,setupBytes.length);
+   assert.equal(crypto.createHash('sha256').update(await fs.readFile(setupPath)).digest('hex'),setupDigest.slice(7));
+   assert.deepEqual(await app.evaluate(()=>globalThis.__testDialogs.external),[]);
+   await closeUpdate();
+  }else{
+   // 非 win32：只能验证「没有适用资产时如实告知并停在 ok」，不假装下载过。
+   assert.equal(newer.value,'ok');assert(newer.message.includes('没有适用于当前平台'),newer.message);
+   console.log('SKIP 应用内更新下载与 sha256 校验（非 win32：selectAsset() 不认非 Windows 资产）');
+   await closeUpdate();
+  }
   await app.evaluate((_,base)=>{process.env.INKSTONE_UPDATE_API=base+'/same';},releaseBase);
   await clickUpdates();await updateSettled();
   assert((await updateDialog()).message.includes('已是最新版本'));
@@ -107,7 +117,7 @@ const releaseServer=http.createServer((req,res)=>{
   assert.equal((await updateDialog()).title,'检查更新失败');
   await closeUpdate();
   await fs.rm(path.join(os.tmpdir(),'inkstone-update'),{recursive:true,force:true});
-  ok('帮助菜单检查更新：就地下载安装包，不跳转浏览器');
+  ok(process.platform==='win32'?'帮助菜单检查更新：就地下载安装包，不跳转浏览器':'帮助菜单检查更新：对话框与平台判定正确（下载链路 SKIP，非 win32）');
   const first=path.join(fixtures,'原稿.md');await fs.writeFile(first,'\ufeff# 本地文档\r\n正文\r\n');
   await open(first);await assertMD('# 本地文档\n正文\n');ok('原生打开对话框与中文文件名读取');
   await edit('# 修改后\n本地内容\n');await page.keyboard.press('Control+s');await delay(250);
@@ -398,6 +408,26 @@ const releaseServer=http.createServer((req,res)=>{
   await page.locator('#ai-panel .ai-panel-close').click();
   assert.equal(await page.evaluate(()=>getComputedStyle(document.body).paddingRight),'0px','关闭面板后恢复布局');
   ok('文档修改后分析结果标记过期并支持重新分析');
+  // v0.15 · 760×520 窄窗契约（issue #65 批次 4；对应网页契约 view_form N1/N4/N6）。
+  // 只新增窄窗几何与文案断言；既有启动期样本锁定（上方 table=1 / katex=2）本轮保持不动。
+  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(760,520));await delay(300);
+  await cmd('aiPanel');await delay(300);
+  const narrow=await page.evaluate(()=>({
+    vw:window.innerWidth,scrollW:document.documentElement.scrollWidth,dock:document.body.dataset.dock,
+    activeLabel:document.querySelector('.agent-switch [aria-pressed="true"]')?.textContent?.trim()??null,
+    returnDoc:Boolean(document.querySelector('.agent-return-doc')&&!document.querySelector('.agent-return-doc').hidden),
+    leftLabel:document.querySelector('.agent-switch [data-agent-value="left"]')?.textContent?.trim()??null,
+  }));
+  assert.ok(narrow.scrollW<=narrow.vw,`760 宽出现横向滚动（scrollW=${narrow.scrollW}，vw=${narrow.vw}）`);
+  ok('760 窄窗：正文无横向滚动');
+  if(narrow.dock==='drawer')assert.equal(narrow.activeLabel,'抽屉','抽屉态活动控件不应标「并排」');
+  ok('760 抽屉态：活动控件文案与 dock 一致');
+  if(narrow.dock==='drawer')assert.ok(narrow.returnDoc,'抽屉态缺「返回文档」入口');
+  ok('760 抽屉态：返回文档入口可见');
+  assert.equal(narrow.leftLabel,'靠左','left 位文案应为「靠左」');
+  ok('760 窄窗：靠左位文案为「靠左」');
+  await app.evaluate(({BrowserWindow})=>BrowserWindow.getAllWindows()[0].setContentSize(1200,820));await delay(200);
+  await page.locator('#ai-panel .ai-panel-close').click().catch(()=>{});
   await page.locator('#panel-outline').click();ok('AI 面板、服务设置与文件夹页签均可正常使用');
   // R1（条目 17B）真实 Provider 走查：仅 .env 三键齐全时运行（CI 没有 .env → 显式 SKIP）。
   // 凭据只经真实 IPC saveProvider 写进 e2e 自己的临时 INKSTONE_USER_DATA，不回写用户的
@@ -430,13 +460,20 @@ const releaseServer=http.createServer((req,res)=>{
    // 只有主进程已映射的 Provider 传输文案（desktop/ai/provider.mjs mapSdkError / ai.cjs providerErrorMessage）
    // 才算 unreachable；渲染层兜底 toast（「AI 操作失败」等）是代码缺陷，必须等到超时 FAIL，不能伪装成环境问题。
    const UNREACHABLE=/无法连接|超时|已取消|API Key|无权访问|服务地址|请求过于频繁|暂不可用|暂时不可用|HTTP \d{3}|解析失败|fetch failed|ECONN|ENOTFOUND|ETIMEDOUT|certificate|TLS/i;
-   let r1='pending';const t0=Date.now();
+   let r1='pending';const t0=Date.now();let r1Escalated=false;
    try{
    while(Date.now()-t0<60000){
     const toastShown=await page.locator('#toast').evaluate(e=>e.classList.contains('show'));
     const toast=toastShown?await page.locator('#toast').textContent():'';
     if(toastShown&&UNREACHABLE.test(toast)){console.log('SKIP R1 provider unreachable: '+toast.replace(/sk-[A-Za-z0-9_-]+/g,'sk-***'));r1='unreachable';break;}
     if(await page.locator('.ai-proposal-card[data-proposal]').count()){r1='ok';break;}
+    // 阶段 L2 起改写结果先落行内候选卡，要经「在面板中查看」才升级成提案卡；这里点一次就继续等面板。
+    if(!r1Escalated&&await page.locator('.inline-suggestion [data-inline="panel"]').count()){
+     r1Escalated=true;
+     await page.locator('.inline-suggestion [data-inline="panel"]').click();
+     await delay(200);
+     continue;
+    }
     await delay(300);
    }
    if(r1==='pending')throw Error('R1: 60s 内未出现提案卡');

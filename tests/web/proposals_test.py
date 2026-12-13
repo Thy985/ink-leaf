@@ -132,6 +132,8 @@ try:
             # updates the other and the counter.
             select_text(page, A_OLD)
             page.locator('#ai-selection-toolbar [data-action="rewrite"]').click()
+            # L2 起选区改写先落行内卡、采纳/查看才入库；本用例验的是提案仓库的双视图同步，走「在面板中查看」入库。
+            page.locator('.inline-suggestion [data-inline="panel"]').click()
             wait_cards(page, 1)
             s = state(page)
             assert s["cards"] == [{"id": "p_sel_1", "status": "pending", "checked": False}], s
@@ -199,6 +201,7 @@ try:
             )
             select_text(page, A_OLD)
             page.locator('#ai-selection-toolbar [data-action="rewrite"]').click()
+            page.locator('.inline-suggestion [data-inline="panel"]').click()
             wait_cards(page, 1)
             page.evaluate(
                 """() => { const d = document.getElementById('name-dialog'); document.getElementById('name-input').value = '改名后.md';
@@ -214,6 +217,7 @@ try:
             )
             select_text(page, B_OLD)
             page.locator('#ai-selection-toolbar [data-action="rewrite"]').click()
+            page.locator('.inline-suggestion [data-inline="panel"]').click()
             wait_cards(page, 2)
             s = state(page)
             assert [c["id"] for c in s["cards"]] == ["p_sel_8", "p_sel_9"] and s["bar"] == "已选 0/2", s

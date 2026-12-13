@@ -66,6 +66,9 @@ export function setAgentPanel(value) {
   // 非法值直接抛：静默当成 hidden 会让「按了没反应」查不出原因。
   if (!AGENT_PANEL_VALUES.includes(value)) throw new Error(`未知的面板位置：${value}`);
   document.body.dataset.agent = value;
+  // 收起态窄条只在悬浮档成立：面板关掉、或退到停靠 / 抽屉时一并展开复位，
+  // 避免窄条状态挂在不适用的形态上（条目 25 方案 ③）。
+  if (value === 'hidden' || getAgentDock() !== 'floating') setAgentCollapsed(false);
   // hidden 不覆盖记忆：再次打开回到上次的位置。
   if (value !== 'hidden') writeSession(PANEL_KEY, value);
   // 入口控件的 aria-pressed 只在这一个事件里对齐，不管是按钮、菜单还是返回键改的。
@@ -98,8 +101,12 @@ export function syncAgentDock({ onDrawer } = {}) {
     const dock = getAgentDock();
     const changed = document.body.dataset.dock !== dock;
     document.body.dataset.dock = dock;
+    // 窄条只在悬浮档成立：退到停靠 / 抽屉时复位展开。
+    if (dock !== 'floating') setAgentCollapsed(false);
     // 悬浮态的顶边与停靠形态无关，但两者的成因（视口、侧栏开合）高度重合，放在一起判省一次监听。
     syncAgentFloatTop();
+    // 形态名（并排 / 抽屉 / 靠左）要跟着 dock 走：抽屉态不能再标「并排」。
+    document.dispatchEvent(new CustomEvent('inkleaf:dock', { detail: { dock } }));
     if (changed) maybeHintDrawer();
   };
   // 判定依赖视口、面板宽度与侧栏宽度三者，两条 matchMedia 断点覆盖不了侧栏开合：
@@ -158,4 +165,18 @@ export function toggleViewMode() {
 
 export function restoreViewMode() {
   setViewMode(rememberedViewMode());
+}
+
+// 条目 25 方案 ③：悬浮态可收成一条窄轨，展开时才遮正文。折叠只是渲染层的 body class，
+// 不写桥接、不持久化（重启回到展开，避免窄条一直收着把面板藏没了）。
+let agentCollapsed = false;
+
+export function getAgentCollapsed() {
+  return agentCollapsed;
+}
+
+export function setAgentCollapsed(value) {
+  agentCollapsed = Boolean(value);
+  document.body.classList.toggle('agent-collapsed', agentCollapsed);
+  document.dispatchEvent(new CustomEvent('inkleaf:agent-collapsed', { detail: { collapsed: agentCollapsed } }));
 }

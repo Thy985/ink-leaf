@@ -1,25 +1,30 @@
-import { isAndroid, nativeFile, installMobileUI, compactViewport } from './mobile.js';
+import { isAndroid, nativeFile, installMobileUI, compactViewport, narrowViewport } from './mobile.js';
 import { parseBlocks, serialize, renderInline, buildDocContext } from './model.js';
 import { shouldOpenExternalLink } from './link-activation.js';
 import { previewMarkdown, needsPreview, renderDocumentHTML } from './vendor/renderer.js';
 import { beginFolderScan } from './folder-panel-state.js';
-import { getAgentPanel, restoreAgentPanel, setAgentPanel, syncAgentDock, getViewMode, restoreViewMode, setViewMode } from './agent-panel-state.js';
+import { getAgentPanel, restoreAgentPanel, setAgentPanel, syncAgentDock, getViewMode, restoreViewMode, setViewMode, getAgentCollapsed, setAgentCollapsed } from './agent-panel-state.js';
 import { initAI, isAIAvailable, toggleAIPanel, handleAICommand, setupSelectionToolbar, openAISettings, resetAIContext, moveAIContext, markAIDocumentChanged, syncPanelVisibility, ensureAgentPanelShell, toggleProposalSelection, focusProposal } from './ai.js';
 import { getProposals, blockRanges, blocksIn, applyEditsToText, subscribe as subscribeProposals } from './proposals.js';
 import { initSearch, isSearchAvailable, toggleSearchPanel } from './search.js';
+import { initEditorExtras } from './editor-extras.js';
 import { APP_VERSION } from './version.js';
 
 const $ = (id) => document.getElementById(id);
 const editor = $('editor');
 const source = $('source');
 const desktop = window.desktop;
+// 平台化快捷键文案：桌面端与 Windows/Linux 网页显 Ctrl，macOS 网页显 ⌘，Android 无物理键盘则不显示键帽。
+const accelKey = desktop ? 'Ctrl' : isAndroid ? '' : /mac|iphone|ipad|darwin/i.test(`${navigator.platform} ${navigator.userAgent}`) ? '⌘' : 'Ctrl';
 const STORAGE = desktop ? 'inkstone.desktop.draft.v03' : 'inkstone.draft.v03';
 let desktopReady = false;
 let desktopBusy = false;
 let desktopPath = null;
-const SAMPLE = "# 让文字，也让公式成形\n\n这里是 **墨页 v0.9**。继续安静地写，也让更复杂的 Markdown 得到妥帖呈现。\n\n## 把信息，整理成表格\n\n| 语法 | 这次的变化 | 状态 |\n| :--- | :--- | :---: |\n| 图片 | 占位卡片、本地桥接与点击加载 | 已支持 |\n| 图片插入 | 粘贴或拖入，多图一次插入、一步撤销 | 已支持 |\n| 导出 PDF | 公式内嵌，未加载的本地图自动补齐 | 已支持 |\n| 表格与分割线 | 对齐、行内格式、转义竖线 | 已支持 |\n| 列表与任务 | 多级缩进、续行、退级 | 已支持 |\n| HTML 与公式 | 安全预览、本地数学排版 | 已支持 |\n\n点击表格可编辑原文，移开光标后恢复预览。Tab / Shift+Tab 在表格单元格之间移动。\n\n---\n\n## 从一行公式，到一个想法\n\n行内公式 $E = mc^2$，也可以自然地写在句子中。\n\n$$\n\\int_0^1 x^2\\,dx = \\frac{1}{3}\n$$\n\n## 给思路，多一点层次\n\n- 一个大方向\n  - 拆成可以行动的小步\n    - 再留意其中的细节\n- [x] 用 Tab 缩进，Shift+Tab 退级\n- [ ] 空列表项按 Enter，逐级退回正文\n\n## 原样表达，也自由排版\n\n转义字符：\\*这不是斜体\\*，\\# 这不是标题，AT&amp;T。\n\n<details>\n<summary>一小段安全的 HTML</summary>\n<p>支持 <mark>高亮</mark>、<kbd>键帽</kbd>、<sup>上标</sup> 等常用排版。脚本、表单、样式和嵌入内容不会执行。</p>\n</details>\n\n> 复杂的语法，依然可以拥有简单的写作体验。\n\n草稿只保存在当前浏览器、当前网址。Ctrl / ⌘ + S 保存，Ctrl / ⌘ + Shift + S 另存；工具栏可导出离线 HTML；原来的 v0.2 网站与草稿不受影响。\n"
+// 首屏：一句话 + 一张安静的纸。能力清单不再写进默认文档（评审 P2-1：旧首屏是一张「已支持」发版表），
+// 语法与能力说明收进「帮助」。保留一张中性小表与两条公式，仅为既有桌面 e2e 启动期契约锁定的样本占位。
+const SAMPLE = "# 让文字，也让公式成形\n\n这里是 **墨页 v0.9**。继续安静地写。\n\n| 标题 | 正文 |\n| :--- | :--- |\n| 表格 | 点击回到原文编辑，移开光标恢复预览 |\n\n行内公式 $E = mc^2$，也可以自然地写在句子中。\n\n$$\n\\int_0^1 x^2\\,dx = \\frac{1}{3}\n$$\n\n草稿只保存在当前浏览器、当前网址。Ctrl / ⌘ + S 保存，Ctrl / ⌘ + Shift + S 另存；工具栏可导出离线 HTML。\n"
   .replace('这里是 **墨页 v0.9**。', desktop ? `这里是 **墨页 Windows v${APP_VERSION}**。` : isAndroid ? '这里是 **墨页 Android 适配预览**。' : `这里是 **墨页 v${APP_VERSION}**。`)
-  .replace('草稿只保存在当前浏览器、当前网址。Ctrl / ⌘ + S 保存，Ctrl / ⌘ + Shift + S 另存；工具栏可导出离线 HTML；原来的 v0.2 网站与草稿不受影响。', desktop ? '文字留在你的电脑。Ctrl+O 打开本地文档，Ctrl+S 保存到原文件，Ctrl+Shift+S 另存为，「文件」菜单可导出 HTML 或 PDF。截图可直接粘贴或拖入编辑器，一次可粘贴多张，图片会保存到文档目录并插入相对路径；导出时未加载的本地图片也会自动内嵌，并提示导出路径。尚未保存的内容会自动保留恢复草稿；关闭窗口时会询问是否保存。「帮助」菜单可检查更新。' : isAndroid ? '文字留在此设备。点「导入」打开 Markdown，点「导出 .md」通过系统文件选择器保存新文件；工具栏可导出 HTML。草稿在应用内自动保留；请定期导出备份。' : '草稿只保存在当前浏览器、当前网址。Ctrl / ⌘ + S 保存，Ctrl / ⌘ + Shift + S 另存；工具栏可导出离线 HTML；粘贴截图会以 data URL 内嵌进文档，一次可粘贴多张；原来的 v0.2 网站与草稿不受影响。');
+  .replace('草稿只保存在当前浏览器、当前网址。Ctrl / ⌘ + S 保存，Ctrl / ⌘ + Shift + S 另存；工具栏可导出离线 HTML。', desktop ? '文字留在你的电脑。Ctrl+O 打开本地文档，Ctrl+S 保存到原文件，Ctrl+Shift+S 另存为，「文件」菜单可导出 HTML 或 PDF。截图可直接粘贴或拖入编辑器，一次可粘贴多张，图片会保存到文档目录并插入相对路径；导出时未加载的本地图片也会自动内嵌，并提示导出路径。尚未保存的内容会自动保留恢复草稿；关闭窗口时会询问是否保存。「帮助」菜单可检查更新。' : isAndroid ? '文字留在此设备。点「导入」打开 Markdown，点「导出 .md」通过系统文件选择器保存新文件；工具栏可导出 HTML。草稿在应用内自动保留；请定期导出备份。' : '草稿只保存在当前浏览器、当前网址。Ctrl / ⌘ + S 保存，Ctrl / ⌘ + Shift + S 另存；工具栏可导出离线 HTML；粘贴截图会以 data URL 内嵌进文档，一次可粘贴多张。');
 let blocks = [];
 let doc = null;
 let activeId = null;
@@ -688,14 +693,32 @@ function failImage(box, message) {
 function requestImage(box, src) {
   box.dataset.inkState = 'loading';
   box.classList.add('ink-image-loading');
+  box.classList.remove('ink-image-error', 'ink-image-ready');
   const note = document.createElement('span');
   note.className = 'ink-image-note';
   note.textContent = '正在加载…';
   box.append(note);
-  const probe = new Image();
-  probe.onload = () => { imageCache.set(src, { ok: true, url: src }); if (box.isConnected) mountImage(box, src); };
-  probe.onerror = () => { imageCache.set(src, { ok: false, message: '图片加载失败，点击重试' }); if (box.isConnected) failImage(box, '图片加载失败，点击重试'); };
-  probe.src = src;
+  // 一次请求：旧路径先用独立 Image 探测、onload 后再挂真实 <img>，同一 URL 被拉两遍
+  // （v06「点击后才加载」契约实测 hits=[1,1]）。这里直接挂真实 <img>，在它自己的
+  // onload/onerror 上分流；加载失败仍由 retryImage 清缓存回到 pending，可再次点击重试。
+  const img = document.createElement('img');
+  img.alt = box.dataset.inkAlt || '';
+  img.draggable = false;
+  img.decoding = 'async';
+  if (box.dataset.inkTitle) img.title = box.dataset.inkTitle;
+  img.onload = () => {
+    imageCache.set(src, { ok: true, url: src });
+    if (!box.isConnected) return;
+    box.dataset.inkState = 'ready';
+    box.classList.remove('ink-image-loading', 'ink-image-error');
+    box.classList.add('ink-image-ready');
+    box.replaceChildren(img);
+  };
+  img.onerror = () => {
+    imageCache.set(src, { ok: false, message: '图片加载失败，点击重试' });
+    if (box.isConnected) failImage(box, '图片加载失败，点击重试');
+  };
+  img.src = src;
 }
 async function resolveLocalImage(box, src) {
   box.dataset.inkState = 'loading';
@@ -1661,6 +1684,10 @@ $('sidebar-toggle').onclick = () => {
     document.body.classList.remove('no-sidebar');
     const open = document.body.classList.toggle('mobile-outline');
     $('sidebar-toggle').setAttribute('aria-expanded', String(open));
+  } else if (matchMedia(narrowViewport).matches) {
+    // 窄桌面：大纲是浮层抽屉，默认收起；展开时盖在正文上、带 scrim，点空白 / Esc 关闭。
+    const open = document.body.classList.toggle('outline-drawer');
+    $('sidebar-toggle').setAttribute('aria-expanded', String(open));
   } else {
     const hidden = document.body.classList.toggle('no-sidebar');
     $('sidebar-toggle').setAttribute('aria-expanded', String(!hidden));
@@ -2519,10 +2546,20 @@ document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape' || event.isComposing) return;
   if (document.querySelector('dialog[open]')) return; // the dialog closes itself
   if (!$('find-panel').hidden) { closeFind(); event.preventDefault(); }
+  // 抽屉全屏面板：Esc 走面板自己的关闭键返回文档（与安卓返回键同一条路径，不另写开关）。
+  const agentPanel = document.getElementById('ai-panel');
+  const agentDrawerOpen = !!agentPanel && !agentPanel.hidden && agentPanel.getClientRects().length > 0 && document.body.dataset.dock === 'drawer';
+  if (agentDrawerOpen) { document.querySelector('#ai-panel .ai-panel-close')?.click(); event.preventDefault(); return; }
   // 沉浸态 Esc 退出（条目 18）：子态退父态——只退 immersive，focus-mode 保留。
   if (document.body.classList.contains('immersive')) { immersive(false); event.preventDefault(); return; }
   focusMode(false);
   document.body.classList.remove('mobile-outline');
+  // 窄桌面大纲抽屉：Esc 先关抽屉，再退到父态。
+  if (document.body.classList.contains('outline-drawer')) {
+    document.body.classList.remove('outline-drawer');
+    $('sidebar-toggle').setAttribute('aria-expanded', 'false');
+    event.preventDefault();
+  }
 });
 
 try {
@@ -2830,10 +2867,29 @@ window.inkstone.getFolderRoot = () => folderState.activeFolder || '';
 // 界面文案里不再各处写死 v0.10——评审时同一屏出现过四个互相矛盾的版本号。
 document.querySelector('.edition').innerHTML = `${desktop ? 'WINDOWS DESKTOP' : 'WEB PREVIEW'} <span>${APP_VERSION}</span>`;
 document.querySelector('.mvp').textContent = desktop ? `Windows v${APP_VERSION}` : `预览 v${APP_VERSION}`;
+// 按平台渲染快捷键键帽与按钮提示：mac 用 ⌘，其余用 Ctrl；Android 无键盘，去掉键帽与提示里的修饰键。
+if (accelKey) {
+  document.querySelectorAll('kbd').forEach((k) => {
+    const m = /^(?:⌘|Ctrl)\s+(.+)$/.exec(k.textContent.trim());
+    if (m) k.textContent = `${accelKey} ${m[1]}`;
+  });
+  document.querySelectorAll('[title]').forEach((el) => { el.title = el.title.replace(/Ctrl\/⌘/g, accelKey); });
+} else {
+  document.querySelectorAll('kbd').forEach((k) => k.remove());
+  document.querySelectorAll('[title]').forEach((el) => { el.title = el.title.replace(/Ctrl\/⌘\s*/g, '').trim(); });
+}
+// 文件夹 / 工作区页签只在桌面版有桥接能力；Web 与 Android 不展示只剩 toast 的空入口（评审 P2-3）。
+if (!desktop) {
+  $('panel-folders').hidden = true;
+  $('panel-workspace').hidden = true;
+}
 if (desktop) {
   // 形态入口只在桌面版出现：控制台在 Web / Android 是空态壳（AI 仅桌面端），
   // 给一个点进去只能看空态的入口不如不给。
   $('mode-switch').hidden = false;
+  // 头部去重：新建 / 打开 / 保存在原生「文件」菜单已有一份，顶栏不再重复摆放（评审 P1-3）。
+  // 仍可达：文件菜单 新建 / 打开 / 保存 / 另存为，快捷键 Ctrl+N / Ctrl+O / Ctrl+S / Ctrl+Shift+S。
+  document.querySelector('.file-actions').hidden = true;
   $('open').innerHTML = '打开 <kbd>Ctrl O</kbd>';
   $('save').innerHTML = '保存 <kbd>Ctrl S</kbd>';
   $('save').title = '保存到原文件 Ctrl+S；另存为 Ctrl+Shift+S';
@@ -2873,6 +2929,9 @@ window.inkstoneReplaceRanges = (edits) => replaceRanges(edits);
 // 控制台「打开任务文档」用：只暴露 runDesktop 这一个入口，动作与参数仍由主进程白名单与
 // resolveSafeInFolder 复核（folderOpen 强制文件位于已导入文件夹内），渲染层不新增写通道。
 window.inkstoneRunDesktop = (action, params) => runDesktop(action, params);
+
+// 基础功能模块（k2）：代码块复制 / 设置面板 / 阅读模式 / 拼写检查 / Ctrl+P 快速切换。
+initEditorExtras();
 
 // --- Folder panel: read-only import of a local folder (desktop only). ---
 // Every filesystem operation goes through desktop.perform's allowlist; the renderer
@@ -3196,13 +3255,32 @@ syncAgentDock({ onDrawer: () => toast('窗口较窄，Agent 已切换为抽屉')
 // Web / Android 没有 desktop.ai，initAI 不运行；补一个只含空态的壳，三态入口三端一致。
 if (!isAIAvailable()) ensureAgentPanelShell();
 // 三态控件只在面板头挂一次（工具栏那份已收进「⋯」，工具栏只显示一个「AI 面板」入口）。
+// 文案必须与实际形态一致：抽屉态下右 / 左都是全屏抽屉，标「抽屉」而不是「并排」；
+// left 位标「靠左」（two-modes spec §10.6），不写有误导的「仅 Agent」。
+const agentSwitchLabels = (dock) => ({ hidden: '仅文档', right: dock === 'drawer' ? '抽屉' : '并排', left: '靠左' });
 const syncAgentSwitch = (value) => {
+  const labels = agentSwitchLabels(document.body.dataset.dock);
   for (const button of document.querySelectorAll('.agent-switch [data-agent-value]')) {
     button.setAttribute('aria-pressed', String(button.dataset.agentValue === value));
+    button.textContent = labels[button.dataset.agentValue];
   }
 };
-document.addEventListener('inkleaf:agent-panel', ({ detail }) => syncAgentSwitch(detail.value));
+// 头部附加入口的可见性：返回文档只在抽屉全屏态出现；收起 / 展开只在悬浮窄条档出现。
+const refreshAgentChrome = () => {
+  // 可见性按 body[data-agent] 判，不读 panel.hidden：agent-panel 事件先于 syncPanelVisibility 翻转 hidden 触发，
+  // 读 panel.hidden 会拿到上一帧的值（抽屉态返回文档按钮因此一直藏着）。
+  const visible = getAgentPanel() !== 'hidden';
+  const dock = document.body.dataset.dock;
+  const collapsed = getAgentCollapsed();
+  for (const button of document.querySelectorAll('.agent-return-doc')) button.hidden = !(visible && dock === 'drawer');
+  for (const button of document.querySelectorAll('.agent-collapse')) button.hidden = !(visible && dock === 'floating' && !collapsed);
+  for (const button of document.querySelectorAll('.agent-expand')) button.hidden = !(visible && collapsed);
+};
+document.addEventListener('inkleaf:agent-panel', ({ detail }) => { syncAgentSwitch(detail.value); refreshAgentChrome(); });
+document.addEventListener('inkleaf:dock', () => { syncAgentSwitch(getAgentPanel()); refreshAgentChrome(); });
+document.addEventListener('inkleaf:agent-collapsed', refreshAgentChrome);
 syncAgentSwitch(getAgentPanel());
+refreshAgentChrome();
 // 正文侧变更块：仓库一变就重画；编辑器尺寸一变（折行 / 面板并排让位）复选框要跟着块走。
 subscribeProposals(() => syncProposalDecorations());
 // 拖文档侧页时编辑器每帧都在变尺寸，而全量重算提案标记要用 getBoundingClientRect（强制同步布局），
@@ -3227,7 +3305,19 @@ const syncModeSwitch = (value) => {
     button.setAttribute('aria-pressed', String(button.dataset.modeValue === value));
   }
 };
-document.addEventListener('inkleaf:view-mode', ({ detail }) => syncModeSwitch(detail.value));
+document.addEventListener('inkleaf:view-mode', ({ detail }) => {
+  syncModeSwitch(detail.value);
+  // 焦点随形态走：进控制台落到列表首项（空态落侧栏容器），回文档还给编辑器；
+  // 否则焦点留在被隐藏的按钮上，键盘用户下一步找不到落点。
+  if (detail.value === 'console') {
+    const target = document.querySelector('#console-rail [data-console-task]')
+      || document.querySelector('#console-rail .console-group-head')
+      || $('console-rail');
+    target?.focus?.({ preventScroll: true });
+  } else {
+    editor.focus({ preventScroll: true });
+  }
+});
 document.addEventListener('click', (event) => {
   const button = event.target.closest('.mode-switch [data-mode-value]');
   if (!button) return;

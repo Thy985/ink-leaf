@@ -1,6 +1,9 @@
 // Shared editor stays platform-independent; only this adapter knows the Android bridge.
 export const isAndroid = typeof window.InkLeafAndroid?.postMessage === 'function';
 export const compactViewport = '(max-width: 640px), (max-width: 960px) and (max-height: 480px)';
+// 窄桌面（641–899px）：还没进触屏两行布局，但侧栏放不下并排——大纲退成可开关的浮层抽屉，
+// 复用同一个 scrim / Esc / 点空白关闭路径。上界对齐停靠抽屉阈值 900（agent-panel-state.js）。
+export const narrowViewport = '(min-width: 641px) and (max-width: 899px)';
 const pending = new Map();
 let sequence = 0;
 window.addEventListener('inkleaf-native-result', ({ detail }) => {
@@ -27,15 +30,17 @@ export function installMobileUI() {
   const toggle = document.getElementById('sidebar-toggle');
   const scrim = document.getElementById('outline-scrim');
   const mobile = matchMedia(compactViewport);
+  const narrow = matchMedia(narrowViewport);
   const closeOutline = () => {
-    document.body.classList.remove('mobile-outline');
-    toggle.setAttribute('aria-expanded', String(!mobile.matches && !document.body.classList.contains('no-sidebar')));
+    document.body.classList.remove('mobile-outline', 'outline-drawer');
+    toggle.setAttribute('aria-expanded', String(!mobile.matches && !narrow.matches && !document.body.classList.contains('no-sidebar')));
   };
   scrim.addEventListener('click', closeOutline);
   document.getElementById('outline').addEventListener('click', event => {
-    if (mobile.matches && event.target.closest('button')) closeOutline();
+    if ((mobile.matches || narrow.matches) && event.target.closest('button')) closeOutline();
   });
   mobile.addEventListener('change', closeOutline);
+  narrow.addEventListener('change', closeOutline);
   closeOutline();
   let frame;
   const resize = () => {
@@ -58,10 +63,11 @@ export function installMobileUI() {
     // 按实际可见性判断而不是 data-agent：严格沉浸下面板被 CSS 隐藏但状态位不变，否则返回键会被看不见的面板吃掉。
     const agentPanel = document.getElementById('ai-panel');
     const agentDrawerOpen = !!agentPanel && !agentPanel.hidden && agentPanel.getClientRects().length > 0 && document.body.dataset.dock === 'drawer';
-    const handled = agentDrawerOpen || document.body.classList.contains('mobile-outline') || document.querySelector('dialog[open]') || !document.getElementById('find-panel').hidden || document.body.classList.contains('focus-mode');
+    const outlineOpen = document.body.classList.contains('mobile-outline') || document.body.classList.contains('outline-drawer');
+    const handled = agentDrawerOpen || outlineOpen || document.querySelector('dialog[open]') || !document.getElementById('find-panel').hidden || document.body.classList.contains('focus-mode');
     if (handled) event.preventDefault();
     if (agentDrawerOpen) document.querySelector('#ai-panel .ai-panel-close')?.click();
-    else if (document.body.classList.contains('mobile-outline')) closeOutline();
+    else if (outlineOpen) closeOutline();
     else if (document.querySelector('dialog[open]')) document.querySelector('dialog[open]').close('cancel');
     else if (!document.getElementById('find-panel').hidden) document.getElementById('find-close').click();
     else if (document.body.classList.contains('focus-mode')) document.getElementById('exit-focus').click();
