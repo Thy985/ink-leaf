@@ -70,7 +70,9 @@ Python 网页回归（`tests/web/*.py`）：先 `python3 -m pip install -r tests
 ## Git 与协作
 
 - 提交信息用 Conventional Commits + 中文摘要：`fix(desktop): …`、`feat(ai): …`、`chore: release v0.13.2`、`ci: …`。
-- 不擅自切换分支或创建 worktree/commit/push；需要隔离时先说明并征得同意。
+- 可自行切换分支、创建 worktree、commit、push、开 PR 与打 tag，不必事先征得同意；**唯独 `merge` 不行**——PR 合并、`git merge`、把改动落进 `main` 的任何操作，只由维护者本人执行。
+- 打 tag 即触发生产发布（`release.yml`），属于对外动作：只在用户明确要求发版的轮次内执行，且 tag 必须与 `package.json` 的 `version` 一致。
+- 改写已推送的历史（已推送提交的 `rebase` / `amend`、`push --force`）、删除他人分支或 tag，属于破坏性动作，只在用户明确指令时执行。
 - 大功能先用 SDD 流程：`docs/superpowers/specs/` 写设计、`docs/superpowers/plans/` 写计划，任务拆解与评审留档（惯例目录 `.superpowers/sdd/`，本地不入库）。动手前读 `docs/superpowers/plans/2026-11-10-ink-leaf-extension-roadmap.md` 对齐方向。
 
 ## 验证闭环与合并权
@@ -80,7 +82,7 @@ Python 网页回归（`tests/web/*.py`）：先 `python3 -m pip install -r tests
 1. **机器门**：L0 契约 + L1 单测必须在 PR 上全绿（本仓库即 `npm run check && npm test`，触及 Electron 行为的改动再加 `npm run test:desktop`）。**红了不进入人的视野**——agent 必须先修复或如实报告失败，不允许把红着的状态交给维护者。
 2. **对抗性复审**：由未参与本次变更的干净上下文代理会话执行。输入只有三样：diff、本文件（AGENTS.md）与 verification 矩阵。只产出 findings 并贴到 PR，不直接改代码。
 3. **人工检查**：维护者只看四处——红线区（审批 / URL 策略 / FLAG_SECURE / exec 边界）、协议 fixture diff、意图与范围、真机行为抽查。其余代码不逐行读；agent 不得用「已通过全部测试」代替对这四处的确认。
-4. **合并权**：只有维护者本人 merge。代理永远不执行 merge，也不代提交、代推送。
+4. **合并权**：只有维护者本人 merge——PR 合并、`git merge`、把改动落进 `main` 的任何操作。代理可以提交、推送、开 PR、打 tag、发 Release，但永不执行合并。
 
 ## 明确不做（非目标）
 

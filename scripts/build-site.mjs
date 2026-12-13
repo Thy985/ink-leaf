@@ -15,6 +15,7 @@ const RUNTIME_FILES = [
   'styles.css',
   'app.js',
   'ai.js',
+  'inline-suggestion.js',
   'search.js',
   'model.js',
   'mobile.js',
