@@ -282,3 +282,158 @@ SERVICES; LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER
 CAUSED AND ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY,
 OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+打包说明（2026-12-14，Word 导入/导出本轮新增）：以下四个包均登记在 package.json 的 dependencies 中，electron-builder 默认把生产依赖随 asar 打包分发给桌面用户；build.files 已含 desktop/**/*、package.json、licenses/**/*，本告知文件随 licenses/**/* 一同分发。各包许可证全文逐字取自 node_modules/<包名>/LICENSE，未作改写。
+
+
+docx 9.16.2（MIT）
+用途：构建 .docx 导出文件（Word 导出）。随 asar 分发。
+许可证全文逐字取自 node_modules/docx/LICENSE，同目录副本：docx-MIT.txt。
+
+The MIT License (MIT)
+
+Copyright (c) 2016 Dolan
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+node-html-parser 9.0.22（MIT）
+用途：解析导出 HTML（Word 导出时遍历 HTML 结构）。随 asar 分发。
+许可证全文逐字取自 node_modules/node-html-parser/LICENSE，同目录副本：node-html-parser-MIT.txt。
+
+Copyright 2019 Tao Qiufeng
+
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+
+mammoth 1.13.1（BSD-2-Clause）
+用途：将 .docx 转换为 HTML（Word 导入）。随 asar 分发。
+许可证全文逐字取自 node_modules/mammoth/LICENSE，同目录副本：mammoth-BSD-2-Clause.txt。
+
+Copyright (c) 2013, Michael Williamson
+All rights reserved.
+
+Redistribution and use in source and binary forms, with or without
+modification, are permitted provided that the following conditions are met: 
+
+1. Redistributions of source code must retain the above copyright notice, this
+   list of conditions and the following disclaimer. 
+2. Redistributions in binary form must reproduce the above copyright notice,
+   this list of conditions and the following disclaimer in the documentation
+   and/or other materials provided with the distribution. 
+
+THIS SOFTWARE IS PROVIDED BY THE COPYRIGHT HOLDERS AND CONTRIBUTORS "AS IS" AND
+ANY EXPRESS OR IMPLIED WARRANTIES, INCLUDING, BUT NOT LIMITED TO, THE IMPLIED
+WARRANTIES OF MERCHANTABILITY AND FITNESS FOR A PARTICULAR PURPOSE ARE
+DISCLAIMED. IN NO EVENT SHALL THE COPYRIGHT OWNER OR CONTRIBUTORS BE LIABLE FOR
+ANY DIRECT, INDIRECT, INCIDENTAL, SPECIAL, EXEMPLARY, OR CONSEQUENTIAL DAMAGES
+(INCLUDING, BUT NOT LIMITED TO, PROCUREMENT OF SUBSTITUTE GOODS OR SERVICES;
+LOSS OF USE, DATA, OR PROFITS; OR BUSINESS INTERRUPTION) HOWEVER CAUSED AND
+ON ANY THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
+(INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE OF THIS
+SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+
+
+turndown 7.2.5（MIT）
+用途：将 HTML 转换为 Markdown（Word 导入）。随 asar 分发。
+许可证全文逐字取自 node_modules/turndown/LICENSE，同目录副本：turndown-MIT.txt。
+
+MIT License
+
+Copyright (c) 2017 Dom Christie
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+
+
+---
+
+传递依赖告知（2026-12-14，docx / node-html-parser / mammoth / turndown 的生产传递依赖）
+
+以下包由本轮四个顶层依赖引入，随其一并打入 asar 分发；各包许可证全文逐字复制在同目录对应告知文件中，未作改写。分组按引入它们的顶层包：
+
+docx@9.16.2
+- @types/node@26.6.12（MIT）— types-node-MIT.txt
+- undici-types@8.9.0（MIT）— undici-types-MIT.txt
+- fflate@0.8.4（MIT）— fflate-MIT.txt
+- nanoid@6.0.2（MIT）— nanoid-MIT.txt
+
+node-html-parser@9.0.22
+- css-select@7.0.0（BSD-2-Clause）— css-select-BSD-2-Clause.txt
+- boolbase@2.0.0（ISC）— boolbase-ISC.txt
+- css-what@8.1.0（BSD-2-Clause）— css-what-BSD-2-Clause.txt
+- domhandler@6.0.1（BSD-2-Clause）— domhandler-BSD-2-Clause.txt
+- domelementtype@3.0.0（BSD-2-Clause）— domelementtype-BSD-2-Clause.txt
+- domutils@4.1.2（BSD-2-Clause）— domutils-BSD-2-Clause.txt
+- dom-serializer@3.2.0（MIT）— dom-serializer-MIT.txt
+- entities@9.0.0（BSD-2-Clause）— entities-9.0.0-BSD-2-Clause.txt；dom-serializer 嵌套副本
+- entities@8.1.0（BSD-2-Clause）— entities-8.1.0-BSD-2-Clause.txt；node-html-parser 嵌套副本
+- nth-check@3.0.1（BSD-2-Clause）— nth-check-BSD-2-Clause.txt
+
+mammoth@1.13.1
+- @xmldom/xmldom@0.8.15（MIT）— xmldom-xmldom-MIT.txt
+- base64-js@1.5.1（MIT）— base64-js-MIT.txt
+- dingbat-to-unicode@1.0.2（BSD-2-Clause）— dingbat-to-unicode-BSD-2-Clause.txt
+- lie@3.3.0（MIT）— lie-MIT.txt
+- immediate@3.0.6（MIT）— immediate-MIT.txt
+- readable-stream@2.3.8（MIT）— readable-stream-MIT.txt；Node.js / Joyent 双段 MIT 许可
+- core-util-is@1.0.3（MIT）— core-util-is-MIT.txt
+- inherits@2.0.4（ISC）— inherits-ISC.txt
+- process-nextick-args@2.0.1（MIT）— process-nextick-args-MIT.txt
+- safe-buffer@5.1.2（MIT）— safe-buffer-MIT.txt
+- string_decoder@1.1.1（MIT）— string_decoder-MIT.txt；Node.js / Joyent 双段 MIT 许可
+- util-deprecate@1.0.2（MIT）— util-deprecate-MIT.txt
+- setimmediate@1.0.5（MIT）— setimmediate-MIT.txt
+- lop@0.4.2（BSD-2-Clause）— lop-BSD-2-Clause.txt
+- duck@0.1.12（BSD-2-Clause）— duck-BSD-2-Clause.txt；package.json 字段为 BSD，LICENSE 正文为 BSD-2-Clause
+- option@0.2.4（BSD-2-Clause）— option-BSD-2-Clause.txt
+- underscore@1.13.8（MIT）— underscore-MIT.txt
+- xmlbuilder@10.1.1（MIT）— xmlbuilder-10.1.1-MIT.txt；mammoth 嵌套副本
+
+turndown@7.2.5
+- @mixmark-io/domino@2.3.0（BSD-2-Clause AND MIT）— mixmark-io-domino-BSD-2-Clause-MIT.txt；BSD-2-Clause AND MIT 双许可，告知文件正文含两段
+
+
+---
+
+mammoth 子树补登（2026-12-14，四项许可证裁决后落盘）
+
+- argparse@3.0.4（PSF-2.0 / Python-2.0）— argparse-PSF-2.0.txt；mammoth 嵌套副本。项目既有 `web/vendor/licenses.txt` 已登记 argparse@2.0.1 同类许可，本次为该嵌套副本补登。
+- jszip@3.10.2（`MIT OR GPL-3.0-or-later`）— jszip-MIT.txt；**本项目选择 MIT 许可选项**（双许可中的 MIT）。告知仅逐字取自 `LICENSE.markdown` 的 MIT 段，GPLv3 全文未复制；此法律选择需维护者复核留痕。
+- pako@1.0.11（`MIT AND Zlib`）— pako-MIT.txt；`LICENSE` 文件仅含 MIT 正文；zlib 归属声明位于其 README（Jean-loup Gailly、Mark Adler）。包内无 Zlib 许可文本，故未复制、亦未手写 Zlib 全文。
+- isarray@1.0.0（MIT）— isarray-MIT.txt；包内无独立 LICENSE 文件，告知逐字取自 `README.md` 的 `## License` 段。
