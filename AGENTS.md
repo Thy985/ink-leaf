@@ -37,9 +37,9 @@ Python 网页回归（`tests/web/*.py`）：先 `python3 -m pip install -r tests
 ## 仓库布局
 
 - `web/`：三端共享源码。`model.js`（无依赖的 Markdown 块模型与序列化）、`renderer.js`（渲染管线源码，由 `scripts/build-web.mjs` 打包为 `web/vendor/renderer.js`，内含 markdown-it + DOMPurify + KaTeX + highlight.js；`app.js` 引用的是打包产物）、`app.js`（编辑/历史/面板编排）、`ai.js`、`search.js`、`mobile.js`。
-- `desktop/`：Electron 主进程与预加载（CommonJS + `'use strict'`）。`main.cjs`（窗口/菜单/IPC/信任校验）、`files.cjs`、`folders.cjs`、`names.cjs`、`update.cjs`、`ai.cjs`、`preload.cjs`（唯一暴露给渲染层的桥）。
+- `desktop/`：Electron 主进程与预加载（CommonJS + `'use strict'`）。`main.cjs`（窗口/菜单/IPC/信任校验）、`files.cjs`、`folders.cjs`、`names.cjs`、`update.cjs`、`ai.cjs`、`preload.cjs`（唯一暴露给渲染层的桥）。Word 导入/导出另含 `docx-export.cjs`（HTML → .docx）、`docx-import.cjs`（.docx → Markdown）、`docx-formula-raster.cjs`（公式截图栅格化，BrowserWindow 由主进程注入）。
 - `scripts/`：`build-web.mjs`（vendor 生成）、`build-site.mjs`（官网）、`sync-android.mjs`。
-- `tests/`：Node 单测（`*.test.cjs`）、`desktop-e2e.cjs`、`native-keyboard.cjs`、`tests/web/*.py`。
+- `tests/`：Node 单测（`*.test.cjs`）、`desktop-e2e.cjs`、`native-keyboard.cjs`、`tests/web/*.py`。Word 导入/导出的 `tests/docx-*.test.cjs` 由 `npm test` 的 `tests/*.test.cjs` 自动纳入覆盖。
 - `docs/`：`windows.md`（行为与边界）、`android.md`、`ime-checklist.md`、`superpowers/specs|plans/`（设计与计划）。
 - `android/`：离线 WebView 工程，资源只来自 `npm run sync:android`，不手改生成物。
 - `licenses/`：原有第三方告知，打包时不得移除。
