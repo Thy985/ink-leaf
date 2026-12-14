@@ -160,6 +160,23 @@ test('单张图片超过 5 MB 直接抛错，不静默截断', async () => {
   await assert.rejects(() => exporter.htmlToDocxBuffer(html), /5 MB/);
 });
 
+test('截断/畸形的 PNG/JPEG/GIF/BMP/WebP 均降级为文字说明并记中文 warning，不中断导出', async () => {
+  const fixtures = [
+    { mime: 'image/png', alt: '截断PNG', bytes: Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0, 0, 0, 0, 0]) },
+    { mime: 'image/jpeg', alt: '截断JPEG', bytes: Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0, 0, 0, 0, 0, 0, 0]) },
+    { mime: 'image/gif', alt: '截断GIF', bytes: Buffer.from('GIF89a') },
+    { mime: 'image/bmp', alt: '截断BMP', bytes: Buffer.from([0x42, 0x4d, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]) },
+    { mime: 'image/webp', alt: '截断WebP', bytes: Buffer.from('RIFF0000WEBPVP8X') },
+  ];
+  const imgs = fixtures.map((f) => `<img src="data:${f.mime};base64,${f.bytes.toString('base64')}" alt="${f.alt}">`).join('');
+  const { buffer, warnings } = await exporter.htmlToDocxBuffer(`<main><p>${imgs}</p></main>`);
+  assertZipMagic(buffer);
+  assert.ok(warnings.length >= fixtures.length, `应有各格式降级 warning：${warnings.join(' | ')}`);
+  assert.ok(warnings.every((w) => /文字说明|WebP/.test(w)));
+  const { text } = await readBack(buffer);
+  for (const f of fixtures) assert.ok(text.includes(f.alt), `缺少降级标注 ${f.alt}`);
+});
+
 test('脚注锚点：sup 内部链接与 .ink-fn 定义都落地为文本', async () => {
   const html = '<main><p>正文<sup><a href="#ink-fn-1">1</a></sup></p><div class="ink-fn"><span class="ink-fn-num">1</span> 这是脚注定义</div></main>';
   const { buffer } = await exporter.htmlToDocxBuffer(html);
@@ -265,14 +282,17 @@ function makeFakeWindow() {
     destroyed: false,
     loadedPath: null,
     captured: [],
-    requestHandler: null,
+    registeredHandler: null,
     openHandler: null,
     navHandler: null,
     executeFail: new Set(),
+    options: null,
+    session: null,
+    unregistered: false,
   };
   class FakeWebContents {
     constructor() {
-      this.session = { webRequest: { onBeforeRequest(cb) { calls.requestHandler = cb; } } };
+      this.session = { webRequest: { onBeforeRequest(cb) { if (cb !== null) calls.registeredHandler = cb; calls.unregistered = cb === null; } } };
     }
     setWindowOpenHandler(cb) { calls.openHandler = cb; }
     on(event, cb) { if (event === 'will-navigate') calls.navHandler = cb; }
@@ -286,7 +306,11 @@ function makeFakeWindow() {
     async capturePage(rect) { calls.captured.push(rect); return { toPNG: () => PNG }; }
   }
   class FakeBrowserWindow {
-    constructor() { this.webContents = new FakeWebContents(); }
+    constructor(options) {
+      calls.options = options;
+      this.webContents = new FakeWebContents();
+      calls.session = this.webContents.session;
+    }
     isDestroyed() { return calls.destroyed; }
     destroy() { calls.destroyed = true; }
   }
@@ -307,8 +331,15 @@ test('栅格化窗口拦截非 file/data 请求、拒绝弹窗导航，用完销
   assert.equal(results[0].width, 12);
   assert.equal(results[0].height, 10);
 
+  // (a) 窗口使用独立的 temp: 临时分区，不回落默认会话。
+  assert.match(calls.options.webPreferences.partition, /^temp:ink-docx-formula-/);
+
+  // (b) 过滤器注册在窗口自己的 session 上，而非共享的默认会话。
+  assert.ok(calls.session, '窗口应持有自有 session');
+  assert.equal(typeof calls.registeredHandler, 'function');
+
   // 会话拦截：file:/data: 放行，其余取消。
-  const intercept = (url) => { let cancel; calls.requestHandler({ url }, (r) => { cancel = r.cancel; }); return cancel; };
+  const intercept = (url) => { let cancel; calls.registeredHandler({ url }, (r) => { cancel = r.cancel; }); return cancel; };
   assert.equal(intercept('file:///tmp/x.html'), false);
   assert.equal(intercept('data:image/png;base64,x'), false);
   assert.equal(intercept('https://evil.com/font.woff'), true);
@@ -316,6 +347,9 @@ test('栅格化窗口拦截非 file/data 请求、拒绝弹窗导航，用完销
   // 弹窗与导航被拒。
   assert.deepEqual(calls.openHandler(), { action: 'deny' });
   assert.equal(typeof calls.navHandler, 'function');
+
+  // (c) 结束后过滤器已在自有 session 上卸载，默认会话不会残留拦截。
+  assert.equal(calls.unregistered, true);
 
   // 窗口销毁、临时 HTML 清理干净。
   assert.equal(calls.destroyed, true);

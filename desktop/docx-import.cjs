@@ -245,8 +245,12 @@ async function docxBufferToMarkdown(buffer, options = {}) {
     throw new Error(`无法解析 .docx 内容：${error.message}`);
   }
 
+  // mammoth 原始消息语言不保证中文，统一加中文来源前缀，不把内部文案裸直出给用户；
+  // 原文保留在包装内仅供排查，模块自产的提示仍使用既有中文文案。
   for (const message of result.messages || []) {
-    warnings.push(`文档包含未识别的样式或结构，已按纯文本处理：${message.message}`);
+    const raw = message.message || '未提供详情';
+    const label = message.type === 'error' ? 'Word 解析错误提示' : 'Word 解析提示';
+    warnings.push(`${label}：${raw}`);
   }
 
   const turndown = buildTurndown(warnings);

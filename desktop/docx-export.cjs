@@ -119,13 +119,25 @@ function sniffImage(data) {
   return null;
 }
 
-function pngSize(buf) { return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) }; }
+// 各格式在按固定偏移读字节前先校验长度下限；头部被截断时返回 null，
+// 由调用方归入「转文字说明 + warning」降级路径，绝不让 RangeError 逃出本模块中断整份导出。
+function pngSize(buf) {
+  if (buf.length < 24) return null;
+  return { width: buf.readUInt32BE(16), height: buf.readUInt32BE(20) };
+}
 
-function gifSize(buf) { return { width: buf.readUInt16LE(6), height: buf.readUInt16LE(8) }; }
+function gifSize(buf) {
+  if (buf.length < 10) return null;
+  return { width: buf.readUInt16LE(6), height: buf.readUInt16LE(8) };
+}
 
-function bmpSize(buf) { return { width: buf.readInt32LE(18), height: Math.abs(buf.readInt32LE(22)) }; }
+function bmpSize(buf) {
+  if (buf.length < 26) return null;
+  return { width: buf.readInt32LE(18), height: Math.abs(buf.readInt32LE(22)) };
+}
 
 function jpegSize(buf) {
+  if (buf.length < 4) return null;
   let offset = 2;
   while (offset + 9 <= buf.length) {
     if (buf[offset] !== 0xff) return null;
@@ -143,13 +155,16 @@ function jpegSize(buf) {
 
 // WebP 只做尽力解析；解析不出尺寸时按不支持格式降级，绝不猜尺寸硬塞给 docx。
 function webpSize(buf) {
+  if (buf.length < 16) return null;
   const fourcc = buf.subarray(12, 16).toString('latin1');
   if (fourcc === 'VP8X') {
+    if (buf.length < 30) return null;
     const width = 1 + (buf[24] | (buf[25] << 8) | (buf[26] << 16));
     const height = 1 + (buf[27] | (buf[28] << 8) | (buf[29] << 16));
     return { width, height };
   }
   if (fourcc === 'VP8L') {
+    if (buf.length < 25) return null;
     const b0 = buf[21]; const b1 = buf[22]; const b2 = buf[23]; const b3 = buf[24];
     const width = 1 + (((b1 & 0x3f) << 8) | b0);
     const height = 1 + (((b3 & 0x0f) << 10) | (b2 << 2) | ((b1 & 0xc0) >> 6));
@@ -159,13 +174,18 @@ function webpSize(buf) {
 }
 
 function imageSize(data, type) {
-  switch (type) {
-    case 'png': return pngSize(data);
-    case 'jpg': return jpegSize(data);
-    case 'gif': return gifSize(data);
-    case 'bmp': return bmpSize(data);
-    case 'webp': return webpSize(data);
-    default: return null;
+  try {
+    switch (type) {
+      case 'png': return pngSize(data);
+      case 'jpg': return jpegSize(data);
+      case 'gif': return gifSize(data);
+      case 'bmp': return bmpSize(data);
+      case 'webp': return webpSize(data);
+      default: return null;
+    }
+  } catch {
+    // 畸形头部读偏移失败时按无法解析尺寸处理，走降级路径，不中断整份导出。
+    return null;
   }
 }
 

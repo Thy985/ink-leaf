@@ -244,8 +244,54 @@ const releaseServer=http.createServer((req,res)=>{
   assert(importedText.includes('导入样例标题'), '导入 .md 含原标题');
   await page.waitForFunction(() => window.inkstone.getMarkdown().includes('导入样例标题'));
   ok('菜单导入 Word：生成 .md 并在编辑器打开');
+  // F4: 重名碰撞不覆盖——预置 <stem>.md 与 <stem>-导入.md（哨兵文本），再导入一次，
+  // 产物必须落到 <stem>-导入-2.md；既有两个文件字节不得被改写；返回值 importedPath 指向新文件。
+  const collisionStem = '碰撞';
+  const collisionMd1 = path.join(fixtures, `${collisionStem}.md`);
+  const collisionMd2 = path.join(fixtures, `${collisionStem}-导入.md`);
+  const collisionMd3 = path.join(fixtures, `${collisionStem}-导入-2.md`);
+  await fs.writeFile(collisionMd1, '原始文档哨兵 AAA', 'utf8');
+  await fs.writeFile(collisionMd2, '第一次导入哨兵 BBB', 'utf8');
+  const sentinelA = await fs.readFile(collisionMd1);
+  const sentinelB = await fs.readFile(collisionMd2);
+  const collisionDocx = path.join(fixtures, `${collisionStem}.docx`);
+  const collisionBuffer = await DocxPacker.toBuffer(new DocxDocument({ sections: [{ children: [
+    new DocxParagraph({ children: [new DocxTextRun('碰撞样例正文')] }),
+  ] }] }));
+  await fs.writeFile(collisionDocx, collisionBuffer);
+  if (await page.locator('#dirty').textContent()) await queue('message', 1); // 不保存当前草稿
+  await queue('open', {canceled:false, filePaths:[collisionDocx]});
+  const collisionResult = await page.evaluate(() => window.desktop.importDocx());
+  assert.equal(collisionResult.imported, true, '碰撞导入返回 imported 标记');
+  assert.equal(path.basename(collisionResult.importedPath), `${collisionStem}-导入-2.md`, '产物落到 -导入-2.md');
+  await waitFile(collisionMd3);
+  const collisionText = await fs.readFile(collisionMd3, 'utf8');
+  assert(collisionText.includes('碰撞样例正文'), '新 .md 含夹具正文');
+  assert((await fs.readFile(collisionMd1)).equals(sentinelA), '既有 <stem>.md 字节未被改写');
+  assert((await fs.readFile(collisionMd2)).equals(sentinelB), '既有 <stem>-导入.md 字节未被改写');
+  ok('重名导入递增到 -导入-2.md，既有 .md 内容字节未覆盖');
   // 导入会切换当前文档目录；恢复到后续多图粘贴用例所依赖的 dirB 文档。
   await open(imageDocB);
+  // 脏确认取消分支：当前文档有未保存改动，在「未保存修改」对话框选取消，
+  // .md 已落盘但不得在编辑器打开；返回 canceled 且带 importedPath。
+  await edit('# 取消分支未保存内容');
+  await page.waitForFunction(() => document.getElementById('dirty').textContent === '•');
+  const cancelDocx = path.join(fixtures, '取消样例.docx');
+  const cancelBuffer = await DocxPacker.toBuffer(new DocxDocument({ sections: [{ children: [
+    new DocxParagraph({ children: [new DocxTextRun('取消分支正文')] }),
+  ] }] }));
+  await fs.writeFile(cancelDocx, cancelBuffer);
+  const cancelMd = path.join(fixtures, '取消样例.md');
+  await queue('open', {canceled:false, filePaths:[cancelDocx]});
+  await queue('message', 2); // 取消：保留当前未保存草稿，不打开新文档
+  const cancelResult = await page.evaluate(() => window.desktop.importDocx());
+  assert.equal(cancelResult.canceled, true, '取消确认应返回 canceled');
+  assert.equal(path.basename(cancelResult.importedPath), '取消样例.md', '取消分支仍记录已生成的 .md 路径');
+  await waitFile(cancelMd);
+  const stillOpen = await md();
+  assert(stillOpen.includes('取消分支未保存内容'), '取消后编辑器仍是原未保存文档');
+  assert(!stillOpen.includes('取消分支正文'), '取消后未导入 docx 正文');
+  ok('脏确认取消：.md 已生成但未打开，编辑器保留原草稿');
   // v0.8: a multi-image paste writes every file and inserts them as one undoable step.
   await edit('# 多图\n\n段落\n');await page.locator('#source-toggle').click();await page.locator('#editor > *').first().click();
   await pasteImages([{b64:png.toString('base64')},{b64:png.toString('base64')}]);

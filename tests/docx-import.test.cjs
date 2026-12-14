@@ -87,7 +87,10 @@ function buildZip(entries) {
 function makeFixtureDocx() {
   const doc = new Document({
     styles: {
-      paragraphStyles: [{ id: 'Code', name: 'Code', run: { font: 'Consolas' } }],
+      paragraphStyles: [
+        { id: 'Code', name: 'Code', run: { font: 'Consolas' } },
+        { id: 'MysteryStyle', name: 'Mystery Style', run: { font: 'Consolas' } },
+      ],
     },
     numbering: {
       config: [
@@ -172,6 +175,11 @@ function makeFixtureDocx() {
           new Paragraph({
             style: 'Code',
             children: [new TextRun('npm test')],
+          }),
+          // 未被导入样式表映射的段落样式，用于触发 mammoth 原始消息。
+          new Paragraph({
+            style: 'MysteryStyle',
+            children: [new TextRun('未识别样式段落')],
           }),
           new Paragraph({
             children: [
@@ -310,6 +318,15 @@ test('真实 docx 转换为 Markdown：标题、段落、列表、表格、删�
   }
   assert.ok(result.warnings.some((w) => w.includes('协议不受支持')));
   assert.ok(result.warnings.some((w) => /跳过 1 张/.test(w)));
+
+  // mammoth 原始消息必须带中文来源前缀，不得裸出内部文案
+  const mammothWarnings = result.warnings.filter((w) =>
+    w.startsWith('Word 解析提示：') || w.startsWith('Word 解析错误提示：')
+  );
+  assert.ok(mammothWarnings.length > 0, '应触发至少一条 mammoth 原始消息');
+  for (const w of mammothWarnings) {
+    assert.match(w, /^Word 解析(错误)?提示：/);
+  }
 });
 
 test('inspectDocxBuffer 对非 Buffer 与空 buffer 抛中文错误', () => {
