@@ -97,7 +97,7 @@ module.exports = {
 ```
 
 - `htmlToDocxBuffer(html, options)`：`options.title` 只写进 docx core properties，不额外插入标题段落；`options.rasterizeFormulas` 为可选注入的栅格化器（见 4.1.2）。
-- 覆盖的 HTML 结构：h1–h6、p、br、hr、blockquote、ul/ol/li（含嵌套）、任务列表（`input[type=checkbox]` → ☑/☐ 文本，降级记 warning）、strong/em/del/code、pre>code（等宽、保留换行、不做语法着色）、table/thead/tbody/tr/th/td（含 `align`）、`a[href]`（仅 `http`/`https`/`mailto`/`#`，其余降级纯文本并记 warning）、img、sup/sub、mark/kbd、details/summary（降级为「▸ 标题」+ 内容）、脚注锚点（`.ink-fn` / `sup a`）。
+- 覆盖的 HTML 结构：h1–h6、p、br、hr、blockquote、ul/ol/li（含嵌套）、任务列表（`input[type=checkbox]` → ☑/☐ 文本，降级记 warning）、strong/em/del/code、pre>code（等宽、保留换行、不做语法着色）、table/thead/tbody/tr/th/td（含 `align`）、`a[href]`（仅 `http`/`https`/`mailto`/`#`，其余降级纯文本并记 warning）、img、sup/sub、mark/kbd、details/summary（降级为「▸ 标题」+ 内容）。脚注相关元素（`.ink-fn` / `sup a`）**无专门分支**：链接按通用 `a[href]` 处理（`#` 锚点放行），上标按通用 `sup` 处理，其余回落纯文本；不保证脚注编号与锚点对应关系保留，不生成 Word 脚注层。
 - 公式：优先用注入栅格器转 PNG 嵌入；栅格器缺失 / 抛错 / 返回不全 / 超出 `MAX_FORMULA_IMAGES` 时，剩余公式降级为纯文本（优先取 `annotation[encoding="application/x-tex"]` 的 TeX 源码，等宽字体）并记 warning；`.math-error` 原样保留为纯文本。
 - 图片：只嵌入 `data:` URL 图片；远程 `https://` 图片与 `.ink-export-missing` 占位一律不联网抓取，转文字说明并记 warning；docx 不支持的图片格式降级文字说明并记 warning；单张 ≤ 5 MB、产出 buffer ≤ 10 MB，超限抛错（不静默截断）。
 - 输入非法（空串 / 非字符串 / 超限）抛中文 `Error`。
@@ -125,14 +125,14 @@ module.exports = { rasterizeFormulas };
 ```js
 module.exports = {
   DOCX_MAX_BYTES,               // = 10 * 1024 * 1024（压缩后文件大小上限）
-  DOCX_MAX_UNCOMPRESSED_BYTES,  // 解压膨胀上限，取 64 * 1024 * 1024
-  DOCX_MAX_ENTRIES,             // ZIP 条目数上限，取 2000
+  DOCX_MAX_UNCOMPRESSED_BYTES,  // 中央目录声明解压总大小上限（启发式，非解压硬上限），取 64 * 1024 * 1024
+  DOCX_MAX_ENTRIES,             // 中央目录声明条目数上限（启发式），取 2000
   inspectDocxBuffer,            // (buffer) => { entries, uncompressedBytes }  纯函数
   docxBufferToMarkdown,         // async (buffer, options = {}) => { markdown, warnings, images }
 };
 ```
 
-- 先做 ZIP 结构检查（PK 魔数、中央目录条目数、解压总大小），超限抛中文错误；再交给 `mammoth.convertToHtml({ buffer }, { convertImage })`。
+- 先做 ZIP 结构检查（PK 魔数、中央目录声明条目数与声明解压总大小），超限抛中文错误；再交给 `mammoth.convertToHtml({ buffer }, { convertImage })`。注意：64 MB 与 2000 两道是**中央目录声明值的启发式防护**，不是解压前生效的硬上限（详见 5.1 与第八节）。
 - 图片：不写任何文件、不产生 base64；自定义 `convertImage` 计数并产出占位，Markdown 写成可见文字（形如 `> [Word 图片 N 未导入]`），`images` 返回被忽略张数，warnings 说明。
 - mammoth HTML → `turndown` → Markdown，必须自定义规则覆盖：table（GFM 表格）、del/s/strike、img（占位）、`a[href]`（仅保留 `http`/`https`/`mailto`/`#`，其余降级纯文本）、pre/code、sup/sub、嵌套列表、h1–h6。
 - 产物为纯文本 Markdown：CRLF 归一为 LF，不留 HTML 标签残留；无法映射的结构降级纯文本并记 warning。
@@ -174,13 +174,16 @@ module.exports = {
 
 | 风险 | 对策 |
 | --- | --- |
-| 包体积过大 / 解压膨胀 | 压缩后 ≤ 10 MB（`DOCX_MAX_BYTES`）；解压总大小 ≤ 64 MB（`DOCX_MAX_UNCOMPRESSED_BYTES`）；ZIP 条目数 ≤ 2000（`DOCX_MAX_ENTRIES`）；超限抛中文错误，不继续解析 |
+| 压缩后体积 | 读盘前 `stat` 与 buffer 长度双重校验 ≤ 10 MB（`DOCX_MAX_BYTES`），这是解压前生效的硬上限；超限抛中文错误，不继续解析 |
+| 解压膨胀 / 条目数（声明值启发式） | 仅解析 ZIP 中央目录里**声明**的解压总大小（≤ 64 MB，`DOCX_MAX_UNCOMPRESSED_BYTES`）与条目数（≤ 2000，`DOCX_MAX_ENTRIES`）；超限抛错。**这两道不是解压硬上限**：构造「中央目录声明偏小、实际条目流膨胀巨大」的包理论上可绕过，jszip / mammoth 仍会全量解压，存在残余内存压力风险（见第八节） |
 | 恶意宏 / 脚本 | 不执行宏；mammoth 只提取文档文本与结构，不跑任何包内脚本；不加载 OLE / 嵌入对象 |
 | 外部资源 / 远程拉取 | 不加载远程资源；会话层不发起非 `file:` / `data:` 请求；图片仅计数 + 文字占位，不回源 |
 | `file://` 本地资源 | 不开放 `file://`；不读取包外的本地文件 |
 | 路径越界 | 读取路径经主进程边界校验（绝对路径、`.docx` 扩展名）；产物 `.md` 落在源文件同目录，文件名经递增避让，不拼接用户可控的越界路径 |
 | 静默覆盖 | 目标 `.md` 已存在时 `-导入`、`-导入-2`… 递增，**绝不覆盖已有文件** |
 | 损坏 / 伪装文件 | 非 Buffer、非 zip、PK 魔数不符、中央目录损坏等一律抛错，不假称成功 |
+
+**启发式防护的边界**：`inspectDocxBuffer` 只解析中央目录、不解压任何条目；当前没有流式解压过程中的大小计数。压缩后 10 MB 是唯一在解压前可靠生效的体积硬上限；64 MB / 2000 只用于拦截常见的粗劣 zip bomb，不能视为防膨胀炸弹的硬保证。
 
 ### 5.2 导出：不联网、原子写、失败如实报错
 
@@ -205,14 +208,14 @@ module.exports = {
 | --- | --- | --- |
 | 公式（KaTeX / MathML） | 优先栅格化为 PNG 嵌入；栅格器缺失 / 抛错 / 不全 / 超 200 张时，剩余降级为 TeX 源码等宽纯文本；`.math-error` 保留纯文本；warning 说明降级条数 | mammoth 不识别 OMML / 公式，公式文本尽量落入正文纯文本；无法还原为 LaTeX，warning 提示「公式未按数学公式保留」 |
 | 图片（data URL / 本地已内嵌） | 仅嵌入 `data:` 图片；远程 `https://` 与 `.ink-export-missing` 占位不抓取，转文字说明；不支持的图片格式降级文字说明；warning 说明未嵌入图片数量 | 图片不写文件、不产 base64，写成可见占位 `> [Word 图片 N 未导入]`，`images` 计数，warning 说明被忽略张数；不回源、不读图床 |
-| 任务列表（`- [ ]` / `- [x]`） | 复选框转 ☑ / ☐ 文本项；列表结构保留；warning 提示复选框以符号呈现 | Word 复选框 / 列表项尽量映射为 GFM 任务列表或普通列表；无法判定状态时按普通列表，warning 说明 |
+| 任务列表（`- [ ]` / `- [x]`） | 复选框转 ☑ / ☐ 文本项；列表结构保留；warning 提示复选框以符号呈现 | 无任务列表专门规则：复选框状态丢失，按普通列表纯文本保留；warning 说明 |
 | details / summary 折叠块 | 降级为「▸ 标题」+ 正文内容；折叠交互不保留；warning 说明 | Word 无对应结构，内容并入正文纯文本；warning 提示折叠块未保留 |
 | 代码块（pre>code） | 等宽字体、保留换行；**不做语法着色**（docx 内不保留 highlight.js 配色）；代码块结构保留 | 映射为围栏代码块；语法标注若 mammoth 未提供则按纯文本代码块；warning 说明语言标注可能丢失 |
 | 行内代码 | 等宽字体保留；颜色 / 高亮不保证 | 映射为行内 code |
 | 表格（含列对齐） | 映射为 docx 表格；`align` 尽量保留（左 / 中 / 右）；表头保留；宽表排版不保证 | 映射为 GFM 表格；列对齐信息可能丢失；合并单元格 / 嵌套表降级纯文本或简单表，warning 说明 |
 | 链接协议 | 仅保留 `http` / `https` / `mailto` / `#`；其余协议（`file:`、自定义协议等）降级为纯文本并记 warning | 同口径：仅保留 `http` / `https` / `mailto` / `#`，其余降级纯文本；链接文字保留 |
-| 脚注 / 尾注锚点（`.ink-fn` / `sup a`） | 锚点引用保留为上标文本；脚注内容尽量并入对应位置；Word 脚注层不保证还原；warning 说明 | Word 脚注 / 尾注文本尽量并入正文；编号与锚点关系可能丢失；warning 说明 |
-| 加粗 / 斜体 / 删除线 / 上下标 / mark / kbd | 映射对应 docx 行内样式；不支持的装饰降级纯文本 | strong/em/del/sup/sub 映射对应 Markdown；mark/kbd 降级普通文本 |
+| 脚注 / 尾注锚点（`.ink-fn` / `sup a`） | 无专门分支：链接走通用 `a[href]`（`#` 锚点按通用链接放行），`sup` 走通用上标，其余回落纯文本；脚注编号与锚点对应关系不保证保留，不生成 Word 脚注层 | 无脚注专门规则：脚注 / 尾注文本按纯文本落入正文；编号与锚点关系丢失；warning 说明 |
+| 加粗 / 斜体 / 删除线 / 上下标 / mark / kbd | 映射对应 docx 行内样式；不支持的装饰降级纯文本 | strong/em/del 映射对应 Markdown；sup/sub 降级纯文本保留内容；mark/kbd 降级普通文本 |
 | 标题层级（h1–h6） | 映射为 docx 标题样式；层级保留 | 映射为 `#`–`######`；层级错乱时按降级标题处理 |
 | 引用块（blockquote） | 映射为引用样式；嵌套引用保留层级 | 映射为 `>` 引用 |
 | 分隔线（hr） | 映射为分割线 | 映射为 `---` |
@@ -252,6 +255,7 @@ module.exports = {
 | Android 端 | 导入 / 导出仅桌面端；Android WebView 不提供入口，也不打包相关转换路径 |
 | 真实中文输入法走查 | 本稿不覆盖 IME 组合态下的菜单 / 导入操作走查（参照 `docs/ime-checklist.md`）；编辑器既有输入行为不因本稿改变 |
 | Word 高级排版 | 样式模板、目录域、页眉页脚、批注、修订跟踪、文本框、复杂编号列表、多栏排版、嵌入 OLE 对象均不还原，降级口径见第六节 |
+| 解压膨胀防护的残余风险 | 64 MB / 2000 两道只校验中央目录**声明值**；声明偏小的流膨胀包理论上可绕过，jszip / mammoth 全量解压可能带来内存压力。解压过程中的流式大小计数 / 硬上限尚未实现，属已知残余风险，不在本稿闭环 |
 | 图片保留策略 | 导入侧图片不落地、不转存、不读图床，仅留文字占位；导出侧仅内嵌已有 data URL 图片，不补抓远程图。图片在 Word ↔ Markdown 之间的保真往返不在本稿 |
 | 双向保真往返 | 不保证「导出 docx → 再导回 Markdown」与原文逐字节一致；降级矩阵内的内容在往返后会丢失格式信息 |
 | EPUB / 长图导出 | 路线图功能 14 的其余格式，另立条目，不在本稿 |
@@ -275,5 +279,5 @@ module.exports = {
 3. **降级矩阵中 Word 特有结构的保守口径**：批注、修订、文本框、页眉页脚、目录、编号列表、嵌入对象等，契约未逐项列策略；本稿统一按「并入可读纯文本或忽略 + warning」处理，不做高级排版还原。
 4. **非桌面端入口**：Web / Android 不显示 Word 导入 / 导出入口；既有 HTML / PDF 导出在 Web / Android 的路径保持不变。
 5. **warning 呈现**：导出 / 导入的 warnings 均经通道结果回传，渲染层 toast 追加展示；不新增持久化 warning 面板。
-6. **测试边界**：开发期间只跑新增的 `tests/docx-*.test.cjs`；桥接口径一致性由 `tests/docx-bridge.test.cjs` 锁定；集成阶段在 `tests/desktop-e2e.cjs` 补最小覆盖，跑不了则在 PR 描述如实说明（契约 §2）。
+6. **测试边界**：开发期间只跑新增的 `tests/docx-*.test.cjs`；`tests/docx-bridge.test.cjs` 只锁 preload / 主进程校验一致性、信任拒绝与菜单顺序；重名递增不覆盖由桌面 e2e 碰撞用例覆盖；`.docx` 扩展名强制为主进程 handler 校验，当前暂无自动化断言；集成阶段在 `tests/desktop-e2e.cjs` 补最小覆盖，跑不了则在 PR 描述如实说明（契约 §2）。
 7. **不改 CI**：`npm test` 已自动纳入 `tests/*.test.cjs`，无需改 CI；若后续新增独立 npm script，才需登记进 `.github/workflows/ci.yml`。

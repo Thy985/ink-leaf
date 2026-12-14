@@ -40,7 +40,7 @@ S1 与 S2 互不依赖，可并行；S3 被 S1 的栅格化注入口调用；S4 
 | 负责模块 | `desktop/docx-export.cjs`（CommonJS、`'use strict'`、**不得 require electron**、不得 `require web/`、不得联网） |
 | 产出文件 | `desktop/docx-export.cjs`、`tests/docx-export.test.cjs` |
 | 签名 | `DOCX_MAX_HTML_BYTES`、`MAX_FORMULA_IMAGES`（200）、`htmlToDocxBuffer(html, options)` → `{ buffer, warnings }`（契约 §1.1） |
-| 实现要点 | 解析注入 HTML 节点；覆盖 h1–h6 / p / br / hr / blockquote / ul-ol-li 嵌套 / 任务列表 / strong-em-del-code / pre>code / table 含 align / a[href] 协议白名单 / img / sup-sub / mark-kbd / details-summary / 脚注锚点；公式优先走注入 rasterizer，缺失 / 抛错 / 不全 / 超量降级 TeX 纯文本；图片仅嵌 data URL，远程与占位转文字说明；单张 ≤ 5 MB、buffer ≤ 10 MB，超限抛错；非法输入抛中文 `Error` |
+| 实现要点 | 解析注入 HTML 节点；覆盖 h1–h6 / p / br / hr / blockquote / ul-ol-li 嵌套 / 任务列表 / strong-em-del-code / pre>code / table 含 align / a[href] 协议白名单 / img / sup-sub / mark-kbd / details-summary；脚注相关元素（`.ink-fn` / `sup a`）无专门分支，走通用链接 / 上标 / 纯文本降级；公式优先走注入 rasterizer，缺失 / 抛错 / 不全 / 超量降级 TeX 纯文本；图片仅嵌 data URL，远程与占位转文字说明；单张 ≤ 5 MB、buffer ≤ 10 MB，超限抛错；非法输入抛中文 `Error` |
 | 验证方式 | `node --check desktop/docx-export.cjs`；`node --test tests/docx-export.test.cjs`（开发期间只跑本文件）；产物 buffer 必须是合法 ZIP（`PK\x03\x04` 开头）且可被 mammoth 读回 |
 
 ### S2 导入转换纯函数
@@ -50,8 +50,8 @@ S1 与 S2 互不依赖，可并行；S3 被 S1 的栅格化注入口调用；S4 
 | 负责模块 | `desktop/docx-import.cjs`（CommonJS、`'use strict'`、**不得 require electron**、不得联网、不解出文件到磁盘、不执行宏） |
 | 产出文件 | `desktop/docx-import.cjs`、`tests/docx-import.test.cjs` |
 | 签名 | `DOCX_MAX_BYTES`（10 MB）、`DOCX_MAX_UNCOMPRESSED_BYTES`（64 MB）、`DOCX_MAX_ENTRIES`（2000）、`inspectDocxBuffer(buffer)`、`docxBufferToMarkdown(buffer, options)` → `{ markdown, warnings, images }`（契约 §1.3） |
-| 实现要点 | 先做 ZIP 结构检查（PK 魔数、条目数、解压总大小）；`mammoth.convertToHtml` 自定义 `convertImage` 只计数 + 占位；turndown 自定义规则覆盖 table / del-s-strike / img 占位 / a[href] 协议白名单 / pre-code / sup-sub / 嵌套列表 / h1–h6；CRLF 归一 LF、不留 HTML 残留；无法映射结构降级纯文本并记 warning；非 Buffer / 超限 / 非 zip / 损坏抛中文 `Error`，不假称成功 |
-| 验证方式 | `node --check desktop/docx-import.cjs`；`node --test tests/docx-import.test.cjs`；用最小合法 docx fixture 与损坏 / 超限 / 超条目数样本分别断言 |
+| 实现要点 | 先做 ZIP 结构检查（PK 魔数、中央目录声明条目数与声明解压总大小，启发式防护，非解压硬上限）；`mammoth.convertToHtml` 自定义 `convertImage` 只计数 + 占位；turndown 自定义规则覆盖 table / del-s-strike / img 占位 / a[href] 协议白名单 / pre-code / sup-sub / 嵌套列表 / h1–h6；CRLF 归一 LF、不留 HTML 残留；无法映射结构降级纯文本并记 warning；非 Buffer / 超限 / 非 zip / 损坏抛中文 `Error`，不假称成功 |
+| 验证方式 | `node --check desktop/docx-import.cjs`；`node --test tests/docx-import.test.cjs`；用最小合法 docx fixture 与损坏 / 声明压缩体积超限 / 声明条目数超限 / 声明解压大小超限夹具分别断言（夹具只写中央目录声明值，不实际解压） |
 
 ### S3 公式栅格化注入模块
 
@@ -71,7 +71,7 @@ S1 与 S2 互不依赖，可并行；S3 被 S1 的栅格化注入口调用；S4 
 | 产出文件 | 改动上述既有文件；新增 `tests/docx-bridge.test.cjs` |
 | 通道 | `desktop:exportDocx`：preload `exportDocx(html)` + `validExportDocxHtml`（与 `validExportHtml` 同口径：非空字符串、UTF-8 ≤ 10 MB）；主进程 `isTrusted` → 校验 → `showSaveDialog`（filters `docx`，扩展名必须 `.docx`）→ `htmlToDocxBuffer` → `writeBinaryFile`；返回 `{ exported, filename, filepath, warnings }` / `{ canceled: true }` / `{ error }`。`desktop:importDocx`：preload `importDocx()`（无参）；主进程 `isTrusted` → `showOpenDialog`（filters `docx`）→ 读取（绝对路径、`.docx`、≤ 10 MB）→ `docxBufferToMarkdown` → 同目录 `<原名>.md`，重名 `-导入` / `-导入-2`… 递增（绝不覆盖）→ `writeDocumentAtomic(mdPath, markdown, { eol: 'lf', bom: false })` → 既有 `perform('open', state, { path: mdPath })` → 返回 perform 结果 + `{ imported: true, source, warnings, images }`（契约 §1.4） |
 | 边界 | 不扩 `desktop:perform` 动作白名单，不改快照契约；preload 与主进程校验双份同口径；导入不新增「打开文档」写通道 |
-| 验证方式 | `node --check` 两个文件；`node --test tests/docx-bridge.test.cjs`：锁 preload 校验与主进程校验同口径（手法参照 `tests/task-runtime.test.cjs`）；打桩 electron 验证不信任拒绝、扩展名校验、重名递增不覆盖、取消返回 `canceled` |
+| 验证方式 | `node --check` 两个文件；`node --test tests/docx-bridge.test.cjs`：锁 preload 与主进程导出 HTML 校验同结论、未信任 event 拒绝、可信但非法的导出 HTML 如实报错、菜单条目顺序（手法参照 `tests/task-runtime.test.cjs`）。桥接单测不含文件系统行为：重名递增不覆盖由 S5 桌面 e2e 碰撞用例覆盖；`.docx` 扩展名强制为主进程 handler 校验，当前桥接 / e2e 均无对应断言；导入走既有 open 路径（打桩 `perform`），不新增写通道 |
 
 ### S5 菜单与渲染层接入
 
@@ -81,7 +81,7 @@ S1 与 S2 互不依赖，可并行；S3 被 S1 的栅格化注入口调用；S4 
 | 产出文件 | 改动上述既有文件；`tests/desktop-e2e.cjs` 增最小覆盖 |
 | 菜单 | 「文件」菜单在「导出 PDF」之后新增 `导出 Word (.docx)` → `sendCommand('exportDocx')`、`导入 Word (.docx)…` → `sendCommand('importDocx')` |
 | 渲染层 | `exportDocx()`：复用 `exportDocumentHTML(exportBaseName(), await exportBodyHTML())`（不加 `PRINT_CSS`），调 `desktop.exportDocx(html)`，沿用 `exportPDF()` 的 busy / toast 模式；成功 toast 路径，有 warnings 追加提示。`importDocx()`：`!desktop` 时 toast「导入 Word 目前仅在桌面版提供」；`desktopBusy` 保护；`installNativeDocument(result, 'open')`；`result.session` 存在时 `applySession`；toast 导入路径与 warnings。`nativeCommand` 增 `exportDocx` / `importDocx` 分支；新增代码只在 `desktop` 存在时可达，不影响 Web / Android |
-| 验证方式 | `npm run check && npm test`；`npm run test:desktop`（触及 Electron 行为必跑）；桌面 e2e 最小覆盖：导出成功回传路径与 warnings、导入产物在编辑器打开、取消对话框不落地、非桌面端入口不可达；e2e 跑不了则在 PR 描述如实说明 |
+| 验证方式 | `npm run check && npm test`；`npm run test:desktop`（触及 Electron 行为必跑）；桌面 e2e 最小覆盖：导出成功回传路径与 warnings、导入产物在编辑器打开、取消对话框不落地；**重名碰撞用例**（`tests/desktop-e2e.cjs`）：预置同名 `.md` 与 `-导入.md` 哨兵，断言产物落到 `-导入-2.md` 且既有文件字节未被改写；`.docx` 扩展名拒绝为主进程 handler 校验，暂无自动化断言；非桌面端入口不可达为渲染层 `!desktop` 守卫，桌面 e2e 不可达；e2e 跑不了则在 PR 描述如实说明 |
 
 ### S6 登记与留档
 
@@ -96,8 +96,8 @@ S1 与 S2 互不依赖，可并行；S3 被 S1 的栅格化注入口调用；S4 
 | 文件 | 覆盖要点 | 归属切片 |
 | --- | --- | --- |
 | `tests/docx-export.test.cjs` | 各 HTML 结构映射；公式栅格化成功 / 缺失 / 抛错 / 缺项 / 超 200 降级 TeX；data URL 图片嵌入、远程图与占位转文字说明、不支持格式降级；单张 5 MB 与总 buffer 10 MB 超限抛错；空串 / 非字符串 / 超限非法输入；产物 ZIP 魔数与 mammoth 读回；warnings 为中文可读文案 | S1（含 S3 打桩编排） |
-| `tests/docx-import.test.cjs` | 合法最小 docx → Markdown 结构；ZIP 魔数 / 条目数 2000 / 解压 64 MB / 压缩 10 MB 上限拒绝；图片占位计数与 `images` 返回；turndown 规则（表格 / 删除线 / 链接协议 / 代码块 / 上下标 / 嵌套列表 / 标题）；CRLF→LF、无 HTML 残留；非 Buffer / 非 zip / 损坏抛中文错误；不产生 base64、不写磁盘 | S2 |
-| `tests/docx-bridge.test.cjs` | preload 与主进程校验同口径一致性（向量：非空字符串、UTF-8 字节上界、非法类型）；`isTrusted` 不信任拒绝；导出 `.docx` 扩展名强制；导入重名 `-导入` 递增不覆盖；取消返回 `canceled`；导入走既有 open 路径（打桩 `perform`），不新增写通道 | S4 |
+| `tests/docx-import.test.cjs` | 合法最小 docx → Markdown 结构；ZIP 魔数、压缩后 10 MB 硬上限拒绝；中央目录声明条目数 2000 / 声明解压 64 MB 超限拒绝（启发式，夹具只写声明值）；图片占位计数与 `images` 返回；turndown 规则（表格 / 删除线 / 链接协议 / 代码块 / 上下标 / 嵌套列表 / 标题）；CRLF→LF、无 HTML 残留；非 Buffer / 非 zip / 损坏抛中文错误；不产生 base64、不写磁盘 | S2 |
+| `tests/docx-bridge.test.cjs` | preload 与主进程导出 HTML 校验同结论（向量：非空字符串、UTF-8 字节上界、非法类型）；`isTrusted` 不信任 event 拒绝；可信但非法的导出 HTML 如实报错；菜单在「导出 PDF」之后注册两条目。**不覆盖**：导入重名递增不覆盖（由 S5 桌面 e2e 碰撞用例覆盖）；`.docx` 扩展名强制为主进程 handler 校验，当前暂无自动化断言 | S4 |
 
 开发期间只跑自己的测试文件（`node --test tests/xxx.test.cjs`），避免互相看到半成品；合并前跑全量机器门。
 
