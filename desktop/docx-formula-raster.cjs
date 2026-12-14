@@ -27,6 +27,7 @@ async function rasterizeFormulas({ html, items, BrowserWindow, tempDir }) {
   const results = [];
   const tempFiles = [];
   let win = null;
+  let session = null;
 
   try {
     const stamp = `${process.pid}-${Date.now()}-${crypto.randomBytes(6).toString('hex')}`;
@@ -34,6 +35,9 @@ async function rasterizeFormulas({ html, items, BrowserWindow, tempDir }) {
     await fsp.writeFile(tmpHtml, html, 'utf8');
     tempFiles.push(tmpHtml);
 
+    // 必须使用独立的 temp: 分区会话：webRequest 过滤器挂在 Session 上、不随 webContents
+    // 销毁。若回落到默认会话，导出结束后「只放行 file:/data:」的残留过滤器会误 cancel
+    // 主窗口后续加载的远程图片。temp: 前缀的临时会话随窗口关闭一并销毁。
     win = new BrowserWindow({
       show: false,
       sandbox: true,
@@ -43,10 +47,11 @@ async function rasterizeFormulas({ html, items, BrowserWindow, tempDir }) {
         sandbox: true,
         contextIsolation: true,
         nodeIntegration: false,
+        partition: `temp:ink-docx-formula-${stamp}`,
       },
     });
 
-    const session = win.webContents.session;
+    session = win.webContents.session;
     session.webRequest.onBeforeRequest((details, callback) => {
       callback({ cancel: !ALLOWED_URL.test(details.url) });
     });
@@ -71,7 +76,11 @@ async function rasterizeFormulas({ html, items, BrowserWindow, tempDir }) {
     }
     return results;
   } finally {
-    // 无论成功还是中途抛错，窗口必须销毁、临时文件必须清理，避免残留进程与磁盘文件。
+    // 无论成功还是中途抛错：先卸载会话过滤器（兜底，防止临时会话回收前残留拦截），
+    // 再销毁窗口、清理临时文件，避免残留进程、磁盘文件或会话级请求拦截。
+    if (session && session.webRequest) {
+      try { session.webRequest.onBeforeRequest(null); } catch { /* 会话已回收时忽略 */ }
+    }
     if (win && !win.isDestroyed()) win.destroy();
     for (const file of tempFiles) {
       await fsp.unlink(file).catch(() => {});
