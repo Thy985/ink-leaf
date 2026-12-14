@@ -18,6 +18,11 @@ function validExportHtml(value) {
   if (typeof value !== 'string' || !value || Buffer.byteLength(value, 'utf8') > 10 * 1024 * 1024) throw new Error('导出内容超过 10 MB 限制');
   return value;
 }
+// 与 main.cjs 的 validExportDocxHtml 同一口径；两处副本由 tests/docx-bridge.test.cjs 锁定。
+function validExportDocxHtml(value) {
+  if (typeof value !== 'string' || !value || Buffer.byteLength(value, 'utf8') > 10 * 1024 * 1024) throw new Error('导出内容超过 10 MB 限制');
+  return value;
+}
 const PASTE_IMAGE_MIME = /^image\/(png|jpeg|gif|webp|bmp|avif)$/;
 // Clipboard bytes arrive as ArrayBuffer/TypedArray; anything else or oversized data is
 // rejected before it ever reaches the main process.
@@ -307,6 +312,8 @@ contextBridge.exposeInMainWorld('desktop', Object.freeze({
   exportHtml(html) { return ipcRenderer.invoke('desktop:exportHtml', validExportHtml(html)); },
   writeImage(mime, bytes) { return ipcRenderer.invoke('desktop:writeImage', validImageMime(mime), validImageBytes(bytes)); },
   exportPdf(html) { return ipcRenderer.invoke('desktop:exportPdf', validExportHtml(html)); },
+  exportDocx(html) { return ipcRenderer.invoke('desktop:exportDocx', validExportDocxHtml(html)); },
+  importDocx() { return ipcRenderer.invoke('desktop:importDocx'); },
   syncState(state) { ipcRenderer.send('desktop:state', state); },
   onCommand(callback) {
     if (typeof callback !== 'function') throw new TypeError('callback 必须是函数');

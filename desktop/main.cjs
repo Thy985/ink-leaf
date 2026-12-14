@@ -16,6 +16,9 @@ const { readJsonFile } = require('./json-store.cjs');
 const ai = require('./ai.cjs');
 const { sanitizeTasks } = require('./ai/task-store.cjs');
 const { validateMultidocQuestion, validateMultidocScope, validateDraftPrompt, validateOrganizeMode, validateAiDocument, resolveScopeFolders } = require('./ai/scope.cjs');
+const docxExport = require('./docx-export.cjs');
+const docxImport = require('./docx-import.cjs');
+const { rasterizeFormulas } = require('./docx-formula-raster.cjs');
 
 const MAX_TEXT = files.MAX_BYTES;
 const ENTRY = path.resolve(__dirname, '../web/index.html');
@@ -83,6 +86,13 @@ async function readRecovery() {
   } catch (error) { throw new Error(`恢复草稿无法读取，原文件已保留且不会覆盖：${error.message}`); }
 }
 function resultFor(text, filename, filepath, savedText, dirty) { return { text, filename, filepath: filepath || null, savedText: savedText ?? text, ...(dirty === undefined ? {} : { dirty }) }; }
+
+// 与 preload.cjs 的 validExportDocxHtml 同一口径（非空字符串、UTF-8 ≤ 10 MB）；
+// 两处副本由 tests/docx-bridge.test.cjs 的一致性用例锁住，改一处必须改另一处。
+function validExportDocxHtml(html) {
+  if (typeof html !== 'string' || !html || Buffer.byteLength(html, 'utf8') > files.MAX_BYTES) throw new Error('导出内容超过 10 MB 限制');
+  return html;
+}
 
 // Session memory (打开状态记忆) remembers the last document and imported folders so the
 // next launch restores the previous view. It never stores document text — that stays in
@@ -432,7 +442,7 @@ function menuTemplate() {
   }));
   const recentItem = { label: '打开最近', submenu: recentSubmenu.length > 0 ? recentSubmenu : [{ label: '（暂无最近文档）', enabled: false }] };
   return [
-    { label: '文件', submenu: [item('新建', 'new', 'CommandOrControl+N'), item('打开', 'open', 'CommandOrControl+O'), recentItem, item('打开文件夹…', 'folderAdd'), item('保存', 'save', 'CommandOrControl+S'), item('另存为', 'saveAs', 'CommandOrControl+Shift+S'), { type: 'separator' }, item('搜索文件夹…', 'search', 'CommandOrControl+Shift+F'), { type: 'separator' }, item('导出 HTML', 'exportHtml'), item('导出 PDF', 'exportPdf'), { type: 'separator' }, item('关闭', 'close')] },
+    { label: '文件', submenu: [item('新建', 'new', 'CommandOrControl+N'), item('打开', 'open', 'CommandOrControl+O'), recentItem, item('打开文件夹…', 'folderAdd'), item('保存', 'save', 'CommandOrControl+S'), item('另存为', 'saveAs', 'CommandOrControl+Shift+S'), { type: 'separator' }, item('搜索文件夹…', 'search', 'CommandOrControl+Shift+F'), { type: 'separator' }, item('导出 HTML', 'exportHtml'), item('导出 PDF', 'exportPdf'), item('导出 Word (.docx)', 'exportDocx'), item('导入 Word (.docx)…', 'importDocx'), { type: 'separator' }, item('关闭', 'close')] },
     { label: '编辑', submenu: [item('撤销', 'undo', 'CommandOrControl+Z'), item('重做', 'redo', 'CommandOrControl+Y'), { label: '重做（备用）', visible: false, accelerator: 'CommandOrControl+Shift+Z', click: () => sendCommand('redo') }, { type: 'separator' }, {role:'cut',label:'剪切'}, {role:'copy',label:'复制'}, {role:'paste',label:'粘贴'}, {role:'selectAll',label:'全选'}, { type: 'separator' }, item('粗体', 'bold', 'CommandOrControl+B'), item('斜体', 'italic', 'CommandOrControl+I'), item('链接', 'link', 'CommandOrControl+K'), item('查找', 'find', 'CommandOrControl+F'), item('替换', 'replace', 'CommandOrControl+H')] },
     { label: '视图', submenu: [item('源文', 'source', 'CommandOrControl+/'), item('专注', 'focus', 'F8'), item('主题', 'theme'), item('大纲', 'outline'), item('全屏', 'fullscreen', 'F11')] },
     { label: 'AI', submenu: [item('AI 助手面板', 'aiPanel', 'CommandOrControl+Shift+Space'), { type: 'separator' }, item('改写选中', 'aiRewrite'), item('精简选中', 'aiCondense'), item('扩写选中', 'aiExpand'), item('解释选中', 'aiExplain'), item('检查逻辑', 'aiLogic'), { type: 'separator' }, item('AI 服务设置…', 'aiSettings')] },
@@ -547,6 +557,71 @@ app.whenReady().then(async () => {
     } finally {
       if (printer && !printer.isDestroyed()) printer.destroy();
       if (tempHtml) fs.unlink(tempHtml, () => {});
+    }
+  });
+  // Word (.docx) 导出：复用离线 HTML 管线，公式由注入的栅格化器转 PNG，其余降级纯文本；
+  // 写盘只走 files.writeBinaryFile 原子写，失败如实报错。
+  ipcMain.handle('desktop:exportDocx', async (event, html) => {
+    if (!isTrusted(event)) return { canceled: true };
+    try {
+      validExportDocxHtml(html);
+      const title = safeDocumentName(state.filename).replace(/\.(md|markdown|txt)$/i, '') || '未命名';
+      const defaultPath = path.join(app.getPath('documents'), `${title}.docx`);
+      const picked = await dialog.showSaveDialog(win, { title: '导出 Word', defaultPath, filters: [{ name: 'Word 文档', extensions: ['docx'] }] });
+      if (picked.canceled || !picked.filePath) return { canceled: true };
+      if (path.extname(picked.filePath).toLowerCase() !== '.docx') throw new Error('仅支持导出为 .docx 文件');
+      const rasterizer = (htmlWithMarkers, items) => rasterizeFormulas({ html: htmlWithMarkers, items, BrowserWindow, tempDir: app.getPath('temp') });
+      const { buffer, warnings } = await docxExport.htmlToDocxBuffer(html, { title, rasterizeFormulas: rasterizer });
+      const written = await files.writeBinaryFile(picked.filePath, buffer);
+      return { exported: true, filename: written.filename, filepath: written.filepath, warnings };
+    } catch (error) {
+      return { error: error.message || '导出失败' };
+    }
+  });
+  // Word (.docx) 导入：文件按不可信输入处理（绝对路径、.docx 扩展名、≤ 10 MB；解压膨胀与
+  // 条目上限由 docx-import 模块二次把关）。产物 .md 落在源文件同目录，绝不覆盖已有文档；
+  // 之后走既有打开路径 perform('open')，与 desktop:perform 共用同一把 ipcLock 串行化。
+  ipcMain.handle('desktop:importDocx', async (event) => {
+    if (!isTrusted(event)) return { canceled: true };
+    let sourcePath = null;
+    let importedPath = null;
+    let warnings = [];
+    let images = 0;
+    try {
+      const picked = await dialog.showOpenDialog(win, { title: '导入 Word', properties: ['openFile'], filters: [{ name: 'Word 文档', extensions: ['docx'] }] });
+      if (picked.canceled || !picked.filePaths[0]) return { canceled: true };
+      sourcePath = picked.filePaths[0];
+      if (!path.isAbsolute(sourcePath)) throw new Error('只允许打开本地绝对路径');
+      if (path.extname(sourcePath).toLowerCase() !== '.docx') throw new Error('仅支持导入 .docx 文件');
+      const stat = await fsp.stat(sourcePath);
+      if (!stat.isFile()) throw new Error('所选路径不是文件');
+      if (stat.size > docxImport.DOCX_MAX_BYTES) throw new Error('文件超过 10 MB 限制');
+      const buffer = await fsp.readFile(sourcePath);
+      const converted = await docxImport.docxBufferToMarkdown(buffer);
+      warnings = converted.warnings;
+      images = converted.images;
+      // 目标 .md：同目录 <原名>.md；已存在则 -导入、-导入-2… 递增，绝不覆盖。
+      const dir = path.dirname(sourcePath);
+      const stem = safeDocumentName(`${path.basename(sourcePath).replace(/\.docx$/i, '')}.md`).replace(/\.(md|markdown|txt)$/i, '');
+      let candidate = path.join(dir, `${stem}.md`);
+      let attempt = 1;
+      for (;;) {
+        let exists = null;
+        try { exists = await fsp.stat(candidate); } catch (error) { if (error.code !== 'ENOENT') throw new Error(`导入失败：${error.message}`); }
+        if (!exists) break;
+        const suffix = attempt === 1 ? '-导入' : `-导入-${attempt}`;
+        candidate = path.join(dir, `${stem}${suffix}.md`);
+        attempt += 1;
+      }
+      importedPath = candidate;
+      await files.writeDocumentAtomic(importedPath, converted.markdown, { eol: 'lf', bom: false });
+      const resultPromise = ipcLock.then(() => perform('open', state, { path: importedPath }));
+      ipcLock = resultPromise.catch(() => {});
+      const result = await resultPromise;
+      if (result && result.canceled) return { canceled: true, source: sourcePath, importedPath, warnings, images };
+      return { ...result, imported: true, source: sourcePath, importedPath, warnings, images };
+    } catch (error) {
+      return { error: error.message || '导入失败', source: sourcePath, importedPath, warnings, images };
     }
   });
   ipcMain.on('desktop:state', (event, next) => { if (!isTrusted(event) || closing) return; try { if (sameDesktopState(next, state)) return; const checked = assertSnapshot(next); state = { ...state, ...checked }; if (state.dirty) scheduleRecovery(); else clearRecovery().catch(() => {}); if (pendingAfterRestore) { pendingAfterRestore = false; setImmediate(() => sendCommand('openPending')); } } catch {} });
@@ -856,4 +931,4 @@ app.whenReady().then(async () => {
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 app.on('before-quit', () => { if (!closing) { clearTimeout(draftTimer); saveRecovery().catch(() => {}); } });
-module.exports = { assertSnapshot, normalize: files.normalize, perform, menuTemplate };
+module.exports = { assertSnapshot, normalize: files.normalize, perform, menuTemplate, validExportDocxHtml };
