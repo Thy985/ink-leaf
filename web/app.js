@@ -2015,6 +2015,53 @@ async function exportPDF() {
   finally { exportBusy = false; persist(); }
 }
 
+// Word (.docx) 导出：复用同一离线 HTML 管线（不带 PDF 专用的打印版式 CSS），仅桌面可达。
+async function exportDocx() {
+  if (composing) { toast('请先完成输入法选词，再导出。'); return; }
+  if (exportBusy || mobileBusy || desktopBusy) return;
+  if (!desktop) { toast('导出 Word 目前仅在桌面版提供'); return; }
+  exportBusy = true;
+  $('status').textContent = '正在导出…';
+  try {
+    const html = exportDocumentHTML(exportBaseName(), await exportBodyHTML());
+    const result = await desktop.exportDocx(html);
+    if (result?.exported) {
+      const parts = [`已导出 ${result.filepath || result.filename}`];
+      if (result.warnings?.length) parts.push(result.warnings.join('；'));
+      toast(parts.join('；'));
+    } else if (result?.error) toast(result.error);
+  } catch (error) { toast(error?.message || '导出失败，内容仍保留在编辑器中'); }
+  finally { exportBusy = false; persist(); }
+}
+
+// Word (.docx) 导入：非桌面直接提示；busy 保护并与 runDesktop 一致冻结输入。
+// 打开被用户在「未保存修改」确认里取消时，.md 已生成但未打开，据实提示，不假称已打开。
+async function importDocx() {
+  if (!desktop) { toast('导入 Word 目前仅在桌面版提供'); return; }
+  if (composing) { toast('请先完成输入法选词'); return; }
+  if (desktopBusy) return;
+  desktopBusy = true;
+  editor.contentEditable = 'false';
+  source.readOnly = true;
+  try {
+    const result = await desktop.importDocx();
+    if (result?.error) { toast(result.error); return; }
+    if (result?.canceled) { toast(`已生成 ${result.importedPath}，但未打开`); return; }
+    installNativeDocument(result, 'open');
+    if (result?.session) applySession(result.session);
+    const parts = [`已导入 ${result.importedPath || result.filepath || result.filename}`];
+    if (result.warnings?.length) parts.push(result.warnings.join('；'));
+    toast(parts.join('；'));
+    return result;
+  } catch (error) {
+    toast(friendlyError(error, '导入失败，请重试'));
+  } finally {
+    desktopBusy = false;
+    editor.contentEditable = 'true';
+    source.readOnly = false;
+  }
+}
+
 // Android may stop the WebView without beforeunload. Flush synchronously when
 // backgrounded, including the visible IME DOM, without disrupting composition.
 function flushDraft() {
@@ -2852,6 +2899,8 @@ function nativeCommand(action, payload) {
   if (['bold', 'italic', 'link'].includes(action)) return format(action);
   if (action === 'exportHtml') return exportHTML();
   if (action === 'exportPdf') return exportPDF();
+  if (action === 'exportDocx') return exportDocx();
+  if (action === 'importDocx') return importDocx();
   if (action === 'find' || action === 'replace') { openFind(); if (action === 'replace') $('replace-input').focus(); return; }
   const ids = {source:'source-toggle',focus:'focus-toggle',theme:'theme-toggle',outline:'sidebar-toggle',help:'help-toggle'};
   if (ids[action]) $(ids[action]).click();

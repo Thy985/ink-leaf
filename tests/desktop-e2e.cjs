@@ -7,6 +7,7 @@ const zlib = require('node:zlib');
 const http = require('node:http');
 const crypto = require('node:crypto');
 const assert = require('node:assert/strict');
+const { Document: DocxDocument, Packer: DocxPacker, Paragraph: DocxParagraph, TextRun: DocxTextRun } = require('docx');
 const ROOT=path.resolve(__dirname,'..');
 const OUT=path.join(ROOT,'test-results');
 const cases=[];
@@ -216,6 +217,35 @@ const releaseServer=http.createServer((req,res)=>{
   const pdfBytes = await fs.readFile(exportedPdf);
   assert.equal(pdfBytes.subarray(0, 5).toString('latin1'), '%PDF-');
   ok('菜单导出 PDF 生成公式内嵌的离线 PDF');
+  // Word (.docx) 导出：复用离线 HTML 管线，产物是合法 ZIP（.docx），失败不谎报。
+  const exportedDocx = path.join(fixtures, '导出.docx');
+  await queue('save', {canceled:false, filePath: exportedDocx});
+  await cmd('exportDocx');
+  await waitFile(exportedDocx).catch(async (error) => {
+    throw new Error(error.message + ' | toast: ' + await page.locator('#toast').textContent());
+  });
+  const docxBytes = await fs.readFile(exportedDocx);
+  assert.equal(docxBytes.subarray(0, 4).toString('latin1'), 'PK\x03\x04');
+  assert(docxBytes.length > 100, 'docx 产物非空');
+  ok('菜单导出 Word 生成合法 .docx');
+  // Word (.docx) 导入：先用 docx 库造一个最小夹具，导入后在同目录生成 .md 并经既有打开路径进入编辑器。
+  const fixtureDocx = path.join(fixtures, '导入样例.docx');
+  const fixtureBuffer = await DocxPacker.toBuffer(new DocxDocument({ sections: [{ children: [
+    new DocxParagraph({ children: [new DocxTextRun('导入样例标题')] }),
+    new DocxParagraph({ children: [new DocxTextRun('第二段正文')] }),
+  ] }] }));
+  await fs.writeFile(fixtureDocx, fixtureBuffer);
+  if (await page.locator('#dirty').textContent()) await queue('message', 1); // 不保存当前草稿
+  await queue('open', {canceled:false, filePaths:[fixtureDocx]});
+  await cmd('importDocx');
+  const importedMd = path.join(fixtures, '导入样例.md');
+  await waitFile(importedMd);
+  const importedText = await fs.readFile(importedMd, 'utf8');
+  assert(importedText.includes('导入样例标题'), '导入 .md 含原标题');
+  await page.waitForFunction(() => window.inkstone.getMarkdown().includes('导入样例标题'));
+  ok('菜单导入 Word：生成 .md 并在编辑器打开');
+  // 导入会切换当前文档目录；恢复到后续多图粘贴用例所依赖的 dirB 文档。
+  await open(imageDocB);
   // v0.8: a multi-image paste writes every file and inserts them as one undoable step.
   await edit('# 多图\n\n段落\n');await page.locator('#source-toggle').click();await page.locator('#editor > *').first().click();
   await pasteImages([{b64:png.toString('base64')},{b64:png.toString('base64')}]);
