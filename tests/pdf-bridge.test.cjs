@@ -192,7 +192,7 @@ test('预览协议: 只服务固定白名单，越界与非白名单路径一律
   for (const rejected of [
     '/index.html', '/app.js', '/styles.css', '/vendor/katex.min.css', '/vendor/pdfx/a.js',
     '/vendor/pdf/../../../desktop/main.cjs', '/vendor/pdf/%2e%2e/%2e%2e/desktop/main.cjs',
-    '/vendor/pdf/..\\..\\desktop\\main.cjs', '/pdf-viewer.html/../app.js', '/', '', null, undefined,
+    '/vendor/pdf/..\\..\\desktop\\main.cjs', '/vendor/pdf/..%5C..%5Cdesktop%5Cmain.cjs', '/pdf-viewer.html/../app.js', '/', '', null, undefined,
     '/vendor/pdf/', '/pdf-viewer.html\0',
   ]) {
     assert.equal(resolve(rejected), null, `应拒绝：${rejected}`);
@@ -235,19 +235,22 @@ test('预览读取: 绝对路径、扩展名、常规文件、体积与文件头
     readFile: async () => ok,
     ...overrides,
   });
-  const doc = await pdfPreview.readPdfDocument('D:\\docs\\样例.pdf', io());
+  // 用当前平台的绝对路径：注入的 io 不触盘，但 path.isAbsolute 在 Linux 上不认 D:\。
+  const absPdf = path.resolve(path.join('docs', '样例.pdf'));
+  const absTxt = path.resolve(path.join('docs', '样例.txt'));
+  const doc = await pdfPreview.readPdfDocument(absPdf, io());
   assert.equal(doc.filename, '样例.pdf');
   assert.equal(doc.buffer, ok);
 
   await assert.rejects(() => pdfPreview.readPdfDocument('样例.pdf', io()), /只允许打开本地绝对路径/);
-  await assert.rejects(() => pdfPreview.readPdfDocument('D:\\docs\\样例.txt', io()), /仅支持预览 \.pdf 文件/);
-  await assert.rejects(() => pdfPreview.readPdfDocument('D:\\docs\\样例.pdf', io({ stat: async () => ({ isFile: () => false, size: 1 }) })), /所选路径不是文件/);
-  await assert.rejects(() => pdfPreview.readPdfDocument('D:\\docs\\样例.pdf', io({ stat: async () => ({ isFile: () => true, size: pdfPreview.PDF_MAX_BYTES + 1 }) })), /超过 50 MB 限制/);
-  await assert.rejects(() => pdfPreview.readPdfDocument('D:\\docs\\样例.pdf', io({ stat: async () => ({ isFile: () => true, size: 0 }) })), /文件为空/);
-  await assert.rejects(() => pdfPreview.readPdfDocument('D:\\docs\\样例.pdf', io({ readFile: async () => Buffer.from('MZ not a pdf') })), /不是有效的 PDF/);
+  await assert.rejects(() => pdfPreview.readPdfDocument(absTxt, io()), /仅支持预览 \.pdf 文件/);
+  await assert.rejects(() => pdfPreview.readPdfDocument(absPdf, io({ stat: async () => ({ isFile: () => false, size: 1 }) })), /所选路径不是文件/);
+  await assert.rejects(() => pdfPreview.readPdfDocument(absPdf, io({ stat: async () => ({ isFile: () => true, size: pdfPreview.PDF_MAX_BYTES + 1 }) })), /超过 50 MB 限制/);
+  await assert.rejects(() => pdfPreview.readPdfDocument(absPdf, io({ stat: async () => ({ isFile: () => true, size: 0 }) })), /文件为空/);
+  await assert.rejects(() => pdfPreview.readPdfDocument(absPdf, io({ readFile: async () => Buffer.from('MZ not a pdf') })), /不是有效的 PDF/);
   // 文件头允许出现在前 1024 字节内。
   const padded = Buffer.concat([Buffer.alloc(900, 0x20), Buffer.from('%PDF-1.4\n')]);
-  const paddedDoc = await pdfPreview.readPdfDocument('D:\\docs\\样例.pdf', io({ stat: async () => ({ isFile: () => true, size: padded.length }), readFile: async () => padded }));
+  const paddedDoc = await pdfPreview.readPdfDocument(absPdf, io({ stat: async () => ({ isFile: () => true, size: padded.length }), readFile: async () => padded }));
   assert.equal(paddedDoc.buffer, padded);
 });
 
