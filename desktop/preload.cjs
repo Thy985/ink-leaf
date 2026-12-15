@@ -23,6 +23,31 @@ function validExportDocxHtml(value) {
   if (typeof value !== 'string' || !value || Buffer.byteLength(value, 'utf8') > 10 * 1024 * 1024) throw new Error('导出内容超过 10 MB 限制');
   return value;
 }
+// 与 desktop/pdf-export.cjs 的 normalizePdfOptions 同一口径的逐字副本（沙箱里 require 不到本地模块）；
+// 未知键拒绝、枚举与布尔严格校验、缺失取默认。两处结论由 tests/pdf-bridge.test.cjs 锁定。
+const PDF_OPTION_ENUMS = { paper: new Set(['A4', 'Letter', 'A3', 'B5']), orientation: new Set(['portrait', 'landscape']), margin: new Set(['narrow', 'normal', 'wide']) };
+const PDF_OPTION_BOOLEANS = ['header', 'pageNumbers', 'outline', 'avoidBreaks'];
+const PDF_OPTION_KEYS = [...Object.keys(PDF_OPTION_ENUMS), ...PDF_OPTION_BOOLEANS];
+const PDF_OPTION_DEFAULTS = { paper: 'A4', orientation: 'portrait', margin: 'normal', header: false, pageNumbers: false, outline: false, avoidBreaks: true };
+// 未知键名会进错误文案再进 toast：键名来自渲染层，长度必须先收住。
+function pdfOptionKeyLabel(key) { return typeof key === 'string' && key.length <= 40 ? `：${key}` : ''; }
+function validPdfExportOptions(value) {
+  if (value === undefined || value === null) return { ...PDF_OPTION_DEFAULTS };
+  if (typeof value !== 'object' || Array.isArray(value)) throw new Error('无效的 PDF 导出选项');
+  const options = { ...PDF_OPTION_DEFAULTS };
+  for (const key of Object.keys(value)) {
+    if (!PDF_OPTION_KEYS.includes(key)) throw new Error(`未知的 PDF 导出选项${pdfOptionKeyLabel(key)}`);
+    const item = value[key];
+    if (PDF_OPTION_ENUMS[key]) {
+      if (typeof item !== 'string' || !PDF_OPTION_ENUMS[key].has(item)) throw new Error(`无效的 PDF 导出选项${pdfOptionKeyLabel(key)}`);
+      options[key] = item;
+      continue;
+    }
+    if (typeof item !== 'boolean') throw new Error(`无效的 PDF 导出选项${pdfOptionKeyLabel(key)}`);
+    options[key] = item;
+  }
+  return options;
+}
 const PASTE_IMAGE_MIME = /^image\/(png|jpeg|gif|webp|bmp|avif)$/;
 // Clipboard bytes arrive as ArrayBuffer/TypedArray; anything else or oversized data is
 // rejected before it ever reaches the main process.
@@ -311,7 +336,9 @@ contextBridge.exposeInMainWorld('desktop', Object.freeze({
   readImage(relativePath) { return ipcRenderer.invoke('desktop:image', validImagePath(relativePath)); },
   exportHtml(html) { return ipcRenderer.invoke('desktop:exportHtml', validExportHtml(html)); },
   writeImage(mime, bytes) { return ipcRenderer.invoke('desktop:writeImage', validImageMime(mime), validImageBytes(bytes)); },
-  exportPdf(html) { return ipcRenderer.invoke('desktop:exportPdf', validExportHtml(html)); },
+  exportPdf(html, options) { return ipcRenderer.invoke('desktop:exportPdf', validExportHtml(html), validPdfExportOptions(options)); },
+  // 内置 PDF 预览：无参数，路径只由主进程对话框产生。
+  previewPdf() { return ipcRenderer.invoke('desktop:previewPdf'); },
   exportDocx(html) { return ipcRenderer.invoke('desktop:exportDocx', validExportDocxHtml(html)); },
   importDocx() { return ipcRenderer.invoke('desktop:importDocx'); },
   syncState(state) { ipcRenderer.send('desktop:state', state); },

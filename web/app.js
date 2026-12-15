@@ -1912,12 +1912,12 @@ details{background:#2b3328;border-color:#3a4336}summary{color:#afc69f}
 .hljs-title,.hljs-function{color:#9cc4d4}.hljs-attr,.hljs-variable{color:#d6bd8a}
 }`;
 
-// PDF-only additions on top of EXPORT_CSS: page margins and pagination guards so
-// code blocks, quotes and table rows are not sliced across printed pages. Tables
-// protect rows instead of the whole element — a table taller than one page must
-// split, with the header repeating and no row cut mid-line.
-const PRINT_CSS = `@page{margin:18mm 16mm}
-body{padding-bottom:0}
+// PDF-only additions on top of EXPORT_CSS: pagination guards so code blocks, quotes and
+// table rows are not sliced across printed pages. Tables protect rows instead of the whole
+// element — a table taller than one page must split, with the header repeating and no row
+// cut mid-line. Page size and margins are NOT set here: the main process passes them to
+// printToPDF from the export options, so there is exactly one source of truth.
+const PRINT_CSS = `body{padding-bottom:0}
 pre,blockquote,details,tr,.footnote-def,.ink-image,.ink-image-ready{break-inside:avoid;page-break-inside:avoid}
 thead{display:table-header-group}
 h1,h2,h3,h4,h5,h6{break-after:avoid;page-break-after:avoid}`;
@@ -2000,19 +2000,96 @@ async function exportHTML() {
   }
 }
 
-async function exportPDF() {
+// PDF 导出选项：默认值与本功能上线前的导出行为等价；主进程仍会独立校验，这里只是界面口径。
+const PDF_OPTIONS_KEY = 'inkstone.pdf.export.v1';
+const PDF_OPTION_DEFAULTS = { paper: 'A4', orientation: 'portrait', margin: 'normal', header: false, pageNumbers: false, outline: false, avoidBreaks: true };
+const PDF_OPTION_ENUMS = { paper: ['A4', 'Letter', 'A3', 'B5'], orientation: ['portrait', 'landscape'], margin: ['narrow', 'normal', 'wide'] };
+const PDF_OPTION_FLAGS = ['header', 'pageNumbers', 'outline', 'avoidBreaks'];
+function readPdfOptions() {
+  const options = { ...PDF_OPTION_DEFAULTS };
+  try {
+    const raw = JSON.parse(localStorage.getItem(PDF_OPTIONS_KEY) || 'null');
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return options;
+    for (const key of Object.keys(PDF_OPTION_ENUMS)) {
+      if (PDF_OPTION_ENUMS[key].includes(raw[key])) options[key] = raw[key];
+    }
+    for (const key of PDF_OPTION_FLAGS) {
+      if (typeof raw[key] === 'boolean') options[key] = raw[key];
+    }
+  } catch { /* 存储不可用或坏数据：回落默认值 */ }
+  return options;
+}
+function savePdfOptions(options) {
+  try { localStorage.setItem(PDF_OPTIONS_KEY, JSON.stringify(options)); } catch { /* 不持久化不影响本次导出 */ }
+}
+
+// 不带参数时按上次设置直接导出（「文件 → 导出 PDF」的行为不变）；设置对话框确认后传入新选项。
+async function exportPDF(options = readPdfOptions()) {
   if (composing) { toast('请先完成输入法选词，再导出。'); return; }
   if (exportBusy || mobileBusy || desktopBusy) return;
   if (!desktop) { toast('PDF 导出目前仅在桌面版提供'); return; }
   exportBusy = true;
   $('status').textContent = '正在导出…';
   try {
-    const html = exportDocumentHTML(exportBaseName(), await exportBodyHTML()).replace('</style>', PRINT_CSS + '</style>');
-    const result = await desktop.exportPdf(html);
-    if (result?.exported) toast(`已导出 ${result.filepath || result.filename}`);
-    else if (result?.error) toast(result.error);
+    const html = exportDocumentHTML(exportBaseName(), await exportBodyHTML());
+    const printable = options.avoidBreaks ? html.replace('</style>', PRINT_CSS + '</style>') : html;
+    const result = await desktop.exportPdf(printable, options);
+    if (result?.exported) {
+      const parts = [`已导出 ${result.filepath || result.filename}`];
+      if (result.warnings?.length) parts.push(result.warnings.join('；'));
+      toast(parts.join('；'));
+    } else if (result?.error) toast(result.error);
   } catch (error) { toast(error?.message || '导出失败，内容仍保留在编辑器中'); }
   finally { exportBusy = false; persist(); }
+}
+
+// 设置对话框只负责收集选项；真正的导出仍走 exportPDF，选项落盘后「导出 PDF」直接沿用。
+function openPdfExportDialog() {
+  if (!desktop) { toast('PDF 导出设置目前仅在桌面版提供'); return; }
+  if (composing) { toast('请先完成输入法选词'); return; }
+  if (exportBusy || mobileBusy || desktopBusy) return;
+  const options = readPdfOptions();
+  $('pdf-paper').value = options.paper;
+  $('pdf-orientation').value = options.orientation;
+  $('pdf-margin').value = options.margin;
+  $('pdf-header').checked = options.header;
+  $('pdf-page-numbers').checked = options.pageNumbers;
+  $('pdf-outline').checked = options.outline;
+  $('pdf-avoid-breaks').checked = options.avoidBreaks;
+  const dialog = $('pdf-export-dialog');
+  dialog.returnValue = '';
+  dialog.showModal();
+}
+$('pdf-export-dialog').addEventListener('close', () => {
+  if ($('pdf-export-dialog').returnValue !== 'confirm') return;
+  const options = {
+    paper: $('pdf-paper').value,
+    orientation: $('pdf-orientation').value,
+    margin: $('pdf-margin').value,
+    header: $('pdf-header').checked,
+    pageNumbers: $('pdf-page-numbers').checked,
+    outline: $('pdf-outline').checked,
+    avoidBreaks: $('pdf-avoid-breaks').checked,
+  };
+  savePdfOptions(options);
+  exportPDF(options);
+});
+
+// 内置 PDF 预览：路径由主进程对话框产生，渲染层不发路径；预览窗口只读，不影响当前文档。
+async function previewPdf() {
+  if (!desktop) { toast('PDF 预览目前仅在桌面版提供'); return; }
+  if (composing) { toast('请先完成输入法选词'); return; }
+  if (desktopBusy) return;
+  desktopBusy = true;
+  try {
+    const result = await desktop.previewPdf();
+    if (result?.error) toast(result.error);
+    else if (result?.opened) toast(`已打开预览：${result.filename}`);
+  } catch (error) {
+    toast(friendlyError(error, '无法预览 PDF'));
+  } finally {
+    desktopBusy = false;
+  }
 }
 
 // Word (.docx) 导出：复用同一离线 HTML 管线（不带 PDF 专用的打印版式 CSS），仅桌面可达。
@@ -2899,6 +2976,8 @@ function nativeCommand(action, payload) {
   if (['bold', 'italic', 'link'].includes(action)) return format(action);
   if (action === 'exportHtml') return exportHTML();
   if (action === 'exportPdf') return exportPDF();
+  if (action === 'exportPdfSettings') return openPdfExportDialog();
+  if (action === 'previewPdf') return previewPdf();
   if (action === 'exportDocx') return exportDocx();
   if (action === 'importDocx') return importDocx();
   if (action === 'find' || action === 'replace') { openFind(); if (action === 'replace') $('replace-input').focus(); return; }

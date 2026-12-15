@@ -1,6 +1,6 @@
 'use strict';
 
-const { app, BrowserWindow, Menu, dialog, ipcMain, shell, net } = require('electron');
+const { app, BrowserWindow, Menu, dialog, ipcMain, shell, net, protocol } = require('electron');
 const path = require('node:path');
 const fs = require('node:fs');
 const fsp = fs.promises;
@@ -19,10 +19,17 @@ const { validateMultidocQuestion, validateMultidocScope, validateDraftPrompt, va
 const docxExport = require('./docx-export.cjs');
 const docxImport = require('./docx-import.cjs');
 const { rasterizeFormulas } = require('./docx-formula-raster.cjs');
+const pdfExport = require('./pdf-export.cjs');
+const pdfOutline = require('./pdf-outline.cjs');
+const pdfPreview = require('./pdf-preview.cjs');
 
 const MAX_TEXT = files.MAX_BYTES;
 const ENTRY = path.resolve(__dirname, '../web/index.html');
+const WEB_ROOT = path.resolve(__dirname, '../web');
 const allowedUrl = pathToFileURL(ENTRY).href;
+// 预览窗口走自定义协议：pdf.js 的 CMap / 标准字体 / wasm 必须 fetch，file:// 下取不到本地资源。
+// 必须在 app ready 之前声明；处理器只服务 pdf-preview.cjs 里的固定白名单（见 whenReady）。
+protocol.registerSchemesAsPrivileged([{ scheme: pdfPreview.SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }]);
 let win;
 let pendingPath = null;
 let pendingAfterRestore = false;
@@ -34,6 +41,9 @@ let closeFallbackTimer = null;
 let recoveryWritable = false;
 let state = { text: '', filename: '未命名.md', dirty: false, savedText: '', composing: false, filepath: null };
 let opened = null; // { filepath, fingerprint, eol, bom }
+// 内置 PDF 预览：同一时刻只有一个预览窗口，文档字节只留在主进程，路径由对话框产生。
+let pdfViewerWin = null;
+let pdfViewerDoc = null; // { filename, filepath, buffer }
 let sessionState = null; // { version, folders: [{ path, lastDoc, addedAt }], activeFolder, lastDoc }
 // 更新下载状态：只在主进程内维护，渲染层拿到的是绝对路径的校验结果。
 let updateFilePath = null;
@@ -92,6 +102,15 @@ function resultFor(text, filename, filepath, savedText, dirty) { return { text, 
 function validExportDocxHtml(html) {
   if (typeof html !== 'string' || !html || Buffer.byteLength(html, 'utf8') > files.MAX_BYTES) throw new Error('导出内容超过 10 MB 限制');
   return html;
+}
+
+// 与 preload.cjs 的 validPdfExportOptions 同一口径（枚举 / 布尔 / 未知键拒绝）；
+// preload 在沙箱里 require 不到本地模块，所以那边有一份逐字副本，结论由 tests/pdf-bridge.test.cjs 锁住。
+function validPdfExportOptions(options) { return pdfExport.normalizePdfOptions(options); }
+
+// 预览窗口的请求只认自定义协议 + 固定 host，与主窗口的 isTrusted 互不相通。
+function isViewerTrusted(event) {
+  try { return !!event.senderFrame && pdfPreview.isViewerUrl(event.senderFrame.url); } catch { return false; }
 }
 
 // Session memory (打开状态记忆) remembers the last document and imported folders so the
@@ -418,6 +437,28 @@ async function scanRegistered(folderPath) {
   return { folder: folderPath, ...scan };
 }
 function sendCommand(action, payload) { if (win && !win.isDestroyed() && win.webContents) win.webContents.send('desktop:command', { action, payload }); }
+// 预览窗口：独立窗口、无 Node、禁弹窗与导航，只加载自定义协议下的预览页。
+// 复用同一个窗口换文档时重新载入页面即可——不新增「换文档」通道，字节仍只从主进程取。
+function openPdfViewer(doc) {
+  pdfViewerDoc = doc;
+  const title = `预览 · ${doc.filename}`;
+  if (pdfViewerWin && !pdfViewerWin.isDestroyed()) {
+    pdfViewerWin.setTitle(title);
+    pdfViewerWin.loadURL(pdfPreview.VIEWER_URL);
+    pdfViewerWin.show();
+    pdfViewerWin.focus();
+    return;
+  }
+  const viewer = new BrowserWindow({ width: 1020, height: 820, minWidth: 520, minHeight: 400, show: false, title, webPreferences: { preload: path.join(__dirname, 'pdf-viewer-preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, allowRunningInsecureContent: false, nodeIntegrationInSubFrames: false, webviewTag: false } });
+  pdfViewerWin = viewer;
+  viewer.once('ready-to-show', () => viewer.show());
+  viewer.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  viewer.webContents.on('will-navigate', (event) => event.preventDefault());
+  viewer.webContents.on('will-redirect', (event) => event.preventDefault());
+  viewer.webContents.on('will-attach-webview', (event) => event.preventDefault());
+  viewer.on('closed', () => { if (pdfViewerWin === viewer) { pdfViewerWin = null; pdfViewerDoc = null; } });
+  viewer.loadURL(pdfPreview.VIEWER_URL);
+}
 // 退出应用后静默运行 NSIS 安装器：安装器检测到应用仍在运行会中止安装，
 // 所以让 PowerShell 等本进程退出，再拉起因而不需要用户手动点安装包。
 function launchInstaller(installerPath) {
@@ -442,7 +483,7 @@ function menuTemplate() {
   }));
   const recentItem = { label: '打开最近', submenu: recentSubmenu.length > 0 ? recentSubmenu : [{ label: '（暂无最近文档）', enabled: false }] };
   return [
-    { label: '文件', submenu: [item('新建', 'new', 'CommandOrControl+N'), item('打开', 'open', 'CommandOrControl+O'), recentItem, item('打开文件夹…', 'folderAdd'), item('保存', 'save', 'CommandOrControl+S'), item('另存为', 'saveAs', 'CommandOrControl+Shift+S'), { type: 'separator' }, item('搜索文件夹…', 'search', 'CommandOrControl+Shift+F'), { type: 'separator' }, item('导出 HTML', 'exportHtml'), item('导出 PDF', 'exportPdf'), item('导出 Word (.docx)', 'exportDocx'), item('导入 Word (.docx)…', 'importDocx'), { type: 'separator' }, item('关闭', 'close')] },
+    { label: '文件', submenu: [item('新建', 'new', 'CommandOrControl+N'), item('打开', 'open', 'CommandOrControl+O'), recentItem, item('打开文件夹…', 'folderAdd'), item('保存', 'save', 'CommandOrControl+S'), item('另存为', 'saveAs', 'CommandOrControl+Shift+S'), { type: 'separator' }, item('搜索文件夹…', 'search', 'CommandOrControl+Shift+F'), { type: 'separator' }, item('导出 HTML', 'exportHtml'), item('导出 PDF', 'exportPdf'), item('导出 Word (.docx)', 'exportDocx'), item('导入 Word (.docx)…', 'importDocx'), item('导出 PDF 设置…', 'exportPdfSettings'), item('预览 PDF…', 'previewPdf'), { type: 'separator' }, item('关闭', 'close')] },
     { label: '编辑', submenu: [item('撤销', 'undo', 'CommandOrControl+Z'), item('重做', 'redo', 'CommandOrControl+Y'), { label: '重做（备用）', visible: false, accelerator: 'CommandOrControl+Shift+Z', click: () => sendCommand('redo') }, { type: 'separator' }, {role:'cut',label:'剪切'}, {role:'copy',label:'复制'}, {role:'paste',label:'粘贴'}, {role:'selectAll',label:'全选'}, { type: 'separator' }, item('粗体', 'bold', 'CommandOrControl+B'), item('斜体', 'italic', 'CommandOrControl+I'), item('链接', 'link', 'CommandOrControl+K'), item('查找', 'find', 'CommandOrControl+F'), item('替换', 'replace', 'CommandOrControl+H')] },
     { label: '视图', submenu: [item('源文', 'source', 'CommandOrControl+/'), item('专注', 'focus', 'F8'), item('主题', 'theme'), item('大纲', 'outline'), item('全屏', 'fullscreen', 'F11')] },
     { label: 'AI', submenu: [item('AI 助手面板', 'aiPanel', 'CommandOrControl+Shift+Space'), { type: 'separator' }, item('改写选中', 'aiRewrite'), item('精简选中', 'aiCondense'), item('扩写选中', 'aiExpand'), item('解释选中', 'aiExplain'), item('检查逻辑', 'aiLogic'), { type: 'separator' }, item('AI 服务设置…', 'aiSettings')] },
@@ -483,12 +524,31 @@ function createWindow() {
     if (!closing) { closing = true; }
     if (win && !win.isDestroyed()) win.destroy();
   });
+  // 主窗口是应用的根：它关掉时预览窗口一并销毁，否则应用会挂着只剩一个预览窗口。
+  win.on('closed', () => { if (pdfViewerWin && !pdfViewerWin.isDestroyed()) pdfViewerWin.destroy(); });
   win.loadFile(ENTRY);
 }
 app.on('second-instance', (_event, commandLine) => { const candidate = commandLinePath(commandLine); if (candidate) pendingPath = candidate; if (win) { if (win.isMinimized()) win.restore(); win.focus(); sendCommand('openPending'); } });
 app.whenReady().then(async () => {
   if (!gotSingleInstanceLock) return app.quit();
   Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate()));
+  // 预览协议：只服务 pdf-preview.cjs 的固定白名单（预览页三件套 + vendor/pdf/**），
+  // 只读、只接受 GET，用户文档永不经过这里。
+  protocol.handle(pdfPreview.SCHEME, async (request) => {
+    if (request.method !== 'GET') return new Response('method not allowed', { status: 405 });
+    let file = null;
+    try {
+      const url = new URL(request.url);
+      if (url.host === pdfPreview.HOST) file = await pdfPreview.resolveExistingViewerAsset(WEB_ROOT, url.pathname);
+    } catch { file = null; }
+    if (!file) return new Response('not found', { status: 404 });
+    try {
+      const data = await fsp.readFile(file);
+      return new Response(data, { status: 200, headers: { 'content-type': pdfPreview.contentType(file), 'cache-control': 'no-store' } });
+    } catch {
+      return new Response('not found', { status: 404 });
+    }
+  });
   let ipcLock = Promise.resolve();
   ipcMain.handle('desktop:perform', (event, action, snapshot, params) => {
     if (!isTrusted(event)) throw new Error('不受信任的桌面请求');
@@ -534,30 +594,61 @@ app.whenReady().then(async () => {
   });
   // PDF export reuses the same offline HTML pipeline as "导出 HTML"; a hidden sandboxed
   // window prints it so formulas stay as MathML and images stay as embedded data URLs.
-  ipcMain.handle('desktop:exportPdf', async (event, html) => {
+  // 第二个参数是导出选项（纸张 / 方向 / 页边距 / 页眉 / 页码 / 书签 / 分页保护）；
+  // 缺省或 null 时等价于本功能上线前的行为。书签在打印后追加，任何失败都退回原始 PDF。
+  ipcMain.handle('desktop:exportPdf', async (event, html, rawOptions) => {
     if (!isTrusted(event)) return { canceled: true };
     let printer = null;
     let tempHtml = null;
     try {
       if (typeof html !== 'string' || !html || Buffer.byteLength(html, 'utf8') > files.MAX_BYTES) throw new Error('导出内容超过 10 MB 限制');
-      const defaultPath = path.join(app.getPath('documents'), safeDocumentName(state.filename).replace(/\.(md|markdown|txt)$/i, '') + '.pdf');
+      const options = validPdfExportOptions(rawOptions);
+      const title = safeDocumentName(state.filename).replace(/\.(md|markdown|txt)$/i, '') || '未命名';
+      const defaultPath = path.join(app.getPath('documents'), `${title}.pdf`);
       const picked = await dialog.showSaveDialog(win, { title: '导出 PDF', defaultPath, filters: [{ name: 'PDF 文档', extensions: ['pdf'] }] });
       if (picked.canceled || !picked.filePath) return { canceled: true };
       if (path.extname(picked.filePath).toLowerCase() !== '.pdf') throw new Error('仅支持导出为 .pdf 文件');
       // A temp file (not a data URL) keeps the pipeline free of navigation size limits.
       tempHtml = path.join(app.getPath('temp'), `inkstone-export-${process.pid}-${Date.now()}.html`);
-      await fs.promises.writeFile(tempHtml, html, 'utf8');
+      // 临时 HTML 含正文与内嵌图片，限定仅当前用户可读写（Windows 上 mode 仅部分生效，目录 ACL 仍是主防线）。
+      await fs.promises.writeFile(tempHtml, html, { encoding: 'utf8', mode: 0o600 });
       printer = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false, images: true } });
       await printer.loadFile(tempHtml);
-      const pdf = await printer.webContents.printToPDF({ printBackground: true, preferCSSPageSize: true });
+      let pdf = await printer.webContents.printToPDF(pdfExport.buildPrintToPdfOptions(options, { title }));
+      const warnings = [];
+      if (options.outline) {
+        const outlined = await pdfOutline.addOutlineToPdf(pdf, pdfExport.extractHeadings(html));
+        pdf = outlined.buffer;
+        warnings.push(...outlined.warnings);
+      }
       const written = await files.writeBinaryFile(picked.filePath, pdf);
-      return { exported: true, filename: written.filename, filepath: written.filepath };
+      return { exported: true, filename: written.filename, filepath: written.filepath, warnings };
     } catch (error) {
       return { error: error.message || '导出失败' };
     } finally {
       if (printer && !printer.isDestroyed()) printer.destroy();
       if (tempHtml) fs.unlink(tempHtml, () => {});
     }
+  });
+  // 内置 PDF 预览：路径只由对话框产生，渲染层给不出路径；读入内存后交给预览窗口。
+  ipcMain.handle('desktop:previewPdf', async (event) => {
+    if (!isTrusted(event)) return { canceled: true };
+    try {
+      const picked = await dialog.showOpenDialog(win, { title: '预览 PDF', properties: ['openFile'], filters: [{ name: 'PDF 文档', extensions: ['pdf'] }] });
+      if (picked.canceled || !picked.filePaths[0]) return { canceled: true };
+      const doc = await pdfPreview.readPdfDocument(picked.filePaths[0]);
+      openPdfViewer(doc);
+      // 不回传绝对路径：渲染层只用文件名提示，路径留在主进程，减少桥接泄露面。
+      return { opened: true, filename: doc.filename };
+    } catch (error) {
+      return { error: error.message || '无法预览 PDF' };
+    }
+  });
+  // 预览页只取「当前这份 PDF」，且只有预览窗口自己的 origin 能调用。
+  ipcMain.handle('desktop:pdfDocument', (event) => {
+    if (!isViewerTrusted(event)) return { error: '不受信任的预览请求' };
+    if (!pdfViewerDoc) return { error: '没有已打开的 PDF' };
+    return { filename: pdfViewerDoc.filename, bytes: pdfViewerDoc.buffer };
   });
   // Word (.docx) 导出：复用离线 HTML 管线，公式由注入的栅格化器转 PNG，其余降级纯文本；
   // 写盘只走 files.writeBinaryFile 原子写，失败如实报错。
@@ -931,4 +1022,4 @@ app.whenReady().then(async () => {
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 app.on('before-quit', () => { if (!closing) { clearTimeout(draftTimer); saveRecovery().catch(() => {}); } });
-module.exports = { assertSnapshot, normalize: files.normalize, perform, menuTemplate, validExportDocxHtml };
+module.exports = { assertSnapshot, normalize: files.normalize, perform, menuTemplate, validExportDocxHtml, validPdfExportOptions };

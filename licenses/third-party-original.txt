@@ -437,3 +437,14 @@ mammoth 子树补登（2026-12-14，四项许可证裁决后落盘）
 - jszip@3.10.2（`MIT OR GPL-3.0-or-later`）— jszip-MIT.txt；**本项目选择 MIT 许可选项**（双许可中的 MIT）。告知仅逐字取自 `LICENSE.markdown` 的 MIT 段，GPLv3 全文未复制；此法律选择需维护者复核留痕。
 - pako@1.0.11（`MIT AND Zlib`）— pako-MIT.txt；`LICENSE` 文件仅含 MIT 正文；zlib 归属声明位于其 README（Jean-loup Gailly、Mark Adler）。包内无 Zlib 许可文本，故未复制、亦未手写 Zlib 全文。
 - isarray@1.0.0（MIT）— isarray-MIT.txt；包内无独立 LICENSE 文件，告知逐字取自 `README.md` 的 `## License` 段。
+
+---
+
+PDF 导出与内置预览（2026-12-15 新增依赖）
+
+pdfjs-dist@6.5.438（Apache-2.0）— pdfjs-dist-Apache-2.0.txt；主进程用 legacy 构建提取页面文本以生成书签，web/vendor/pdf 随包分发其浏览器构建与 CMap / 标准字体 / wasm 资源。许可全文逐字取自包内 LICENSE。
+pdf-lib@1.17.1（MIT）— pdf-lib-MIT.txt；仅主进程用于向导出结果追加书签大纲。许可逐字取自包内 LICENSE.md。
+- @pdf-lib/standard-fonts@1.0.0（MIT）— pdf-lib-standard-fonts-MIT.txt；pdf-lib 依赖，许可逐字取自包内 LICENSE.md。
+- @pdf-lib/upng@1.0.1（MIT）— pdf-lib-upng-MIT.txt；pdf-lib 依赖，许可逐字取自包内 LICENSE。
+- pako@1.0.11（`MIT AND Zlib`）— pako-MIT.txt；与 mammoth 子树同版本且已去重，复用既有告知文件。
+- tslib@1.14.1（0BSD）— tslib-0BSD.txt；pdf-lib 的嵌套副本（node_modules/pdf-lib/node_modules/tslib），许可逐字取自包内 LICENSE.txt。
