@@ -55,6 +55,9 @@ function resolveViewerAsset(webRoot, pathname) {
   try { relative = decodeURIComponent(String(pathname || '')); } catch { return null; }
   relative = relative.replace(/^\/+/, '');
   if (!relative || relative.includes('\0')) return null;
+  // URL 路径只允许正斜杠；反斜杠在 Windows 上会被 path 当成分隔符（%5C 解码后同样），
+  // 在 POSIX 上却是合法文件名字符——直接拒绝，避免跨平台词法口径不一致与绕过尝试。
+  if (relative.includes('\\')) return null;
   if (PAGE_FILES.has(relative)) return path.join(webRoot, relative);
   if (!relative.startsWith(VENDOR_PREFIX)) return null;
   const vendorRoot = path.join(webRoot, 'vendor', 'pdf');
