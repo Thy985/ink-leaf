@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<!-- 只读预览页：同源资源 + Worker；connect-src 'self' 是 pdf.js 取 CMap / 标准字体 / wasm 的必要条件。
+     样式里的 unsafe-inline 是文字层逐 span 定位所必需；不执行脚本、不加载任何远程资源。 -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; worker-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data: blob:; connect-src 'self'; object-src 'none'; frame-src 'none'; base-uri 'none'; form-action 'none'">
+<title>PDF 预览</title>
+<link rel="stylesheet" href="pdf-viewer.css">
+</head>
+<body>
+<header class="viewer-bar">
+<span class="doc-name" id="doc-name">PDF 预览</span>
+<span class="group" role="group" aria-label="翻页">
+<button type="button" id="prev" title="上一页（←）" aria-label="上一页">‹</button>
+<input id="page-input" inputmode="numeric" autocomplete="off" aria-label="页码" value="1">
+<span class="total">/ <span id="page-total">0</span></span>
+<button type="button" id="next" title="下一页（→）" aria-label="下一页">›</button>
+</span>
+<span class="group" role="group" aria-label="缩放">
+<button type="button" id="zoom-out" title="缩小（Ctrl -）" aria-label="缩小">−</button>
+<span class="zoom-label" id="zoom-label">100%</span>
+<button type="button" id="zoom-in" title="放大（Ctrl +）" aria-label="放大">+</button>
+<button type="button" id="zoom-fit" title="适应窗口宽度">适应宽度</button>
+<button type="button" id="zoom-reset" title="实际大小（Ctrl 0）">100%</button>
+</span>
+<span class="status" id="viewer-status" role="status" aria-live="polite"></span>
+</header>
+<main class="scroller" id="scroller" tabindex="0">
+<div class="pages" id="pages"></div>
+<p class="message" id="message" hidden></p>
+</main>
+<script type="module" src="pdf-viewer.js"></script>
+</body>
+</html>

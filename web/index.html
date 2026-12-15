@@ -102,6 +102,20 @@
 <dialog id="update-dialog"><form method="dialog"><h2 id="update-title">检查更新</h2><p id="update-message">正在查询最新版本…</p>
 <div id="update-progress" hidden><progress id="update-bar" max="100" value="0"></progress><div id="update-progress-text"></div></div>
 <div class="dialog-actions"><button type="button" id="update-reveal" hidden>打开所在文件夹</button><button type="button" id="update-release" hidden>查看发布说明</button><button value="cancel" formnovalidate>取消</button><button type="button" class="primary" id="update-confirm">好</button></div></form></dialog>
+<dialog id="pdf-export-dialog"><form method="dialog">
+<h2>导出 PDF 设置</h2>
+<div class="pdf-export-grid">
+<label>纸张<select id="pdf-paper"><option value="A4">A4</option><option value="Letter">Letter</option><option value="A3">A3</option><option value="B5">B5</option></select></label>
+<label>方向<select id="pdf-orientation"><option value="portrait">纵向</option><option value="landscape">横向</option></select></label>
+<label>页边距<select id="pdf-margin"><option value="narrow">窄（10 mm）</option><option value="normal">标准（上下 18 / 左右 16 mm）</option><option value="wide">宽（上下 25 / 左右 22 mm）</option></select></label>
+<label class="check"><input type="checkbox" id="pdf-header">页眉显示文档标题</label>
+<label class="check"><input type="checkbox" id="pdf-page-numbers">页脚显示页码</label>
+<label class="check"><input type="checkbox" id="pdf-outline">生成书签大纲（按标题）</label>
+<label class="check"><input type="checkbox" id="pdf-avoid-breaks">避免代码块、引用与表格行被分页截断</label>
+</div>
+<p class="pdf-export-note">页眉或页码开启时，上下边距至少 12 mm，选「窄」会自动放宽。书签按文档标题生成，定位不到的标题会跳过并提示。「文件 → 导出 PDF」始终按上次设置直接导出。</p>
+<div class="dialog-actions"><button value="cancel" formnovalidate>取消</button><button value="confirm" class="primary" id="pdf-export-confirm">导出</button></div>
+</form></dialog>
 <div id="toast" role="status" aria-live="polite"></div>
 <script type="module" src="app.js"></script>
 </body>

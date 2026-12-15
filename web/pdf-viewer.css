@@ -1,0 +1,29 @@
+/* 内置 PDF 预览页样式。只读查看：文字层透明覆盖在 canvas 上，文本可选中复制。 */
+:root { color-scheme: light; }
+* { box-sizing: border-box; }
+html, body { height: 100%; margin: 0; }
+body { display: flex; flex-direction: column; background: #f6f5f1; color: #2b3328; font: 13px/1.5 "Segoe UI", "Microsoft YaHei", system-ui, sans-serif; }
+
+.viewer-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 12px; background: #fff; border-bottom: 1px solid #e3e1da; }
+.doc-name { font-weight: 600; max-width: 40vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.group { display: inline-flex; align-items: center; gap: 4px; }
+.viewer-bar button { min-width: 28px; height: 28px; padding: 0 8px; border: 1px solid #d5d2c8; border-radius: 6px; background: #faf9f6; color: inherit; font: inherit; cursor: pointer; }
+.viewer-bar button:hover { background: #f0eee7; }
+.viewer-bar button:disabled { opacity: .5; cursor: default; }
+.viewer-bar button:focus-visible, #page-input:focus-visible, .scroller:focus-visible { outline: 2px solid #526b52; outline-offset: 1px; }
+#page-input { width: 52px; height: 28px; padding: 0 6px; border: 1px solid #d5d2c8; border-radius: 6px; text-align: center; font: inherit; }
+.total, .zoom-label { color: #6b7264; }
+.zoom-label { min-width: 46px; text-align: center; }
+.status { margin-left: auto; color: #6b7264; }
+
+.scroller { flex: 1; overflow: auto; padding: 16px 0 32px; }
+.pages { display: flex; flex-direction: column; align-items: center; gap: 16px; }
+.page { position: relative; background: #fff; box-shadow: 0 1px 4px rgba(0, 0, 0, .18); scroll-margin-top: 16px; }
+.page canvas { display: block; }
+.message { max-width: 520px; margin: 48px auto; padding: 0 24px; color: #8a4b3c; text-align: center; }
+
+/* pdf.js 文字层：span 透明但可选中，位置与尺寸由 pdf.js 逐个写入内联样式。 */
+.textLayer { position: absolute; inset: 0; overflow: hidden; opacity: 1; line-height: 1; text-size-adjust: none; forced-color-adjust: none; transform-origin: 0 0; caret-color: CanvasText; z-index: 2; }
+.textLayer :is(span, br) { color: transparent; position: absolute; white-space: pre; cursor: text; transform-origin: 0% 0%; }
+.textLayer span.markedContent { top: 0; height: 0; }
+.textLayer ::selection { background: rgba(82, 107, 82, .28); }

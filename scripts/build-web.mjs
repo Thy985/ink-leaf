@@ -20,6 +20,17 @@ await build({
 await cp(path.join(root, 'node_modules/katex/dist/katex.min.css'), path.join(vendor, 'katex.min.css'));
 await cp(path.join(root, 'node_modules/katex/dist/fonts'), path.join(vendor, 'fonts'), { recursive: true });
 
+// 内置 PDF 预览用的 pdf.js 静态资源：主模块 + Worker + CMap / 标准字体 / wasm / ICC。
+// 预览窗口经自定义协议读取它们（file:// 下 fetch 不到本地资源）；网页与 Android 端不引用。
+const pdfVendor = path.join(vendor, 'pdf');
+await mkdir(pdfVendor, { recursive: true });
+for (const file of ['pdf.min.mjs', 'pdf.worker.min.mjs']) {
+  await cp(path.join(root, 'node_modules/pdfjs-dist/build', file), path.join(pdfVendor, file));
+}
+for (const dir of ['cmaps', 'standard_fonts', 'wasm', 'iccs']) {
+  await cp(path.join(root, 'node_modules/pdfjs-dist', dir), path.join(pdfVendor, dir), { recursive: true });
+}
+
 // Include the upstream texts unchanged; project MIT does not replace them.
 const seen = new Set();
 const notices = [];
@@ -79,7 +90,13 @@ async function notice(name, fallback = null) {
   }
   for (const dependency of Object.keys(pkg.dependencies || {}).sort()) await notice(dependency, fallback);
 }
-for (const name of ['markdown-it', 'dompurify', 'katex', 'highlight.js']) await notice(name);
+for (const name of ['markdown-it', 'dompurify', 'katex', 'highlight.js', 'pdfjs-dist']) await notice(name);
+// pdf.js 的 wasm 子模块（JBIG2 / OpenJPEG / QCMS / QuickJS）各自带许可文本，随 vendor/pdf/wasm 一并分发；
+// 这里把它们也写进 notices，避免安装包里只有文件、没有告知。
+notices.push('\n===== pdf.js wasm 子模块许可（随 vendor/pdf/wasm 分发） =====\n');
+for (const file of (await readdir(path.join(root, 'node_modules/pdfjs-dist/wasm'))).filter((name) => /^LICENSE_/.test(name)).sort()) {
+  notices.push(`\n--- ${file} ---\n${await readFile(path.join(root, 'node_modules/pdfjs-dist/wasm', file), 'utf8')}`);
+}
 notices.push('\n===== Babel regenerator helpers embedded in DOMPurify (MIT) =====\n');
 notices.push(await readFile(path.join(root, 'licenses/babel-helpers-MIT.txt'), 'utf8'));
 

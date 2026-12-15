@@ -388,6 +388,80 @@ const releaseServer=http.createServer((req,res)=>{
   assert(longPdf.length>50000,'long document yields a substantial multi-page PDF');
   await page.waitForFunction(()=>{const t=document.getElementById('toast').textContent;return t.includes('.pdf')&&(t.includes('\\')||t.includes('/'));});
   ok('长文档导出多页 PDF，导出中显示进度，完成后提示完整路径');
+  // v0.16: 「导出 PDF 设置…」对话框（纸张 / 方向 / 页眉 / 页码 / 书签）与内置只读预览。
+  // 文件名用 ASCII，页眉标题因此是 ASCII，断言不依赖 CJK 字形能否被抽取；标题正文仍用中文，
+  // 顺带覆盖「PDF 文本里「一」被抽成康熙部首」的归一化路径。
+  const {pathToFileURL}=require('node:url');
+  const pdfjs=await import(pathToFileURL(path.join(ROOT,'node_modules/pdfjs-dist/legacy/build/pdf.mjs')).href);
+  const readPdf=async(bytes)=>{const task=pdfjs.getDocument({data:new Uint8Array(bytes),verbosity:0});const doc=await task.promise;return {doc,task};};
+  const outlineDoc='# 书签样例\n\n正文一\n\n## 第二节\n\n正文二\n\n# 第二个一级标题\n\n正文三\n';
+  const outlineMd=path.join(fixtures,'outline-sample.md');await fs.writeFile(outlineMd,outlineDoc);
+  await open(outlineMd);
+  const outlinePdfPath=path.join(fixtures,'outline-sample.pdf');
+  await queue('save',{canceled:false,filePath:outlinePdfPath});
+  await cmd('exportPdfSettings');
+  await page.waitForSelector('#pdf-export-dialog[open]');
+  await page.locator('#pdf-paper').selectOption('Letter');
+  await page.locator('#pdf-orientation').selectOption('landscape');
+  await page.locator('#pdf-header').check();
+  await page.locator('#pdf-page-numbers').check();
+  await page.locator('#pdf-outline').check();
+  await page.locator('#pdf-export-confirm').click();
+  await waitFile(outlinePdfPath,60000);
+  const outlinedBytes=await fs.readFile(outlinePdfPath);
+  assert.equal(outlinedBytes.subarray(0,5).toString('latin1'),'%PDF-');
+  const {doc:outlinedDoc,task:outlinedTask}=await readPdf(outlinedBytes);
+  const outlineItems=await outlinedDoc.getOutline();
+  assert.deepEqual((outlineItems||[]).map(item=>item.title),['书签样例','第二个一级标题'],'书签按一级标题排列');
+  assert.deepEqual((outlineItems?.[0]?.items||[]).map(item=>item.title),['第二节'],'二级标题挂在所属一级标题下');
+  const firstPage=await outlinedDoc.getPage(1);
+  const firstViewport=firstPage.getViewport({scale:1});
+  assert.ok(firstViewport.width>firstViewport.height,'横向导出的页面宽大于高');
+  assert.ok(Math.abs(firstViewport.width-792)<2,'Letter 横向宽度约 792 pt，实际 '+firstViewport.width);
+  const firstPageText=(await firstPage.getTextContent()).items.map(item=>item.str).join('');
+  assert.match(firstPageText,/1\s*\/\s*\d+/,'页脚含页码：'+firstPageText);
+  assert.ok(firstPageText.includes('outline-sample'),'页眉含文档标题：'+firstPageText);
+  await outlinedTask.destroy();
+  assert.deepEqual(await page.evaluate(()=>JSON.parse(localStorage.getItem('inkstone.pdf.export.v1'))),{paper:'Letter',orientation:'landscape',margin:'normal',header:true,pageNumbers:true,outline:true,avoidBreaks:true});
+  // 「导出 PDF」本身行为不变：不弹对话框，直接沿用上次设置。
+  const reusedPdfPath=path.join(fixtures,'outline-reuse.pdf');
+  await queue('save',{canceled:false,filePath:reusedPdfPath});
+  await cmd('exportPdf');
+  await waitFile(reusedPdfPath,60000);
+  assert.equal(await page.locator('#pdf-export-dialog[open]').count(),0,'直接导出不弹设置对话框');
+  const {doc:reusedDoc,task:reusedTask}=await readPdf(await fs.readFile(reusedPdfPath));
+  assert.ok(await reusedDoc.getOutline(),'沿用上次设置时书签照样生成');
+  assert.ok((await reusedDoc.getPage(1)).getViewport({scale:1}).width>(await reusedDoc.getPage(1)).getViewport({scale:1}).height,'沿用上次设置的横向纸张');
+  await reusedTask.destroy();
+  ok('导出 PDF 设置：横向 Letter、页眉标题、页脚页码与书签大纲可读回；直接导出沿用上次设置');
+  // 内置 PDF 预览：独立窗口、只读、只服务白名单资源。
+  const viewerState=async()=>app.evaluate(async({BrowserWindow})=>{const w=BrowserWindow.getAllWindows().find(x=>x.webContents.getURL().startsWith('inkstone-pdf://'));if(!w)return null;return JSON.parse(await w.webContents.executeJavaScript('window.inkstonePdf?JSON.stringify(window.inkstonePdf.state()):"null"'));});
+  const viewerRun=(code)=>app.evaluate(async({BrowserWindow},code)=>{const w=BrowserWindow.getAllWindows().find(x=>x.webContents.getURL().startsWith('inkstone-pdf://'));if(!w)return null;return w.webContents.executeJavaScript(code);},code);
+  await queue('open',{canceled:false,filePaths:[outlinePdfPath]});
+  await cmd('previewPdf');
+  let preview=null;
+  for(let i=0;i<160&&!(preview&&preview.renderedPages>0&&preview.textSpans>0);i++){await delay(250);preview=await viewerState().catch(()=>null);}
+  assert.ok(preview,'预览窗口应已打开并完成渲染：'+JSON.stringify(preview));
+  assert.equal(preview.error,'');
+  assert.equal(preview.pageCount,1);
+  assert.equal(preview.filename,'outline-sample.pdf');
+  assert.ok(preview.renderedPages>=1,'至少渲染出当前页');
+  assert.ok(preview.textSpans>0,'文字层存在，可选中复制');
+  const zoomBefore=preview.zoom;
+  await viewerRun("document.getElementById('zoom-in').click()");
+  const zoomDeadline=Date.now()+5000;
+  let zoomed=await viewerState().catch(()=>null);
+  while(Date.now()<zoomDeadline&&zoomed&&zoomed.zoom<=zoomBefore){await delay(100);zoomed=await viewerState().catch(()=>null);}
+  assert.ok(zoomed&&zoomed.zoom>zoomBefore,'放大后缩放比例增加');
+  assert.equal(await viewerRun("fetch('inkstone-pdf://viewer/app.js').then(r=>r.status)"),404,'非白名单资源不可取');
+  assert.equal(await viewerRun("fetch('inkstone-pdf://viewer/vendor/pdf/%2e%2e/%2e%2e/desktop/main.cjs').then(r=>r.status)"),404,'越界路径不可取');
+  assert.ok(await viewerRun("window.pdfViewer.document().then(d=>d.bytes.length)")>1000,'预览窗口能取到当前文档字节');
+  await app.evaluate(({BrowserWindow})=>{const w=BrowserWindow.getAllWindows().find(x=>x.webContents.getURL().startsWith('inkstone-pdf://'));if(w)w.destroy();});
+  const closeDeadline=Date.now()+5000;
+  while(Date.now()<closeDeadline&&await viewerState().catch(()=>null))await delay(100);
+  assert.equal(await viewerState().catch(()=>null),null,'预览窗口已关闭');
+  assert.equal(await md(),outlineDoc,'预览不改动当前文档');
+  ok('内置 PDF 预览：独立窗口渲染、文字层、缩放与协议白名单');
   await edit('<div onclick="window.BAD=1"><script>window.BAD=1</script><iframe src="https://bad.invalid"></iframe><a href="javascript:alert(1)">bad</a><p>safe</p></div>');await page.locator('#source-toggle').click();await page.locator('#status').click();
   assert.equal(await page.evaluate(()=>Boolean(window.BAD)),false);assert.equal(await page.locator('.block-preview script,.block-preview iframe,.block-preview [onclick]').count(),0);ok('HTML 脚本、事件、嵌入与危险链接过滤');
   await edit('alpha alpha');await cmd('find');await page.locator('#find-input').fill('alpha');assert.equal(await page.locator('#find-count').textContent(),'1 / 2');await page.locator('#replace-input').fill('beta');await page.locator('#replace-all').click();await assertMD('beta beta');await page.locator('#find-close').click();await cmd('undo');await assertMD('alpha alpha');await cmd('redo');await assertMD('beta beta');ok('原生菜单查找替换、撤销与重做');

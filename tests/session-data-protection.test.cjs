@@ -29,6 +29,8 @@ async function withMain(userData, run) {
     shell: {},
     session: {},
     net: {},
+    // main.cjs 顶层就要注册预览用的自定义协议，桩里给齐两个入口。
+    protocol: { registerSchemesAsPrivileged() {}, handle() {} },
   };
   const mainPath = require.resolve('../desktop/main.cjs');
   delete require.cache[mainPath];
