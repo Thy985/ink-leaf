@@ -28,6 +28,10 @@ const RUNTIME_FILES = [
   'ai-scope.js',
   'drafts.js',
   'version.js',
+  // 图片查看器：app.js 静态 import 的共享内核 + index.html 引用的样式。
+  // 独立查看器页面（image-viewer.html / image-viewer-page.js）只在桌面安装包里由自定义协议提供，不进站点。
+  'image-viewer.js',
+  'image-viewer.css',
 ];
 
 await rm(target, { recursive: true, force: true });
