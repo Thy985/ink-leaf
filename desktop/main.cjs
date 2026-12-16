@@ -22,14 +22,19 @@ const { rasterizeFormulas } = require('./docx-formula-raster.cjs');
 const pdfExport = require('./pdf-export.cjs');
 const pdfOutline = require('./pdf-outline.cjs');
 const pdfPreview = require('./pdf-preview.cjs');
+const imagePreview = require('./image-preview.cjs');
 
 const MAX_TEXT = files.MAX_BYTES;
 const ENTRY = path.resolve(__dirname, '../web/index.html');
 const WEB_ROOT = path.resolve(__dirname, '../web');
 const allowedUrl = pathToFileURL(ENTRY).href;
-// 预览窗口走自定义协议：pdf.js 的 CMap / 标准字体 / wasm 必须 fetch，file:// 下取不到本地资源。
-// 必须在 app ready 之前声明；处理器只服务 pdf-preview.cjs 里的固定白名单（见 whenReady）。
-protocol.registerSchemesAsPrivileged([{ scheme: pdfPreview.SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } }]);
+// 预览窗口走自定义协议：pdf.js 的 CMap / 标准字体 / wasm 必须 fetch，file:// 下取不到本地资源；
+// 图片查看器同理——预览页用模块脚本加载共享内核，file:// 下模块与 Worker 都不稳。
+// 必须在 app ready 之前声明；处理器只服务各自模块里的固定白名单（见 whenReady）。
+protocol.registerSchemesAsPrivileged([
+  { scheme: pdfPreview.SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
+  { scheme: imagePreview.SCHEME, privileges: { standard: true, secure: true, supportFetchAPI: true, corsEnabled: true } },
+]);
 let win;
 let pendingPath = null;
 let pendingAfterRestore = false;
@@ -44,6 +49,10 @@ let opened = null; // { filepath, fingerprint, eol, bom }
 // 内置 PDF 预览：同一时刻只有一个预览窗口，文档字节只留在主进程，路径由对话框产生。
 let pdfViewerWin = null;
 let pdfViewerDoc = null; // { filename, filepath, buffer }
+// 内置图片查看器：同一时刻只有一个窗口。列表只存同目录的文件名，当前图片字节只留在主进程；
+// 渲染层只能按序号换图，给不出路径。
+let imageViewerWin = null;
+let imageViewerState = null; // { dir, files: [name], truncated, index, doc }
 let sessionState = null; // { version, folders: [{ path, lastDoc, addedAt }], activeFolder, lastDoc }
 // 更新下载状态：只在主进程内维护，渲染层拿到的是绝对路径的校验结果。
 let updateFilePath = null;
@@ -112,6 +121,12 @@ function validPdfExportOptions(options) { return pdfExport.normalizePdfOptions(o
 function isViewerTrusted(event) {
   try { return !!event.senderFrame && pdfPreview.isViewerUrl(event.senderFrame.url); } catch { return false; }
 }
+// 图片查看器窗口只认自己的协议，与 PDF 预览窗口、主窗口三者互不相通。
+function isImageViewerTrusted(event) {
+  try { return !!event.senderFrame && imagePreview.isViewerUrl(event.senderFrame.url); } catch { return false; }
+}
+// 与 desktop/image-viewer-preload.cjs 的 validIndex 同一口径；结论由 tests/image-viewer-bridge.test.cjs 锁住。
+function validImageIndex(value) { return imagePreview.validIndex(value); }
 
 // Session memory (打开状态记忆) remembers the last document and imported folders so the
 // next launch restores the previous view. It never stores document text — that stays in
@@ -459,6 +474,28 @@ function openPdfViewer(doc) {
   viewer.on('closed', () => { if (pdfViewerWin === viewer) { pdfViewerWin = null; pdfViewerDoc = null; } });
   viewer.loadURL(pdfPreview.VIEWER_URL);
 }
+// 图片查看器窗口：独立窗口、无 Node、禁弹窗与导航，只加载自定义协议下的预览页。
+// 复用同一个窗口换目录时重新载入页面即可——不新增「换目录」通道，字节仍只从主进程按序号取。
+function openImageViewer(viewerState) {
+  imageViewerState = viewerState;
+  const title = `图片 · ${viewerState.doc.filename}`;
+  if (imageViewerWin && !imageViewerWin.isDestroyed()) {
+    imageViewerWin.setTitle(title);
+    imageViewerWin.loadURL(imagePreview.VIEWER_URL);
+    imageViewerWin.show();
+    imageViewerWin.focus();
+    return;
+  }
+  const viewer = new BrowserWindow({ width: 1020, height: 820, minWidth: 520, minHeight: 400, show: false, title, backgroundColor: '#1b1f1a', webPreferences: { preload: path.join(__dirname, 'image-viewer-preload.cjs'), contextIsolation: true, nodeIntegration: false, sandbox: true, webSecurity: true, allowRunningInsecureContent: false, nodeIntegrationInSubFrames: false, webviewTag: false } });
+  imageViewerWin = viewer;
+  viewer.once('ready-to-show', () => viewer.show());
+  viewer.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+  viewer.webContents.on('will-navigate', (event) => event.preventDefault());
+  viewer.webContents.on('will-redirect', (event) => event.preventDefault());
+  viewer.webContents.on('will-attach-webview', (event) => event.preventDefault());
+  viewer.on('closed', () => { if (imageViewerWin === viewer) { imageViewerWin = null; imageViewerState = null; } });
+  viewer.loadURL(imagePreview.VIEWER_URL);
+}
 // 退出应用后静默运行 NSIS 安装器：安装器检测到应用仍在运行会中止安装，
 // 所以让 PowerShell 等本进程退出，再拉起因而不需要用户手动点安装包。
 function launchInstaller(installerPath) {
@@ -483,7 +520,7 @@ function menuTemplate() {
   }));
   const recentItem = { label: '打开最近', submenu: recentSubmenu.length > 0 ? recentSubmenu : [{ label: '（暂无最近文档）', enabled: false }] };
   return [
-    { label: '文件', submenu: [item('新建', 'new', 'CommandOrControl+N'), item('打开', 'open', 'CommandOrControl+O'), recentItem, item('打开文件夹…', 'folderAdd'), item('保存', 'save', 'CommandOrControl+S'), item('另存为', 'saveAs', 'CommandOrControl+Shift+S'), { type: 'separator' }, item('搜索文件夹…', 'search', 'CommandOrControl+Shift+F'), { type: 'separator' }, item('导出 HTML', 'exportHtml'), item('导出 PDF', 'exportPdf'), item('导出 Word (.docx)', 'exportDocx'), item('导入 Word (.docx)…', 'importDocx'), item('导出 PDF 设置…', 'exportPdfSettings'), item('预览 PDF…', 'previewPdf'), { type: 'separator' }, item('关闭', 'close')] },
+    { label: '文件', submenu: [item('新建', 'new', 'CommandOrControl+N'), item('打开', 'open', 'CommandOrControl+O'), recentItem, item('打开文件夹…', 'folderAdd'), item('保存', 'save', 'CommandOrControl+S'), item('另存为', 'saveAs', 'CommandOrControl+Shift+S'), { type: 'separator' }, item('搜索文件夹…', 'search', 'CommandOrControl+Shift+F'), { type: 'separator' }, item('导出 HTML', 'exportHtml'), item('导出 PDF', 'exportPdf'), item('导出 Word (.docx)', 'exportDocx'), item('导入 Word (.docx)…', 'importDocx'), item('导出 PDF 设置…', 'exportPdfSettings'), item('预览 PDF…', 'previewPdf'), item('查看图片…', 'previewImage'), { type: 'separator' }, item('关闭', 'close')] },
     { label: '编辑', submenu: [item('撤销', 'undo', 'CommandOrControl+Z'), item('重做', 'redo', 'CommandOrControl+Y'), { label: '重做（备用）', visible: false, accelerator: 'CommandOrControl+Shift+Z', click: () => sendCommand('redo') }, { type: 'separator' }, {role:'cut',label:'剪切'}, {role:'copy',label:'复制'}, {role:'paste',label:'粘贴'}, {role:'selectAll',label:'全选'}, { type: 'separator' }, item('粗体', 'bold', 'CommandOrControl+B'), item('斜体', 'italic', 'CommandOrControl+I'), item('链接', 'link', 'CommandOrControl+K'), item('查找', 'find', 'CommandOrControl+F'), item('替换', 'replace', 'CommandOrControl+H')] },
     { label: '视图', submenu: [item('源文', 'source', 'CommandOrControl+/'), item('专注', 'focus', 'F8'), item('主题', 'theme'), item('大纲', 'outline'), item('全屏', 'fullscreen', 'F11')] },
     { label: 'AI', submenu: [item('AI 助手面板', 'aiPanel', 'CommandOrControl+Shift+Space'), { type: 'separator' }, item('改写选中', 'aiRewrite'), item('精简选中', 'aiCondense'), item('扩写选中', 'aiExpand'), item('解释选中', 'aiExplain'), item('检查逻辑', 'aiLogic'), { type: 'separator' }, item('AI 服务设置…', 'aiSettings')] },
@@ -525,7 +562,10 @@ function createWindow() {
     if (win && !win.isDestroyed()) win.destroy();
   });
   // 主窗口是应用的根：它关掉时预览窗口一并销毁，否则应用会挂着只剩一个预览窗口。
-  win.on('closed', () => { if (pdfViewerWin && !pdfViewerWin.isDestroyed()) pdfViewerWin.destroy(); });
+  win.on('closed', () => {
+    if (pdfViewerWin && !pdfViewerWin.isDestroyed()) pdfViewerWin.destroy();
+    if (imageViewerWin && !imageViewerWin.isDestroyed()) imageViewerWin.destroy();
+  });
   win.loadFile(ENTRY);
 }
 app.on('second-instance', (_event, commandLine) => { const candidate = commandLinePath(commandLine); if (candidate) pendingPath = candidate; if (win) { if (win.isMinimized()) win.restore(); win.focus(); sendCommand('openPending'); } });
@@ -545,6 +585,23 @@ app.whenReady().then(async () => {
     try {
       const data = await fsp.readFile(file);
       return new Response(data, { status: 200, headers: { 'content-type': pdfPreview.contentType(file), 'cache-control': 'no-store' } });
+    } catch {
+      return new Response('not found', { status: 404 });
+    }
+  });
+  // 图片查看器协议：只服务 image-preview.cjs 的固定白名单（预览页四件套），
+  // 只读、只接受 GET，用户图片永不经过这里（字节只走 IPC）。
+  protocol.handle(imagePreview.SCHEME, async (request) => {
+    if (request.method !== 'GET') return new Response('method not allowed', { status: 405 });
+    let file = null;
+    try {
+      const url = new URL(request.url);
+      if (url.host === imagePreview.HOST) file = await imagePreview.resolveExistingViewerAsset(WEB_ROOT, url.pathname);
+    } catch { file = null; }
+    if (!file) return new Response('not found', { status: 404 });
+    try {
+      const data = await fsp.readFile(file);
+      return new Response(data, { status: 200, headers: { 'content-type': imagePreview.contentType(file), 'cache-control': 'no-store' } });
     } catch {
       return new Response('not found', { status: 404 });
     }
@@ -649,6 +706,59 @@ app.whenReady().then(async () => {
     if (!isViewerTrusted(event)) return { error: '不受信任的预览请求' };
     if (!pdfViewerDoc) return { error: '没有已打开的 PDF' };
     return { filename: pdfViewerDoc.filename, bytes: pdfViewerDoc.buffer };
+  });
+  // 内置图片查看器：路径只由对话框产生，渲染层给不出路径；读入内存后交给查看器窗口。
+  // 列表只取同目录的常规图片文件；选中的那张若不在列表里（例如它是软链接），
+  // 就只放它自己——翻页永远只在列表内进行，不猜位置。
+  ipcMain.handle('desktop:previewImage', async (event) => {
+    if (!isTrusted(event)) return { canceled: true };
+    try {
+      const picked = await dialog.showOpenDialog(win, { title: '查看图片', properties: ['openFile'], filters: [{ name: '图片', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'avif'] }] });
+      if (picked.canceled || !picked.filePaths[0]) return { canceled: true };
+      const filePath = picked.filePaths[0];
+      const doc = await imagePreview.readImageDocument(filePath);
+      const dir = path.dirname(filePath);
+      const siblings = await imagePreview.listSiblingImages(dir);
+      const basename = path.basename(filePath);
+      let index = siblings.names.indexOf(basename);
+      if (index < 0) {
+        const lower = basename.toLowerCase();
+        index = siblings.names.findIndex((name) => name.toLowerCase() === lower);
+      }
+      openImageViewer({ dir, files: index < 0 ? [basename] : siblings.names, truncated: index < 0 ? false : siblings.truncated, index: index < 0 ? 0 : index, doc });
+      // 不回传绝对路径：渲染层只用文件名提示，路径留在主进程，减少桥接泄露面。
+      return { opened: true, filename: doc.filename };
+    } catch (error) {
+      return { error: error.message || '无法打开图片' };
+    }
+  });
+  // 查看器只取「当前目录列表」与「当前这张图」，且只有查看器窗口自己的 origin 能调用。
+  ipcMain.handle('desktop:imageList', (event) => {
+    if (!isImageViewerTrusted(event)) return { error: '不受信任的预览请求' };
+    if (!imageViewerState) return { error: '没有已打开的图片' };
+    return { names: imageViewerState.files, index: imageViewerState.index, truncated: imageViewerState.truncated };
+  });
+  ipcMain.handle('desktop:imageDocument', (event) => {
+    if (!isImageViewerTrusted(event)) return { error: '不受信任的预览请求' };
+    if (!imageViewerState) return { error: '没有已打开的图片' };
+    const doc = imageViewerState.doc;
+    return { filename: doc.filename, mime: doc.mime, bytes: doc.buffer };
+  });
+  // 按序号换图：序号由主进程按当前列表长度复核，路径仍由主进程按目录拼出；
+  // 读取时带 baseDir，包含判断走词法 + realpath 双重口径，目录里的软链接带不出这个目录。
+  ipcMain.handle('desktop:imageOpen', async (event, index) => {
+    if (!isImageViewerTrusted(event)) return { error: '不受信任的预览请求' };
+    if (!imageViewerState) return { error: '没有已打开的图片' };
+    try {
+      const target = validImageIndex(index);
+      if (target >= imageViewerState.files.length) throw new Error('图片序号超出范围');
+      const doc = await imagePreview.readImageDocument(path.join(imageViewerState.dir, imageViewerState.files[target]), fsp, { baseDir: imageViewerState.dir });
+      imageViewerState = { ...imageViewerState, index: target, doc };
+      if (imageViewerWin && !imageViewerWin.isDestroyed()) imageViewerWin.setTitle(`图片 · ${doc.filename}`);
+      return { filename: doc.filename, mime: doc.mime, bytes: doc.buffer };
+    } catch (error) {
+      return { error: error.message || '无法读取图片' };
+    }
   });
   // Word (.docx) 导出：复用离线 HTML 管线，公式由注入的栅格化器转 PNG，其余降级纯文本；
   // 写盘只走 files.writeBinaryFile 原子写，失败如实报错。
@@ -1022,4 +1132,4 @@ app.whenReady().then(async () => {
 });
 app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
 app.on('before-quit', () => { if (!closing) { clearTimeout(draftTimer); saveRecovery().catch(() => {}); } });
-module.exports = { assertSnapshot, normalize: files.normalize, perform, menuTemplate, validExportDocxHtml, validPdfExportOptions };
+module.exports = { assertSnapshot, normalize: files.normalize, perform, menuTemplate, validExportDocxHtml, validPdfExportOptions, validImageIndex };

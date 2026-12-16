@@ -1,0 +1,26 @@
+/* 共享图片查看器样式：文档内灯箱与桌面独立查看器窗口共用这一份。
+   查看器是模态层：铺满视口、吃掉滚轮与拖拽，背景的编辑器不参与交互。 */
+.ink-image-viewer{position:fixed;inset:0;z-index:100;display:flex;flex-direction:column;background:rgba(20,24,19,.94);color:#eef2e8;font:13px/1.5 "Segoe UI","Microsoft YaHei",system-ui,sans-serif}
+.ink-image-viewer[hidden]{display:none}
+.ink-image-viewer .iv-bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px;padding:8px 12px;background:rgba(0,0,0,.38);border-bottom:1px solid rgba(255,255,255,.08)}
+.ink-image-viewer .iv-group{display:inline-flex;align-items:center;gap:4px}
+.ink-image-viewer .iv-btn{min-width:30px;height:30px;padding:0 9px;border:1px solid rgba(255,255,255,.2);border-radius:6px;background:rgba(255,255,255,.06);color:inherit;font:inherit;cursor:pointer}
+.ink-image-viewer .iv-btn:hover{background:rgba(255,255,255,.16)}
+.ink-image-viewer .iv-btn:disabled{opacity:.38;cursor:default;background:rgba(255,255,255,.06)}
+.ink-image-viewer .iv-btn:focus-visible{outline:2px solid #afc69f;outline-offset:1px}
+.ink-image-viewer .iv-zoom-label{min-width:48px;text-align:center;color:#c3ccb8;font-variant-numeric:tabular-nums}
+.ink-image-viewer .iv-info{display:inline-flex;align-items:center;gap:10px;margin-left:auto;min-width:0;color:#c3ccb8}
+.ink-image-viewer .iv-name{max-width:34vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#eef2e8}
+.ink-image-viewer .iv-counter{font-variant-numeric:tabular-nums;white-space:nowrap}
+.ink-image-viewer .iv-status{color:#e2b9a6;white-space:nowrap}
+.ink-image-viewer .iv-close{margin-left:4px}
+
+/* 舞台：图片由网格居中，尺寸由内核写进 width / height，变换只管平移、旋转与翻转。 */
+.ink-image-viewer .iv-stage{flex:1;min-height:0;position:relative;overflow:hidden;display:grid;place-items:center;touch-action:none;cursor:grab}
+.ink-image-viewer .iv-stage.dragging{cursor:grabbing}
+.ink-image-viewer .iv-stage img{max-width:none;max-height:none;display:block;user-select:none;-webkit-user-drag:none;transform-origin:center center;box-shadow:0 6px 28px rgba(0,0,0,.45)}
+
+/* 独立查看器页面：模块脚本就位前不闪白；桥不可用时只显示一句如实的原因。 */
+body.iv-page{margin:0;height:100%;overflow:hidden;background:#141813}
+.iv-page-error{max-width:520px;margin:48px auto;padding:0 24px;color:#e2b9a6;text-align:center;font:13px/1.6 "Segoe UI","Microsoft YaHei",system-ui,sans-serif}
+

@@ -339,6 +339,8 @@ contextBridge.exposeInMainWorld('desktop', Object.freeze({
   exportPdf(html, options) { return ipcRenderer.invoke('desktop:exportPdf', validExportHtml(html), validPdfExportOptions(options)); },
   // 内置 PDF 预览：无参数，路径只由主进程对话框产生。
   previewPdf() { return ipcRenderer.invoke('desktop:previewPdf'); },
+  // 内置图片查看器：无参数，路径只由主进程对话框产生。
+  previewImage() { return ipcRenderer.invoke('desktop:previewImage'); },
   exportDocx(html) { return ipcRenderer.invoke('desktop:exportDocx', validExportDocxHtml(html)); },
   importDocx() { return ipcRenderer.invoke('desktop:importDocx'); },
   syncState(state) { ipcRenderer.send('desktop:state', state); },

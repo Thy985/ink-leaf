@@ -462,6 +462,60 @@ const releaseServer=http.createServer((req,res)=>{
   assert.equal(await viewerState().catch(()=>null),null,'预览窗口已关闭');
   assert.equal(await md(),outlineDoc,'预览不改动当前文档');
   ok('内置 PDF 预览：独立窗口渲染、文字层、缩放与协议白名单');
+  // 内置图片查看器：独立窗口、只读、同目录翻页，协议只服务四件套白名单。
+  const imageState=async()=>app.evaluate(async({BrowserWindow})=>{const w=BrowserWindow.getAllWindows().find(x=>x.webContents.getURL().startsWith('inkstone-image://'));if(!w)return null;return JSON.parse(await w.webContents.executeJavaScript('window.inkstoneImageViewer?JSON.stringify(window.inkstoneImageViewer.state()):"null"'));});
+  const imageRun=(code)=>app.evaluate(async({BrowserWindow},code)=>{const w=BrowserWindow.getAllWindows().find(x=>x.webContents.getURL().startsWith('inkstone-image://'));if(!w)return null;return w.webContents.executeJavaScript(code);},code);
+  // 协议白名单从主进程侧探测：查看器页面的 CSP 故意把 connect-src 收到 'none'，页面里 fetch 不出去。
+  const protocolStatus=async(target)=>app.evaluate(async({net},target)=>{try{const response=await net.fetch(target);return response.status;}catch(error){return 'error:'+String(error);}},target);
+  const gallery=path.join(fixtures,'图集');await fs.mkdir(gallery,{recursive:true});
+  await fs.writeFile(path.join(gallery,'b.png'),noisePng(300,200));
+  await fs.writeFile(path.join(gallery,'a.png'),noisePng(120,240));
+  await fs.writeFile(path.join(gallery,'note.txt'),'not an image');
+  await queue('open',{canceled:false,filePaths:[path.join(gallery,'b.png')]});
+  await cmd('previewImage');
+  let image=null;
+  for(let i=0;i<160&&!(image&&!image.loading&&image.naturalWidth>0);i++){await delay(250);image=await imageState().catch(()=>null);}
+  assert.ok(image,'图片查看器窗口应已打开并完成加载：'+JSON.stringify(image));
+  assert.equal(image.error,'');
+  assert.equal(image.count,2,'同目录只有两张图片，txt 不进列表');
+  assert.equal(image.index,1,'选中的是 b.png（自然序排在第二）');
+  assert.equal(image.label,'b.png');
+  assert.equal(image.naturalWidth,300);
+  assert.equal(image.mode,'fit');
+  // 缩放、旋转、翻转走真实按钮。
+  const imageScaleBefore=image.scale;
+  await imageRun("document.querySelector('[data-action=\"zoom-in\"]').click()");
+  const imageZoomDeadline=Date.now()+5000;
+  let zoomedImage=await imageState().catch(()=>null);
+  while(Date.now()<imageZoomDeadline&&zoomedImage&&zoomedImage.scale<=imageScaleBefore){await delay(100);zoomedImage=await imageState().catch(()=>null);}
+  assert.ok(zoomedImage&&zoomedImage.scale>imageScaleBefore,'放大后缩放比例增加');
+  await imageRun("document.querySelector('[data-action=\"rotate-right\"]').click()");
+  assert.equal((await imageState()).rotation,90);
+  await imageRun("document.querySelector('[data-action=\"flip-h\"]').click()");
+  assert.equal((await imageState()).flipX,true);
+  // 同目录翻页：换图重置变换，越界序号如实报错。
+  await imageRun("document.querySelector('[data-action=\"prev\"]').click()");
+  let switched=null;
+  for(let i=0;i<80&&!(switched&&switched.index===0&&!switched.loading&&switched.naturalWidth>0);i++){await delay(150);switched=await imageState().catch(()=>null);}
+  assert.ok(switched,'应换到上一张：'+JSON.stringify(switched));
+  assert.equal(switched.label,'a.png');
+  assert.equal(switched.naturalWidth,120);
+  assert.equal(switched.rotation,0);
+  assert.equal(switched.flipX,false);
+  assert.deepEqual(JSON.parse(await imageRun("window.imageViewer.list().then(r=>JSON.stringify(r))")),{names:['a.png','b.png'],index:0,truncated:false});
+  assert.ok(await imageRun("window.imageViewer.document().then(d=>d.bytes.length)")>100,'查看器能取到当前图片字节');
+  assert.match(await imageRun("window.imageViewer.open(9).then(r=>r.error||'')"),/图片序号超出范围/);
+  // 协议只服务四件套：白名单外的资源与越界路径一律 404。
+  assert.equal(await protocolStatus('inkstone-image://viewer/image-viewer.js'),200);
+  assert.equal(await protocolStatus('inkstone-image://viewer/app.js'),404,'非白名单资源不可取');
+  assert.equal(await protocolStatus('inkstone-image://viewer/index.html'),404,'主应用页面不可取');
+  assert.equal(await protocolStatus('inkstone-image://viewer/%2e%2e/desktop/main.cjs'),404,'越界路径不可取');
+  await app.evaluate(({BrowserWindow})=>{const w=BrowserWindow.getAllWindows().find(x=>x.webContents.getURL().startsWith('inkstone-image://'));if(w)w.destroy();});
+  const imageCloseDeadline=Date.now()+5000;
+  while(Date.now()<imageCloseDeadline&&await imageState().catch(()=>null))await delay(100);
+  assert.equal(await imageState().catch(()=>null),null,'查看器窗口已关闭');
+  assert.equal(await md(),outlineDoc,'查看图片不改动当前文档');
+  ok('内置图片查看器：独立窗口、缩放旋转翻转、同目录翻页与协议白名单');
   await edit('<div onclick="window.BAD=1"><script>window.BAD=1</script><iframe src="https://bad.invalid"></iframe><a href="javascript:alert(1)">bad</a><p>safe</p></div>');await page.locator('#source-toggle').click();await page.locator('#status').click();
   assert.equal(await page.evaluate(()=>Boolean(window.BAD)),false);assert.equal(await page.locator('.block-preview script,.block-preview iframe,.block-preview [onclick]').count(),0);ok('HTML 脚本、事件、嵌入与危险链接过滤');
   await edit('alpha alpha');await cmd('find');await page.locator('#find-input').fill('alpha');assert.equal(await page.locator('#find-count').textContent(),'1 / 2');await page.locator('#replace-input').fill('beta');await page.locator('#replace-all').click();await assertMD('beta beta');await page.locator('#find-close').click();await cmd('undo');await assertMD('alpha alpha');await cmd('redo');await assertMD('beta beta');ok('原生菜单查找替换、撤销与重做');

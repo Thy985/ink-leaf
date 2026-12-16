@@ -8,6 +8,7 @@ import { initAI, isAIAvailable, toggleAIPanel, handleAICommand, setupSelectionTo
 import { getProposals, blockRanges, blocksIn, applyEditsToText, subscribe as subscribeProposals } from './proposals.js';
 import { initSearch, isSearchAvailable, toggleSearchPanel } from './search.js';
 import { initEditorExtras } from './editor-extras.js';
+import { createImageViewer } from './image-viewer.js';
 import { APP_VERSION } from './version.js';
 
 const $ = (id) => document.getElementById(id);
@@ -679,6 +680,7 @@ function mountImage(box, url) {
   img.decoding = 'async';
   if (box.dataset.inkTitle) img.title = box.dataset.inkTitle;
   box.replaceChildren(img);
+  attachImageZoom(box);
 }
 function failImage(box, message) {
   box.dataset.inkState = 'error';
@@ -713,6 +715,7 @@ function requestImage(box, src) {
     box.classList.remove('ink-image-loading', 'ink-image-error');
     box.classList.add('ink-image-ready');
     box.replaceChildren(img);
+    attachImageZoom(box);
   };
   img.onerror = () => {
     imageCache.set(src, { ok: false, message: '图片加载失败，点击重试' });
@@ -734,7 +737,7 @@ async function resolveLocalImage(box, src) {
   }
 }
 function armRemoteImage(box, src) {
-  box.querySelectorAll('.ink-image-load, .ink-image-note').forEach((node) => node.remove());
+  box.querySelectorAll('.ink-image-load, .ink-image-note, .ink-image-zoom').forEach((node) => node.remove());
   const button = document.createElement('button');
   button.type = 'button';
   button.className = 'ink-image-load';
@@ -744,7 +747,7 @@ function armRemoteImage(box, src) {
   box.append(button);
 }
 function armLocalImage(box, src) {
-  box.querySelectorAll('.ink-image-load, .ink-image-note').forEach((node) => node.remove());
+  box.querySelectorAll('.ink-image-load, .ink-image-note, .ink-image-zoom').forEach((node) => node.remove());
   const note = document.createElement('span');
   note.className = 'ink-image-note';
   if (desktop) {
@@ -775,6 +778,48 @@ function retryImage(box) {
   box.classList.remove('ink-image-error', 'ink-image-loading');
   box.querySelectorAll('.ink-image-note').forEach((node) => node.remove());
   enhanceImages(box.closest('.block-preview') || editor);
+}
+
+// --- 文档内图片查看器（灯箱）-----------------------------------------------
+// 放大查看只复用编辑器里已经就绪的 <img>（data URL、已确认的 https 图、桌面端读回的本地图），
+// 不新增桥接调用、不写盘、不联网。入口是图片右上角的按钮：点击图片本体仍然进入编辑——
+// 那是输入模型的既有契约（「点击复杂块编辑原文」），不因查看器而改。
+let imageViewer = null;
+let imageViewerItems = [];
+
+function attachImageZoom(box) {
+  if (box.querySelector('.ink-image-zoom')) return;
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'ink-image-zoom';
+  button.tabIndex = 0;
+  button.textContent = '放大查看';
+  button.title = '放大查看图片';
+  button.setAttribute('aria-label', `放大查看图片 ${box.dataset.inkAlt || ''}`.trim());
+  box.append(button);
+}
+
+function ensureImageViewer() {
+  if (imageViewer) return imageViewer;
+  imageViewer = createImageViewer(document.body, {
+    count: () => imageViewerItems.length,
+    describe: (index) => {
+      const img = imageViewerItems[index];
+      const alt = img?.alt || '';
+      return { label: alt || `图片 ${index + 1}`, alt };
+    },
+    url: (index) => imageViewerItems[index].currentSrc || imageViewerItems[index].src,
+  });
+  return imageViewer;
+}
+
+function openImageViewer(box) {
+  // 每次打开都重新取快照：文档在查看器关闭期间可能已经重渲染，旧引用不该继续用。
+  const items = [...editor.querySelectorAll('.ink-image.ink-image-ready img')].filter((img) => img.src);
+  const start = items.findIndex((img) => box.contains(img));
+  if (start < 0) { toast('图片尚未加载完成'); return; }
+  imageViewerItems = items;
+  ensureImageViewer().open(start, { returnFocus: box.querySelector('.ink-image-zoom') || box });
 }
 
 function updateActive() {
@@ -2092,6 +2137,23 @@ async function previewPdf() {
   }
 }
 
+// 内置图片查看器：路径由主进程对话框产生，渲染层不发路径；查看器窗口只读，不影响当前文档。
+async function previewImage() {
+  if (!desktop) { toast('图片查看器目前仅在桌面版提供'); return; }
+  if (composing) { toast('请先完成输入法选词'); return; }
+  if (desktopBusy) return;
+  desktopBusy = true;
+  try {
+    const result = await desktop.previewImage();
+    if (result?.error) toast(result.error);
+    else if (result?.opened) toast(`已打开图片：${result.filename}`);
+  } catch (error) {
+    toast(friendlyError(error, '无法打开图片'));
+  } finally {
+    desktopBusy = false;
+  }
+}
+
 // Word (.docx) 导出：复用同一离线 HTML 管线（不带 PDF 专用的打印版式 CSS），仅桌面可达。
 async function exportDocx() {
   if (composing) { toast('请先完成输入法选词，再导出。'); return; }
@@ -2552,6 +2614,13 @@ editor.addEventListener('click', (event) => {
     activeId = null; editor.blur(); updateActive();
     return;
   }
+  const zoomButton = event.target.closest('.ink-image-zoom');
+  if (zoomButton && !composing) {
+    event.preventDefault();
+    const box = zoomButton.closest('.ink-image');
+    if (box) openImageViewer(box);
+    return;
+  }
   const loadButton = event.target.closest('.ink-image-load');
   if (loadButton && !composing) {
     event.preventDefault();
@@ -2578,7 +2647,7 @@ editor.addEventListener('click', (event) => {
 });
 editor.addEventListener('keydown', (event) => {
   if (event.target.closest('.task-box') && [' ', 'Enter'].includes(event.key)) { event.preventDefault(); event.stopPropagation(); event.target.click(); }
-  if (event.target.closest('.ink-image-load') && [' ', 'Enter'].includes(event.key)) { event.preventDefault(); event.stopPropagation(); event.target.click(); }
+  if (event.target.closest('.ink-image-load, .ink-image-zoom') && [' ', 'Enter'].includes(event.key)) { event.preventDefault(); event.stopPropagation(); event.target.click(); }
 });
 
 // Literal, Unicode-aware search in Markdown source. Replacements form one undo step.
@@ -2713,7 +2782,8 @@ blocks = parseBlocks(currentText);
 render();
 if (!draftAvailable) $('status').textContent = '浏览器草稿不可用，请保存 .md';
 // Public, read-only diagnostics for regression tests; no document content leaves this origin.
-window.inkstone = { getMarkdown: text, getBlocks: () => blocks.map((b) => ({ ...b })), get isComposing() { return composing; } };
+// 图片查看器的只读诊断与上面的诊断同一口径：只读状态，不含图片内容，也不提供任何写入口。
+window.inkstone = { getMarkdown: text, getBlocks: () => blocks.map((b) => ({ ...b })), get isComposing() { return composing; }, getImageViewer: () => (imageViewer ? imageViewer.state() : null) };
 // 渲染层公开入口（条目 18，供双视图等外部视图消费，不新建第二份编辑器实例）。
 // 独立命名空间 window.inkstoneView：window.inkstone 保持纯只读诊断（M2），
 // 读写入口不污染诊断契约。
@@ -2978,6 +3048,7 @@ function nativeCommand(action, payload) {
   if (action === 'exportPdf') return exportPDF();
   if (action === 'exportPdfSettings') return openPdfExportDialog();
   if (action === 'previewPdf') return previewPdf();
+  if (action === 'previewImage') return previewImage();
   if (action === 'exportDocx') return exportDocx();
   if (action === 'importDocx') return importDocx();
   if (action === 'find' || action === 'replace') { openFind(); if (action === 'replace') $('replace-input').focus(); return; }

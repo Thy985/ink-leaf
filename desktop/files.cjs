@@ -227,4 +227,6 @@ async function writeBinaryFile(filePath, data, io = fsp) {
   }
   return { filepath: filePath, filename: path.basename(filePath) };
 }
-module.exports = { MAX_BYTES, MAX_IMAGE_BYTES, ALLOWED_EXTENSIONS, EXPORT_EXTENSIONS, IMAGE_EXTENSIONS, assertSupportedPath, normalize, decode, readDocument, currentFingerprint, fingerprint, sameFingerprint, writeDocumentAtomic, readImage, writeHtmlFile, writeImageFile, writeBinaryFile };
+// sniffImageType 对外暴露：图片查看器（desktop/image-preview.cjs）按同一套魔数口径校验
+// 用户在对话框里选中的图片，避免为「再看一张图」复制第二份签名表。
+module.exports = { MAX_BYTES, MAX_IMAGE_BYTES, ALLOWED_EXTENSIONS, EXPORT_EXTENSIONS, IMAGE_EXTENSIONS, assertSupportedPath, normalize, decode, readDocument, currentFingerprint, fingerprint, sameFingerprint, writeDocumentAtomic, readImage, sniffImageType, writeHtmlFile, writeImageFile, writeBinaryFile };
