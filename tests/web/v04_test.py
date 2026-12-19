@@ -123,17 +123,21 @@ with sync_playwright() as playwright:
         cases.append("围栏代码非激活态高亮")
         print("PASS", cases[-1], flush=True)
 
+        # 2026-12-19 D1：单击保持预览，只有显式动作（这里是双击）才进原文态；
+        # 预览不再因为「块是活动块」而丢掉高亮。
         code.locator(".block-preview").click()
+        assert code.locator(".block-source").is_hidden()
+        assert code.locator(".block-preview").is_visible()
+        code.locator(".block-preview").dblclick()
         assert code.locator(".block-source").is_visible()
-        assert code.locator(".block-preview").is_hidden()
         caret(page, 0, len("```js\nconst answer = 42;"))
         page.keyboard.press("Enter")
         page.keyboard.insert_text("let extra = 7;")
-        assert code.locator(".block-preview .hljs-keyword").count() == 0
+        assert code.locator(".block-preview .hljs-keyword").count() >= 1
         blur(page)
         assert code.locator(".block-preview .hljs-keyword").count() >= 1
         assert markdown(page).startswith("```js\nconst answer = 42;\nlet extra = 7;")
-        cases.append("激活态编辑跳过高亮，失焦后补渲染")
+        cases.append("单击保持预览、双击进原文；原文态编辑不影响预览高亮")
         print("PASS", cases[-1], flush=True)
 
         raw = "```unknown\nplain <tag>\n```\n"
@@ -187,10 +191,10 @@ with sync_playwright() as playwright:
         assert page.locator("#editor .heading .setext-underline").nth(0).is_hidden()
         assert markdown(page) == raw
         page.locator("#editor .heading").nth(0).click()
-        # Block activation applies asynchronously; give it a beat before asserting visibility.
+        # 2026-12-19 D1：块级源码符号同样恒隐——活动态不再让 setext 下划线显形。
         page.wait_for_timeout(80)
-        assert page.locator("#editor .heading .setext-underline").nth(0).is_visible()
-        cases.append("Setext 标题显示、大纲与下划线激活")
+        assert page.locator("#editor .heading .setext-underline").nth(0).is_hidden()
+        cases.append("Setext 标题显示、大纲与下划线恒隐")
         print("PASS", cases[-1], flush=True)
 
         load(page, "段落\n---\n\n---\n")
@@ -272,7 +276,10 @@ with sync_playwright() as playwright:
         load(page, raw)
         blur(page)
         assert page.locator("#editor .code .block-preview pre").inner_text().strip().startswith("const x = 1;")
+        # 2026-12-19 D1：单击保持预览，显式动作（双击）才进原文态。
         page.locator("#editor .code .block-preview").click()
+        assert page.locator("#editor .code .block-source").is_hidden()
+        page.locator("#editor .code .block-preview").dblclick()
         assert page.locator("#editor .code .block-source").is_visible()
         assert markdown(page) == raw
         cases.append("缩进代码块预览、编辑与 round-trip")
