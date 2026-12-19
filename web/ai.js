@@ -6,6 +6,7 @@ import { addProposal, setProposalStatus, getProposals, clearProposals, movePropo
 import { createInlineSuggestion, INLINE_MAX_CANDIDATES, INLINE_BATCH_SIZE } from './inline-suggestion.js';
 import { folderOptions, describeScope, parseMentions } from './ai-scope.js';
 import { createDraft } from './drafts.js';
+import { iconSvg } from './icons.js';
 
 let aiProviderConfigured = false;
 // 最近一次读取到的 Provider 配置（不含 API Key），用于设置面板回填。
@@ -46,10 +47,24 @@ function setApplyMode(mode) {
 // 行内建议（阶段 L2）。候选只在内存里：spec 要求「候选数组不落库，只有采纳的那一条成为提案」。
 // 代价是 L2 期间正文没有 data-proposal 标记（那是仓库快照画的）——这是有意的，
 // 为了高亮先把候选塞进仓库，那条约束第一步就破了。
-let inlineState = null; // { actionKey, label, offsets, readonly, items: [{original, suggested}], index, anchor }
+let inlineState = null; // { actionKey, instruction?, label, offsets, readonly, items: [{original, suggested}], index, anchor }
 let inlineCard = null;
 // 选区矩形必须在发起时记下：点浮条按钮会移动焦点，事后再取 window.getSelection() 已经是空的。
 let lastSelectionRect = null;
+// 2026-12-19（D4）：面板只有一个对话流与一个 composer；mode 只是「这次把输入框里的内容发给谁」，
+// 不是六个并列页面（页面容器已删除，所有结果都留在同一个 #ai-stream 里）。
+let aiPanelMode = 'chat';
+// 自由指令的选区输入：点进浮条输入框会让选区塌缩，所以文本与偏移在弹条时就固定下来。
+let selectionToolbarText = '';
+let selectionToolbarOffsets = null;
+let selectionToolbarPinned = false;
+// 自由指令生成的提案/只读卡重新生成时仍需原始指令；提案仓库不保存扩展字段，放在本层映射里。
+const aiProposalInstructions = new Map();
+// D4 的单一对话流：所有结果都落在 #ai-stream 里滚动，各结果区自身不再滚动。
+function scrollAIToBottom() {
+  const stream = document.getElementById('ai-stream');
+  if (stream) stream.scrollTop = stream.scrollHeight;
+}
 
 const AI_ACTION_LABELS = {
   rewrite: '改写',
@@ -59,8 +74,20 @@ const AI_ACTION_LABELS = {
   logic: '检查逻辑',
 };
 
+// 统一 composer 的六种意图（快捷 chips）：只决定输入框发送给哪个既有通道，不切页面。
+// 范围、权限、上下文提示都在同一个 composer 里，发送前一眼可见。
+const AI_COMPOSER_MODES = {
+  chat: { label: '问答', chipTip: '就当前文档或所选文件夹提问', sendLabel: '发送', sendTip: '发送问题', placeholder: '就当前文档提问…（键入 @ 引用已导入文档或文件夹）', inputLabel: 'AI 问题' },
+  review: { label: '修改', chipTip: '让 AI 提出修改建议，逐条审阅后应用', sendLabel: '审阅', sendTip: '发送修改要求', placeholder: '描述你希望如何修改文档…（键入 @ 引用已导入文档或文件夹）', inputLabel: '修改要求' },
+  generate: { label: '生成', chipTip: '按参考资料生成新文档草稿，先审阅不写盘', sendLabel: '生成', sendTip: '生成草稿', placeholder: '想写什么？如「基于这些笔记整理一份读书笔记」…', inputLabel: '生成要求' },
+  organize: { label: '整理', chipTip: '整理或结构化当前文档，产出草稿或补全提案', sendLabel: '整理', sendTip: '开始整理', placeholder: '选择整理方式后发送；结构化 / 知识卡片产出草稿，章节补全产出修改提案', inputLabel: '整理要求' },
+  task: { label: '任务', chipTip: '交给 Agent 执行一步任务，只读并产出修改建议', sendLabel: '开始', sendTip: '开始任务', placeholder: '描述要让 Agent 做的事，如「找出文档里的逻辑漏洞并给出修改建议」…', inputLabel: '任务目标' },
+  analysis: { label: '分析', chipTip: '统计文档结构与生成摘要（不修改文档）', sendLabel: '分析', sendTip: '分析文档', placeholder: '点击上方「分析文档结构」或「生成摘要」…', inputLabel: '分析要求' },
+};
+const AI_COMPOSER_MODE_KEYS = ['chat', 'review', 'generate', 'organize', 'task', 'analysis'];
+
 const AI_HISTORY_LIMIT = 20;
-const AI_BUSY_BUTTONS = ['ai-send', 'ai-review-send', 'ai-analyze-btn', 'ai-summarize-btn', 'ai-gen-send', 'ai-org-send'];
+const AI_BUSY_BUTTONS = ['ai-analyze-btn', 'ai-summarize-btn'];
 const TASK_STEP_OUTCOMES = new Set(['ok', 'rejected', 'error']);
 // 理解型动作只产出回答，不提供"接受"写入，避免用解释文字覆盖原文。
 const AI_READONLY_ACTIONS = new Set(['explain', 'logic']);
@@ -87,6 +114,10 @@ export function resetAIContext(docKey) {
   aiContextVersion += 1;
   aiConversation = [];
   aiProposalSelections.clear();
+  aiProposalInstructions.clear();
+  selectionToolbarText = '';
+  selectionToolbarOffsets = null;
+  selectionToolbarPinned = false;
   clearProposals(aiDocKey);
   // 任务针对的旧文档：让它跑完只会把提案写进错误的桶，切文档即中断。
   cancelAITask('已切换文档，任务已中断');
@@ -152,6 +183,7 @@ function setAIBusy(value) {
     const button = document.getElementById(id);
     if (button) button.disabled = value;
   }
+  syncComposerSend();
 }
 
 // 多轮对话：只保留最近的往返，和历史一起发给主进程。
@@ -166,7 +198,7 @@ function addAILoading(container, text) {
   message.className = 'ai-message ai-message-assistant ai-message-loading';
   message.innerHTML = `<div class="ai-message-content">${escapeHtml(text)}</div>`;
   container.appendChild(message);
-  container.scrollTop = container.scrollHeight;
+  scrollAIToBottom();
   return message;
 }
 
@@ -188,7 +220,10 @@ export async function initAI() {
     createSelectionToolbar();
     createProviderSettingsDialog();
     updateAIUI();
-    if (typeof window.desktop?.ai?.workspace === 'function') loadChatScopeOptions();
+    // 先渲染与工作区无关的基础两组（当前文档 / 已导入文件夹）；工作区白名单异步到达后再补具体文件夹。
+  // 否则 fake/未授权环境下连「当前文档」开关都不存在，用户看不到发送范围。
+  renderScopeOptions();
+  if (typeof window.desktop?.ai?.workspace === 'function') loadChatScopeOptions();
   } catch (error) {
     console.error('AI 面板初始化失败', error);
   }
@@ -204,86 +239,39 @@ function createAIPanel() {
   panel.className = 'ai-panel';
   panel.hidden = true;
   panel.setAttribute('aria-label', 'AI 助手面板');
+  const chipHtml = AI_COMPOSER_MODE_KEYS.map((key) => {
+    const def = AI_COMPOSER_MODES[key];
+    return `<button type="button" class="ai-tab ai-chip" data-tab="${key}" aria-pressed="${key === aiPanelMode ? 'true' : 'false'}" data-tip="${escapeAttr(def.chipTip)}">${escapeHtml(def.label)}</button>`;
+  }).join('');
   panel.innerHTML = `
     <div class="ai-panel-header">
       <span class="ai-panel-title">AI 助手</span>
       <button type="button" class="agent-return-doc" hidden>返回文档</button>
-      <button type="button" class="agent-collapse" aria-label="收起面板为窄条" title="收起为窄条">›</button>
-      <button type="button" class="agent-expand" hidden aria-label="展开面板" title="展开面板">‹</button>
+      <button type="button" class="agent-collapse" data-icon="chevron-right" aria-label="收起面板为窄条" data-tip="收起面板为窄条">${iconSvg('chevron-right')}</button>
+      <button type="button" class="agent-expand" hidden data-icon="chevron-left" aria-label="展开面板" data-tip="展开面板">${iconSvg('chevron-left')}</button>
       <span class="agent-status-dot" data-state="none" role="status" aria-label="当前无任务"></span>
-      <button type="button" class="ai-panel-close" aria-label="关闭 AI 面板">×</button>
-    </div>
-    <div class="ai-panel-tabs">
-      <button type="button" class="ai-tab active" data-tab="chat">问答</button>
-      <button type="button" class="ai-tab" data-tab="generate">生成</button>
-      <button type="button" class="ai-tab" data-tab="organize">整理</button>
-      <button type="button" class="ai-tab" data-tab="review">修改审阅</button>
-      <button type="button" class="ai-tab" data-tab="task">任务</button>
-      <button type="button" class="ai-tab" data-tab="analysis">分析</button>
-    </div>
-    <div class="ai-apply-mode" role="group" aria-label="AI 修改权限模式">
-      <span class="ai-apply-mode-label" id="ai-apply-mode-label"></span>
-      <button type="button" id="ai-apply-mode-toggle" aria-pressed="false"></button>
+      <button type="button" class="ai-panel-close" data-icon="close" aria-label="关闭 AI 面板" data-tip="关闭 AI 面板">${iconSvg('close')}</button>
     </div>
     <div class="ai-panel-body">
-      <div class="ai-tab-page active" data-page="chat">
+      <div class="ai-stream" id="ai-stream">
+        <div class="ai-proposals" id="ai-review-messages"></div>
         <div class="ai-messages" id="ai-messages"></div>
-        <div class="ai-input-row ai-mention-host">
-          <div class="ai-mention-wrap">
-            <div class="ai-mention-chips" aria-label="已引用条目"></div>
-            <input type="text" id="ai-question" placeholder="就当前文档提问…（键入 @ 引用已导入文档或文件夹）" aria-label="AI 问题" aria-expanded="false">
-          </div>
-          <button type="button" id="ai-send" aria-label="发送问题">发送</button>
-        </div>
-        <div class="ai-context-notice" id="ai-context-notice">上下文：当前文档</div>
-        <div class="ai-chat-scope" id="ai-chat-scope" role="group" aria-label="问答范围"></div>
-      </div>
-      <div class="ai-tab-page" data-page="generate">
-        <div class="ai-messages" id="ai-gen-messages"></div>
-        <div class="ai-input-row">
-          <input type="text" id="ai-gen-prompt" placeholder="想写什么？如「基于这些笔记整理一份读书笔记」…" aria-label="生成要求">
-          <button type="button" id="ai-gen-send" aria-label="生成草稿">生成</button>
-        </div>
-        <div class="ai-context-notice" id="ai-gen-notice"></div>
-        <div class="ai-chat-scope" id="ai-gen-scope" role="group" aria-label="生成范围"></div>
+        <div class="ai-messages ai-task-messages" id="ai-task-messages"></div>
         <div class="ai-draft" id="ai-gen-draft" hidden></div>
-      </div>
-      <div class="ai-tab-page" data-page="organize">
-        <div class="ai-messages" id="ai-org-messages"></div>
-        <div class="ai-task-scope" role="group" aria-label="整理方式">
-          <label><input type="radio" name="ai-org-mode" value="structure" checked> 结构化整理</label>
-          <label><input type="radio" name="ai-org-mode" value="card"> 知识卡片</label>
-          <label><input type="radio" name="ai-org-mode" value="outline"> 章节补全（修改提案）</label>
-        </div>
-        <div class="ai-input-row">
-          <button type="button" id="ai-org-send" aria-label="开始整理">整理</button>
-        </div>
-        <div class="ai-context-notice" id="ai-org-notice"></div>
-        <div class="ai-chat-scope" id="ai-org-scope" role="group" aria-label="整理范围"></div>
         <div class="ai-draft" id="ai-org-draft" hidden></div>
-      </div>
-      <div class="ai-tab-page" data-page="review">
-        <div class="ai-messages" id="ai-review-messages"></div>
-        <div class="ai-input-row ai-mention-host">
-          <div class="ai-mention-wrap">
-            <div class="ai-mention-chips" aria-label="已引用条目"></div>
-            <input type="text" id="ai-instruction" placeholder="描述你希望如何修改文档…（键入 @ 引用已导入文档或文件夹）" aria-label="修改要求" aria-expanded="false">
+        <div class="ai-analysis-view" id="ai-analysis-view" hidden>
+          <div class="ai-analysis-stale" id="ai-analysis-stale" hidden>
+            <span>文档已修改，以下结果可能已过期</span>
+            <button type="button" id="ai-analysis-refresh" data-tip="按当前文档重新生成结果" aria-label="按当前文档重新生成结果">重新分析</button>
           </div>
-          <button type="button" id="ai-review-send" aria-label="发送修改要求">审阅</button>
+          <div class="ai-analysis-controls">
+            <button type="button" id="ai-analyze-btn" class="ai-analysis-btn">分析文档结构</button>
+            <button type="button" id="ai-summarize-btn" class="ai-analysis-btn">生成摘要</button>
+          </div>
+          <div class="ai-analysis-content" id="ai-analysis-content">
+            ${ANALYSIS_PLACEHOLDER}
+          </div>
         </div>
-        <div class="ai-context-notice" id="ai-review-notice">AI 将提出修改建议，不会直接修改文档</div>
-      </div>
-      <div class="ai-tab-page" data-page="task">
-        <div class="ai-messages" id="ai-task-messages"></div>
-        <div class="ai-input-row">
-          <input type="text" id="ai-task-goal" placeholder="描述要让 Agent 做的事，如「找出文档里的逻辑漏洞并给出修改建议」…" aria-label="任务目标">
-          <button type="button" id="ai-task-start" aria-label="开始任务">开始</button>
-        </div>
-        <div class="ai-task-scope" role="group" aria-label="任务范围">
-          <label><input type="checkbox" id="ai-task-scope-doc" checked> 当前文档</label>
-          <label><input type="checkbox" id="ai-task-scope-folders"> 已导入文件夹</label>
-        </div>
-        <div class="ai-context-notice">Agent 只读取所选范围、只提出修改建议，不会直接改文档；进行中可随时中断。勾选「当前文档」时，文档正文（超长只发送开头）与文件名会发送到已配置的 AI 服务；勾选「已导入文件夹」时按需检索文件夹里的 Markdown 片段</div>
         <div class="ai-task-history" id="ai-task-history-wrap" hidden>
           <div class="ai-task-history-head">
             <span class="ai-task-history-label">历史任务</span>
@@ -292,17 +280,25 @@ function createAIPanel() {
           <ul class="ai-task-history-list" id="ai-task-history"></ul>
         </div>
       </div>
-      <div class="ai-tab-page" data-page="analysis">
-        <div class="ai-analysis-stale" id="ai-analysis-stale" hidden>
-          <span>文档已修改，以下结果可能已过期</span>
-          <button type="button" id="ai-analysis-refresh">重新分析</button>
+      <div class="ai-composer" id="ai-composer" role="group" aria-label="AI 输入区">
+        <div class="ai-composer-modes" role="group" aria-label="快捷动作">${chipHtml}</div>
+        <div class="ai-task-scope ai-org-modes" id="ai-org-modes" role="group" aria-label="整理方式" hidden>
+          <label><input type="radio" name="ai-org-mode" value="structure" checked> 结构化整理</label>
+          <label><input type="radio" name="ai-org-mode" value="card"> 知识卡片</label>
+          <label><input type="radio" name="ai-org-mode" value="outline"> 章节补全（修改提案）</label>
         </div>
-        <div class="ai-analysis-controls">
-          <button type="button" id="ai-analyze-btn" class="ai-analysis-btn">分析文档结构</button>
-          <button type="button" id="ai-summarize-btn" class="ai-analysis-btn">生成摘要</button>
+        <div class="ai-input-row ai-mention-host">
+          <div class="ai-mention-wrap">
+            <div class="ai-mention-chips" aria-label="已引用条目"></div>
+            <input type="text" id="ai-task-goal" placeholder="" aria-label="输入给 AI 的内容" aria-expanded="false" autocomplete="off">
+          </div>
+          <button type="button" id="ai-task-start" data-icon="send" data-tip="发送问题" aria-label="发送问题">${iconSvg('send')}<span class="btn-label">发送</span></button>
         </div>
-        <div class="ai-analysis-content" id="ai-analysis-content">
-          ${ANALYSIS_PLACEHOLDER}
+        <div class="ai-context-notice" id="ai-context-notice">发送范围：当前文档</div>
+        <div class="ai-chat-scope" id="ai-chat-scope" role="group" aria-label="发送范围"></div>
+        <div class="ai-apply-mode" role="group" aria-label="AI 修改权限模式">
+          <span class="ai-apply-mode-label" id="ai-apply-mode-label"></span>
+          <button type="button" id="ai-apply-mode-toggle" aria-pressed="false"></button>
         </div>
       </div>
     </div>
@@ -322,42 +318,38 @@ function createAIPanel() {
   // 方案 ③：悬浮态收成窄条 / 从窄条展开；折叠状态只在渲染层（agent-panel-state.js）。
   panel.querySelector('.agent-collapse').onclick = () => setAgentCollapsed(true);
   panel.querySelector('.agent-expand').onclick = () => setAgentCollapsed(false);
-  panel.querySelector('[data-tab="chat"]').onclick = () => switchAITab('chat');
-  panel.querySelector('[data-tab="generate"]').onclick = () => switchAITab('generate');
-  panel.querySelector('[data-tab="organize"]').onclick = () => switchAITab('organize');
-  panel.querySelector('[data-tab="review"]').onclick = () => switchAITab('review');
-  panel.querySelector('[data-tab="task"]').onclick = () => switchAITab('task');
-  panel.querySelector('#ai-task-start').onclick = () => (aiTask ? cancelAITask() : startAITask());
-  panel.querySelector('#ai-task-goal').addEventListener('keydown', (e) => { if (e.key === 'Enter' && !aiTask) startAITask(); });
+  // D4：快捷 chips 只切换「这次输入框发送给哪个既有通道」，不切换页面（所有结果都在 #ai-stream）。
+  panel.querySelectorAll('.ai-tab').forEach((chip) => {
+    chip.onclick = () => switchAITab(chip.dataset.tab);
+  });
+  panel.querySelector('#ai-task-start').onclick = () => {
+    if (aiTask) cancelAITask();
+    else sendCurrentMode();
+  };
+  panel.querySelector('#ai-task-goal').addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter' || e.isComposing) return;
+    // mention picker 打开时 Enter 由它消费（同一输入上两处监听，我们注册在前必须让路）。
+    if (mentionPickers.get('ai-task-goal')?.open) return;
+    if (aiTask) return;
+    sendCurrentMode();
+  });
   // 事件流只在桌面端存在；Web/Android 的面板是空态壳，不订阅。
-  // 订阅在应用生命周期内只做一次、面板不重建，所以不留存取消订阅函数；若将来面板可销毁，这里要补。
   if (typeof window.desktop?.ai?.onTaskEvent === 'function') {
-    // 面板与控制台共用一个事件源、各自渲染：同一事件不新增监听，也不各写一份校验。
     window.desktop.ai.onTaskEvent((event) => { handleAITaskEvent(event); handleConsoleTaskEvent(event); });
   }
-  // 任务历史（条目 22）：只在桌面端存在；Web / Android 的面板是空态壳，没有 taskList。
   if (typeof window.desktop?.ai?.taskList === 'function') {
     panel.querySelector('#ai-task-search')?.addEventListener('input', () => renderTaskHistory());
     panel.querySelector('#ai-task-history')?.addEventListener('click', onTaskHistoryClick);
     if (typeof window.desktop.ai.onTaskChanged === 'function') window.desktop.ai.onTaskChanged(() => refreshTaskHistory());
     refreshTaskHistory();
   }
-  panel.querySelector('[data-tab="analysis"]').onclick = () => switchAITab('analysis');
-  // picker 监听先挂载：浮层打开时 Enter/Tab 由它消费并 stopImmediatePropagation，
-  // 不会再落到下面的发送监听上把刚落的 chip 清掉。
-  attachMentionPicker(panel.querySelector('#ai-question'));
-  attachMentionPicker(panel.querySelector('#ai-instruction'));
-  panel.querySelector('#ai-send').onclick = () => sendAIQuestion();
-  panel.querySelector('#ai-question').addEventListener('keydown', (e) => { if (e.key === 'Enter') sendAIQuestion(); });
-  panel.querySelector('#ai-review-send').onclick = () => sendAIReview();
-  panel.querySelector('#ai-instruction').addEventListener('keydown', (e) => { if (e.key === 'Enter') sendAIReview(); });
+  // picker 监听在该输入上后挂载；本监听注册在前，浮层打开时主动让路（见上面的 open 判断），
+  // 由 picker 的 Enter 落 chip 并 stopImmediatePropagation，避免把刚落的 chip 当发送清掉。
+  attachMentionPicker(panel.querySelector('#ai-task-goal'));
   // 窄条开合时把圆点状态重绘一次：状态本身只跟任务事件流，这里只对齐可见性。
   document.addEventListener('inkleaf:agent-collapsed', () => syncRailDot());
   panel.querySelector('#ai-analyze-btn').onclick = () => analyzeDocument();
   panel.querySelector('#ai-summarize-btn').onclick = () => summarizeDocument();
-  panel.querySelector('#ai-gen-send').onclick = () => sendAIGenerate();
-  panel.querySelector('#ai-gen-prompt').addEventListener('keydown', (e) => { if (e.key === 'Enter') sendAIGenerate(); });
-  panel.querySelector('#ai-org-send').onclick = () => sendAIOrganize();
   panel.querySelector('#ai-apply-mode-toggle').onclick = () => {
     setApplyMode(applyMode === 'auto' ? 'manual' : 'auto');
   };
@@ -366,7 +358,8 @@ function createAIPanel() {
     if (aiAnalysisMode === 'summary') summarizeDocument();
     else analyzeDocument();
   };
-  // 启动时 restoreAgentPanel 已先于面板建好，这里对齐一次可见性；不抢编辑器焦点。
+  // 启动时 restoreAgentPanel 已先于面板建好，这里对齐一次可见性与 composer 文案；不抢编辑器焦点。
+  switchAITab(aiPanelMode);
   syncPanelVisibility();
 }
 
@@ -375,9 +368,9 @@ function createAIPanel() {
 // 文案以实际形态为准：抽屉态下右 / 左都是全屏抽屉，按钮文字由 app.js 的 dock 同步改成「抽屉」，
 // 不再挂着「并排」；left 位按设计稿（two-modes spec §10.6）标「靠左」，不写有误导的「仅 Agent」。
 const AGENT_SWITCH_HTML = `<div class="agent-switch" role="group" aria-label="Agent 面板位置">
-  <button type="button" data-agent-value="hidden" title="仅显示文档，收起 Agent 面板" aria-pressed="true">仅文档</button>
-  <button type="button" data-agent-value="right" title="Agent 面板在右侧与文档并排；窗口较窄时自动退为浮层或抽屉" aria-pressed="false">并排</button>
-  <button type="button" data-agent-value="left" title="Agent 面板在左侧，文档在右" aria-pressed="false">靠左</button>
+  <button type="button" data-agent-value="hidden" data-tip="仅显示文档，收起 Agent 面板" aria-pressed="true">仅文档</button>
+  <button type="button" data-agent-value="right" data-tip="Agent 面板在右侧与文档并排；窗口较窄时自动退为浮层或抽屉" aria-pressed="false">并排</button>
+  <button type="button" data-agent-value="left" data-tip="Agent 面板在左侧，文档在右" aria-pressed="false">靠左</button>
 </div>`;
 export function mountAgentSwitch(container) {
   container.insertAdjacentHTML('afterbegin', AGENT_SWITCH_HTML);
@@ -393,7 +386,7 @@ export function syncPanelVisibility(focusInput = false) {
   if (!panel) return;
   const hidden = getAgentPanel() === 'hidden';
   panel.hidden = hidden;
-  const input = panel.querySelector('#ai-question');
+  const input = panel.querySelector('#ai-task-goal');
   if (!hidden && focusInput && input) input.focus({ preventScroll: true });
 }
 
@@ -410,7 +403,7 @@ export function ensureAgentPanelShell() {
     <div class="ai-panel-header">
       <span class="ai-panel-title">AI 助手</span>
       <button type="button" class="agent-return-doc" hidden>返回文档</button>
-      <button type="button" class="ai-panel-close" aria-label="关闭 AI 面板">×</button>
+      <button type="button" class="ai-panel-close" data-icon="close" aria-label="关闭 AI 面板" data-tip="关闭 AI 面板">${iconSvg('close')}</button>
     </div>
     <p class="ai-unavailable-text">AI 助手仅在 Windows 桌面版可用。当前为网页预览，不提供问答与修改建议；打开桌面版后可就当前文档问答、逐条审阅修改建议。文档内容只在发送时经你配置的服务处理。</p>`;
   panel.querySelector('.ai-panel-close').onclick = () => toggleAIPanel(false);
@@ -425,8 +418,10 @@ function createSelectionToolbar() {
   toolbar.id = 'ai-selection-toolbar';
   toolbar.className = 'ai-selection-toolbar';
   toolbar.hidden = true;
-  toolbar.setAttribute('role', 'toolbar');
-  toolbar.setAttribute('aria-label', 'AI 选区操作');
+  // D4：不再是五个固定动作按钮的浮条，而是「选区内联指令输入框 + 快捷 chips」的轻量输入层。
+  toolbar.setAttribute('role', 'dialog');
+  toolbar.setAttribute('aria-modal', 'false');
+  toolbar.setAttribute('aria-label', 'AI 选区指令');
   document.body.appendChild(toolbar);
   aiSelectionToolbar = toolbar;
 }
@@ -505,19 +500,46 @@ function documentScopeText(kind) {
     : `当前文档较长（${length} 字），将按需检索相关段落再发送`;
 }
 
+// D4：范围、上下文、权限都在同一个 composer 里；发送前只留这一处统一提示，按当前意图如实说清
+// 「这次会发什么、不会做什么」。不再有各自页面的独立 notice。
+function composerScopeText() {
+  if (aiPanelMode === 'review' || aiPanelMode === 'analysis') return documentScopeText('review');
+  if (aiPanelMode === 'task') {
+    const scope = taskScopeFromComposer();
+    const parts = [];
+    if (scope.document) parts.push('当前文档');
+    if (scope.folders) parts.push('已导入文件夹');
+    return parts.length ? parts.join('、') : '尚未选择范围';
+  }
+  const scope = selectedComposerScope();
+  if (!scope.document && !scope.folders.length) return '尚未选择范围';
+  if (!scope.folders.length) return documentScopeText('chat');
+  return describeScope(scope, aiWorkspace, aiContextLimits).replace(/^范围：/, '');
+}
+
+function composerNoticeText() {
+  const mode = aiPanelMode;
+  const scopeText = composerScopeText();
+  if (mode === 'review') return `发送范围：${scopeText}；AI 只提出修改建议，不会直接修改文档`;
+  if (mode === 'analysis') return `发送范围：${scopeText}；分析结果只显示在面板，不写入文档`;
+  if (mode === 'generate') return `发送范围：${scopeText}；生成草稿先进入待审阅区，不写入原文档`;
+  if (mode === 'organize') return `发送范围：${scopeText}；整理草稿先审阅，章节补全进入待审阅修改，不直接覆盖原文`;
+  if (mode === 'task') {
+    return `发送范围：${scopeText}；Agent 只读取所选范围、只提出修改建议，不会直接改文档，进行中可随时中断。勾选「当前文档」时，文档正文（超长只发送开头）与文件名会发送到已配置的 AI 服务；勾选「已导入文件夹」时按需检索文件夹里的 Markdown 片段`;
+  }
+  return `发送范围：${scopeText}`;
+}
+
 function refreshContextNotice() {
   const notice = document.querySelector('#ai-context-notice');
-  if (notice && aiProviderConfigured) {
-    notice.textContent = `上下文：${documentScopeText('chat')}`;
-    notice.classList.remove('ai-notice-warning');
+  if (!notice) return;
+  if (!aiProviderConfigured) {
+    notice.innerHTML = '⚠ 尚未配置 AI 服务，请先在「AI → AI 服务设置」中配置。';
+    notice.classList.add('ai-notice-warning');
+    return;
   }
-  // 审阅路径同样要在发送前如实告知范围：不能只在问答页留一行静态说明。
-  const reviewNotice = document.getElementById('ai-review-notice');
-  if (reviewNotice) {
-    reviewNotice.textContent = aiProviderConfigured
-      ? `上下文：${documentScopeText('review')}；AI 只提出修改建议，不会直接修改文档`
-      : 'AI 将提出修改建议，不会直接修改文档';
-  }
+  notice.textContent = composerNoticeText();
+  notice.classList.remove('ai-notice-warning');
 }
 
 function renderApplyModeControl() {
@@ -539,56 +561,63 @@ function renderApplyModeControl() {
 // 渲染层不发任意路径；实际读哪些文档、读多少字由主进程复核与截断。
 let aiWorkspace = null;
 
-function selectedChatScope() {
-  return selectedScope('ai-chat-scope-doc', 'ai-chat-scope-folder');
+// D4：范围只有一套控件，放在 composer 里（当前文档 + 已导入文件夹 + 具体文件夹多选）。
+// 选项只来自已导入文件夹白名单（ai.workspace()），渲染层不发任意路径；读哪些、读多少字由主进程复核。
+function selectedFolderRoots() {
+  return Array.from(document.querySelectorAll('.ai-chat-scope-folder:checked')).map((el) => el.value);
 }
 
-// 通用范围读取：当前文档开关 + 勾选的已导入文件夹标识。三个页面（问答 / 生成 / 整理）
-// 共用同一形状，选项只来自 aiWorkspace 白名单，渲染层不发任意路径。
-function selectedScope(docId, folderClass) {
-  const current = document.getElementById(docId)?.checked !== false;
-  const folders = Array.from(document.querySelectorAll(`.${folderClass}:checked`)).map((el) => el.value);
+function selectedComposerScope() {
+  const current = document.getElementById('ai-chat-scope-doc')?.checked !== false;
+  const master = document.getElementById('ai-chat-scope-folders')?.checked === true;
+  let folders = selectedFolderRoots();
+  // 勾了「已导入文件夹」但没单独挑：等于全选白名单里的已导入文件夹。
+  if (!folders.length && master) folders = folderOptions(aiWorkspace).map((option) => option.root);
   return { document: current, folders };
 }
 
-function refreshChatScopeNotice() {
-  const notice = document.getElementById('ai-context-notice');
-  if (!notice) return;
-  notice.textContent = describeScope(selectedChatScope(), aiWorkspace, aiContextLimits);
+function taskScopeFromComposer() {
+  const docOn = document.getElementById('ai-chat-scope-doc')?.checked !== false;
+  const master = document.getElementById('ai-chat-scope-folders')?.checked === true;
+  return { document: docOn, folders: master || selectedFolderRoots().length > 0 };
 }
 
-// 把已导入文件夹选项渲染进指定范围组；notice 文案随勾选实时刷新。
-function renderScopeOptions(wrap, { docId, folderClass, noticeId, getScope }) {
+function renderScopeOptions() {
+  const wrap = document.getElementById('ai-chat-scope');
+  if (!wrap) return;
   wrap.replaceChildren();
   const docLabel = document.createElement('label');
-  docLabel.innerHTML = `<input type="checkbox" id="${docId}" checked> 当前文档`;
-  wrap.append(docLabel);
+  docLabel.innerHTML = '<input type="checkbox" id="ai-chat-scope-doc" checked> 当前文档';
+  const folderLabel = document.createElement('label');
+  folderLabel.innerHTML = '<input type="checkbox" id="ai-chat-scope-folders"> 已导入文件夹';
+  const list = document.createElement('span');
+  list.className = 'ai-scope-folders';
   for (const option of folderOptions(aiWorkspace)) {
     const label = document.createElement('label');
-    label.innerHTML = `<input type="checkbox" class="${folderClass}" value="${escapeAttr(option.root)}"> ${escapeHtml(option.name)}`;
-    wrap.append(label);
+    label.innerHTML = `<input type="checkbox" class="ai-chat-scope-folder" value="${escapeAttr(option.root)}"> ${escapeHtml(option.name)}`;
+    list.append(label);
   }
-  const refresh = () => {
-    const notice = document.getElementById(noticeId);
-    if (notice) notice.textContent = describeScope(getScope(), aiWorkspace, aiContextLimits);
+  wrap.append(docLabel, folderLabel, list);
+  wrap.onchange = (event) => {
+    const target = event.target;
+    const master = document.getElementById('ai-chat-scope-folders');
+    const boxes = Array.from(wrap.querySelectorAll('.ai-chat-scope-folder'));
+    if (target?.id === 'ai-chat-scope-folders' && master) {
+      boxes.forEach((box) => { box.checked = master.checked; });
+    } else if (target?.classList?.contains('ai-chat-scope-folder') && master) {
+      master.checked = boxes.some((box) => box.checked);
+    }
+    refreshContextNotice();
   };
-  wrap.addEventListener('change', refresh);
-  refresh();
+  refreshContextNotice();
 }
 
 async function loadChatScopeOptions() {
-  const wrap = document.getElementById('ai-chat-scope');
-  if (!wrap) return;
   try {
     const result = await window.desktop?.ai?.workspace?.();
     aiWorkspace = result?.workspace || null;
   } catch { aiWorkspace = null; }
-  renderScopeOptions(wrap, { docId: 'ai-chat-scope-doc', folderClass: 'ai-chat-scope-folder', noticeId: 'ai-context-notice', getScope: selectedChatScope });
-  // 生成 / 整理页共用同一份白名单选项，不必再请求一次工作区索引。
-  const genWrap = document.getElementById('ai-gen-scope');
-  if (genWrap) renderScopeOptions(genWrap, { docId: 'ai-gen-scope-doc', folderClass: 'ai-gen-scope-folder', noticeId: 'ai-gen-notice', getScope: () => selectedScope('ai-gen-scope-doc', 'ai-gen-scope-folder') });
-  const orgWrap = document.getElementById('ai-org-scope');
-  if (orgWrap) renderScopeOptions(orgWrap, { docId: 'ai-org-scope-doc', folderClass: 'ai-org-scope-folder', noticeId: 'ai-org-notice', getScope: () => selectedScope('ai-org-scope-doc', 'ai-org-scope-folder') });
+  renderScopeOptions();
 }
 
 // --- @ 提及候选浮层（条目 26 遗留接线）---------------------------------------------
@@ -791,13 +820,7 @@ function clearMentionsFor(input) {
 }
 
 function updateAIUI() {
-  const panel = document.getElementById('ai-panel');
-  const notice = panel.querySelector('#ai-context-notice');
-  if (notice && !aiProviderConfigured) {
-    notice.innerHTML = '⚠ 尚未配置 AI 服务，请先在「AI → AI 服务设置」中配置。';
-    notice.classList.add('ai-notice-warning');
-    return;
-  }
+  renderApplyModeControl();
   refreshContextNotice();
 }
 
@@ -809,11 +832,77 @@ export function toggleAIPanel(force) {
   syncPanelVisibility(true);
 }
 
-function switchAITab(tab) {
+// 发送按钮是 composer 唯一的主按钮，按意图切换图标 / 文案 / 提示；图标按钮在桌面端只显图标，
+// 文字仍在 .btn-label 里（触屏/窄屏由 WP3 的全局规则显示文字；桌面端的 textContent 仍可读）。
+function setComposerSendButton(icon, label, tip) {
+  const button = document.getElementById('ai-task-start');
+  if (!button) return;
+  button.innerHTML = `${iconSvg(icon)}<span class="btn-label">${escapeHtml(label)}</span>`;
+  button.dataset.icon = icon;
+  button.dataset.tip = tip;
+  button.setAttribute('aria-label', tip);
+  button.removeAttribute('title');
+}
+
+function syncComposerSend() {
+  const button = document.getElementById('ai-task-start');
+  if (!button) return;
+  button.dataset.mode = aiPanelMode;
+  if (aiTask) {
+    setComposerSendButton('stop', '中断', '中断任务');
+    button.disabled = false;
+    button.dataset.running = 'true';
+    return;
+  }
+  const def = AI_COMPOSER_MODES[aiPanelMode] || AI_COMPOSER_MODES.chat;
+  setComposerSendButton('send', def.sendLabel, def.sendTip);
+  // 其它 AI 往返在途时主按钮不置灰：点击由 sendCurrentMode 的 aiBusy 闸门挡下（保持原有互斥语义），
+  // 任务运行中它才是「中断」且始终可点。
+  button.disabled = false;
+  button.dataset.running = 'false';
+}
+
+function updateComposerModeUI() {
   const panel = document.getElementById('ai-panel');
   if (!panel) return;
-  panel.querySelectorAll('.ai-tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === tab));
-  panel.querySelectorAll('.ai-tab-page').forEach((p) => p.classList.toggle('active', p.dataset.page === tab));
+  const def = AI_COMPOSER_MODES[aiPanelMode] || AI_COMPOSER_MODES.chat;
+  panel.querySelectorAll('.ai-tab').forEach((chip) => {
+    const on = chip.dataset.tab === aiPanelMode;
+    chip.classList.toggle('active', on);
+    chip.setAttribute('aria-pressed', String(on));
+  });
+  const input = document.getElementById('ai-task-goal');
+  if (input) {
+    input.placeholder = def.placeholder;
+    input.setAttribute('aria-label', def.inputLabel);
+  }
+  // 分析结果块与整理方式选项随当前意图显隐；其它结果都留在同一个流里，不切页面。
+  const analysisView = document.getElementById('ai-analysis-view');
+  if (analysisView) analysisView.hidden = aiPanelMode !== 'analysis';
+  const orgModes = document.getElementById('ai-org-modes');
+  if (orgModes) orgModes.hidden = aiPanelMode !== 'organize';
+  // 审阅 / 分析固定读整篇当前文档，不显示可误导的范围开关。
+  const scope = document.getElementById('ai-chat-scope');
+  if (scope) scope.hidden = aiPanelMode === 'review' || aiPanelMode === 'analysis';
+  syncComposerSend();
+}
+
+function switchAITab(tab) {
+  if (!Object.prototype.hasOwnProperty.call(AI_COMPOSER_MODES, tab)) tab = 'chat';
+  aiPanelMode = tab;
+  updateComposerModeUI();
+  refreshContextNotice();
+}
+
+function sendCurrentMode() {
+  if (aiTask) { cancelAITask(); return; }
+  if (aiBusy) return;
+  if (aiPanelMode === 'review') sendAIReview();
+  else if (aiPanelMode === 'generate') sendAIGenerate();
+  else if (aiPanelMode === 'organize') sendAIOrganize();
+  else if (aiPanelMode === 'task') startAITask();
+  else if (aiPanelMode === 'analysis') analyzeDocument();
+  else sendAIQuestion();
 }
 
 function getSelectionText() {
@@ -821,30 +910,69 @@ function getSelectionText() {
   return selection ? selection.toString().trim() : '';
 }
 
+// D4：高频快捷 chips 只保留 3 个；其余动作仍在原生菜单（aiRewrite / aiExpand / aiLogic 等）
+// 与后端既有白名单里，不再在选区旁并列 5 个固定按钮。
+function quickSelectionActions() {
+  const wanted = ['rewrite', 'condense', 'explain'];
+  return wanted.map((key) => {
+    const found = Array.isArray(aiActions) ? aiActions.find((a) => a && a.key === key) : null;
+    const label = found?.label || AI_ACTION_LABELS[key];
+    const description = found?.description || `对所选文字执行「${AI_ACTION_LABELS[key]}」（不发送整篇文档）`;
+    return { key, label, description };
+  });
+}
+
 function showSelectionToolbar(x, y) {
   if (!aiSelectionToolbar || !isAIAvailable()) return;
   const selection = getSelectionText();
   if (!selection) { hideSelectionToolbar(); return; }
+  // 点进浮条输入框会让选区塌缩；在弹条时把文本与偏移固定下来，标签/发送都用这份快照。
+  selectionToolbarText = selection;
+  selectionToolbarOffsets = normalizeOffsets(window.inkstoneGetSelection?.());
   if (!aiProviderConfigured) {
     aiSelectionToolbar.innerHTML = '<span class="ai-toolbar-hint">配置 AI 服务后可用</span>';
   } else {
-    aiSelectionToolbar.innerHTML = aiActions.map((a) =>
-      `<button type="button" data-action="${a.key}" title="${a.description || ''}">${a.label}</button>`
+    const chips = quickSelectionActions().map((a) =>
+      `<button type="button" class="ai-sel-chip" data-action="${escapeAttr(a.key)}" data-tip="${escapeAttr(a.description)}">${escapeHtml(a.label)}</button>`
     ).join('');
+    aiSelectionToolbar.innerHTML = `
+      <div class="ai-sel-prompt">
+        <input type="text" id="ai-selection-instruction" placeholder="对所选文字说点什么…" aria-label="对所选文字的指令" autocomplete="off">
+        <button type="button" id="ai-selection-send" data-tip="发送指令（Enter）" aria-label="发送指令">${iconSvg('send')}<span class="btn-label">发送</span></button>
+      </div>
+      <div class="ai-sel-chips" role="group" aria-label="快捷动作">${chips}</div>
+      <div class="ai-sel-scope" id="ai-selection-scope">本次发送：所选文字 ${selection.length} 字（不发送整篇文档）</div>`;
+    const input = aiSelectionToolbar.querySelector('#ai-selection-instruction');
+    const submit = () => {
+      const instruction = input.value.trim();
+      if (!instruction) { toast('请输入要对所选文字执行的指令'); input.focus(); return; }
+      runAIInstruction(instruction, selectionToolbarText || selection, selectionToolbarOffsets || window.inkstoneGetSelection?.());
+    };
+    aiSelectionToolbar.querySelector('#ai-selection-send').onclick = submit;
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter' && !event.isComposing) { event.preventDefault(); event.stopPropagation(); submit(); }
+      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); hideSelectionToolbar(); }
+    });
     aiSelectionToolbar.querySelectorAll('button[data-action]').forEach((btn) => {
-      btn.onclick = () => runAISelection(btn.dataset.action, selection);
+      btn.onclick = () => runAISelection(btn.dataset.action, selectionToolbarText || selection, selectionToolbarOffsets || undefined);
     });
   }
-  // 浮条是 position:fixed，坐标必须是视口坐标。旧实现传的是 rect.bottom + scrollY：
-  // 编辑器内部的滚动不改变 window.scrollY，所以短文档上恰好一直是对的，一旦真出现窗口滚动就整体偏移。
-  // 同时把两端夹进视口——选区在容器底部时浮条会整条落到视口外，等于按钮点不到。
-  const HALF = 140; // 浮条大致半宽，用来避免右端越界
-  aiSelectionToolbar.style.left = `${Math.max(8, Math.min(x - HALF, window.innerWidth - HALF * 2 - 8))}px`;
-  aiSelectionToolbar.style.top = `${Math.max(8, Math.min(y + 8, window.innerHeight - 44))}px`;
+  // 浮层是 position:fixed，坐标必须是视口坐标；先显形再按真实尺寸夹进视口，下方放不下就翻到选区上方。
   aiSelectionToolbar.hidden = false;
+  const width = aiSelectionToolbar.offsetWidth || 320;
+  const height = aiSelectionToolbar.offsetHeight || 96;
+  const left = Math.max(8, Math.min(x - width / 2, window.innerWidth - width - 8));
+  // 选区锚点可能落在滚动容器里、贴近甚至超出视口边缘：先把纵坐标夹回视口，再决定放下方还是上方。
+  const anchorY = Math.max(8, Math.min(y, window.innerHeight - 8));
+  let top = anchorY + 8;
+  if (top + height > window.innerHeight - 8) top = anchorY - height - 8;
+  top = Math.max(8, Math.min(top, Math.max(8, window.innerHeight - height - 8)));
+  aiSelectionToolbar.style.left = `${left}px`;
+  aiSelectionToolbar.style.top = `${top}px`;
 }
 
 function hideSelectionToolbar() {
+  selectionToolbarPinned = false;
   if (aiSelectionToolbar) aiSelectionToolbar.hidden = true;
 }
 
@@ -924,6 +1052,69 @@ function selectionScopeNotice(selection, callCount) {
   return callCount > 1
     ? `${base}；并发 ${callCount} 次请求生成 ${callCount} 个候选，候选不会写入文档`
     : `${base}；1 次请求`;
+}
+
+// D4：选区自由指令。为不改桥接白名单，复用既有的 ai:review 通道，但 document 只装
+// 所选文字（不发送整篇文档）；指令作为 review 的 instruction 发送。返回 items 就当作
+// 整段选区的修改候选，返回 text 就当作只读回答。范围告知与请求次数在发起前如实展示。
+async function runAIInstruction(instruction, selectionText, existingOffsets, options = {}) {
+  const text = String(instruction || '').trim();
+  const selection = String(selectionText || '');
+  if (!text) { toast('请输入要对所选文字执行的指令'); return; }
+  if (aiBusy) return;
+  if (!aiProviderConfigured) {
+    toast('请先在「AI → AI 服务设置」中配置 AI 服务');
+    return;
+  }
+  const offsets = normalizeOffsets(existingOffsets || window.inkstoneGetSelection?.());
+  const anchor = inlineAnchor();
+  const append = Boolean(options.append) && inlineState?.actionKey === 'instruct';
+  const shortInstruction = text.length > 24 ? `${text.slice(0, 24)}…` : text;
+  const notice = `本次发送：所选文字 ${selection.length} 字 + 指令「${shortInstruction}」（不发送整篇文档）；1 次请求`;
+  const label = text.length > 12 ? `${text.slice(0, 12)}…` : text;
+  setAIBusy(true);
+  hideSelectionToolbar();
+  const version = aiContextVersion;
+  if (!append) {
+    inlineState = { actionKey: 'instruct', instruction: text, label, offsets, readonly: false, items: [], index: 0, anchor, notice };
+  } else {
+    inlineState.notice = notice;
+  }
+  renderInlineLoading(notice);
+  try {
+    const result = await window.desktop.ai.review(text, { text: selection, filename: getFilename() });
+    if (version !== aiContextVersion) return;
+    if (!result?.ok) throw new Error(result?.message || 'AI 操作失败');
+    const review = result.review || {};
+    const items = [];
+    if (Array.isArray(review.items)) {
+      for (const item of review.items) {
+        if (item && typeof item.suggested === 'string' && item.suggested.trim()) {
+          // 自由指令针对整段选区：原文统一记成整段，采纳时整段替换，不去猜模型给出的局部位置。
+          items.push({ original: selection, suggested: item.suggested, proposalId: '' });
+        }
+      }
+    }
+    if (items.length) {
+      inlineState.label = label;
+      inlineState.readonly = false;
+      inlineState.items = append ? [...inlineState.items, ...items].slice(-INLINE_MAX_CANDIDATES) : items.slice(-INLINE_MAX_CANDIDATES);
+      inlineState.index = inlineState.items.length - 1;
+      renderInline();
+      return;
+    }
+    if (typeof review.text === 'string' && review.text.trim()) {
+      inlineState = { actionKey: 'instruct', instruction: text, label, offsets, readonly: true, items: [{ original: selection, suggested: review.text }], index: 0, anchor, notice };
+      renderInline();
+      return;
+    }
+    throw new Error('AI 操作失败：没有返回可用结果');
+  } catch (error) {
+    toast(friendlyError(error, 'AI 操作失败'));
+    dismissInline();
+  } finally {
+    setAIBusy(false);
+  }
 }
 
 function inlineProposalId() {
@@ -1015,6 +1206,7 @@ function acceptInline() {
     suggested: item.suggested,
     createdAt: new Date().toISOString(),
   };
+  const instruction = inlineState.instruction || '';
   inlineState = null;
   inlineCard?.hide();
   try {
@@ -1024,6 +1216,7 @@ function acceptInline() {
     return;
   }
   if (offsets) aiProposalSelections.set(proposal.id, offsets);
+  if (instruction) aiProposalInstructions.set(proposal.id, instruction);
   acceptAIProposal(proposal);
 }
 
@@ -1031,6 +1224,11 @@ function regenerateInline() {
   if (!inlineState) return;
   const item = currentInlineItem();
   if (!item) return;
+  // 自由指令走同一个选区指令路径；固定动作走既有选区批量候选。
+  if (inlineState.actionKey === 'instruct' && inlineState.instruction) {
+    runAIInstruction(inlineState.instruction, item.original, inlineState.offsets, { append: !inlineState.readonly });
+    return;
+  }
   // 只读动作重新生成是「换掉这条回答」；改写类是「追加一版」，可回看。
   runAISelection(inlineState.actionKey, item.original, inlineState.offsets, { append: !inlineState.readonly });
 }
@@ -1043,10 +1241,14 @@ function openInlineInPanel() {
   inlineState = null;
   inlineCard?.hide();
   if (state.readonly) {
+    const readonlyId = item.proposalId || inlineProposalId();
+    if (state.offsets) aiProposalSelections.set(readonlyId, state.offsets);
+    if (state.instruction) aiProposalInstructions.set(readonlyId, state.instruction);
     showAIProposal({
-      id: item.proposalId || inlineProposalId(),
+      id: readonlyId,
       action: state.label,
       actionKey: state.actionKey,
+      instruction: state.instruction || '',
       originalText: item.original,
       suggestedText: item.suggested,
       createdAt: new Date().toISOString(),
@@ -1065,6 +1267,7 @@ function openInlineInPanel() {
   };
   addProposal(aiDocKey, proposal);
   if (offsets) aiProposalSelections.set(proposal.id, offsets);
+  if (state.instruction) aiProposalInstructions.set(proposal.id, state.instruction);
   toggleAIPanel(true);
   switchAITab('review');
   // 卡片要等下一次渲染才存在，直接 focusProposal 会找不到。
@@ -1078,7 +1281,7 @@ function escalateInline() {
   const item = currentInlineItem();
   if (!inlineState || !item) return;
   const state = inlineState;
-  const goal = `${state.label}：${item.original}`;
+  const goal = `${state.instruction || state.label}：${item.original}`;
   inlineState = null;
   inlineCard?.hide();
   escalateToTask(goal, { document: true, folders: false });
@@ -1135,12 +1338,16 @@ function showAIProposal(proposal) {
       <button type="button" class="ai-dismiss" data-id="${proposal.id}">关闭</button>
     </div>`;
   container.appendChild(card);
-  container.scrollTop = container.scrollHeight;
+  scrollAIToBottom();
   card.querySelector('.ai-dismiss').onclick = () => {
     aiProposalSelections.delete(proposal.id);
     card.remove();
   };
-  card.querySelector('.ai-regenerate').onclick = () => runAISelection(proposal.actionKey || 'rewrite', proposal.originalText, aiProposalSelections.get(proposal.id));
+  card.querySelector('.ai-regenerate').onclick = () => {
+    const instruction = proposal.instruction || aiProposalInstructions.get(proposal.id);
+    if (instruction) runAIInstruction(instruction, proposal.originalText, aiProposalSelections.get(proposal.id));
+    else runAISelection(proposal.actionKey || 'rewrite', proposal.originalText, aiProposalSelections.get(proposal.id));
+  };
 }
 
 // 面板里的变更块从仓库快照重建：带 data-proposal 的卡归仓库管，只读卡与审阅评论不在这里。
@@ -1172,7 +1379,7 @@ function renderProposalCards() {
       existing.delete(id);
     }
   }
-  if (added) container.scrollTop = container.scrollHeight;
+  if (added) scrollAIToBottom();
 }
 
 function buildProposalCard(proposal) {
@@ -1201,6 +1408,8 @@ function buildProposalCard(proposal) {
   card.querySelector('.ai-reject').onclick = () => rejectAIProposal(proposal.id);
   const regenerate = card.querySelector('.ai-regenerate');
   if (regenerate) regenerate.onclick = () => {
+    const instruction = aiProposalInstructions.get(proposal.id);
+    if (instruction) { runAIInstruction(instruction, proposal.original.text, aiProposalSelections.get(proposal.id)); return; }
     if (proposal.source === 'review') { runAISelection('rewrite', proposal.original.text); return; }
     runAISelection(proposal.actionKey || 'rewrite', proposal.original.text, aiProposalSelections.get(proposal.id));
   };
@@ -1329,13 +1538,18 @@ function rejectAIProposal(id) {
 }
 
 async function sendAIQuestion() {
-  const input = document.getElementById('ai-question');
+  const input = document.getElementById('ai-task-goal');
   const raw = input?.value.trim() || '';
   const suffix = mentionSuffixFor(input);
   const question = [raw, suffix].filter(Boolean).join(' ');
   if (!raw || aiBusy) return;
   if (!aiProviderConfigured) {
     toast('请先配置 AI 服务');
+    return;
+  }
+  const scope = selectedComposerScope();
+  if (!scope.document && !scope.folders.length) {
+    toast('请至少选择一个发送范围');
     return;
   }
   setAIBusy(true);
@@ -1346,7 +1560,6 @@ async function sendAIQuestion() {
   const pending = addAILoading(container, '正在结合文档思考…');
   const version = aiContextVersion;
   try {
-    const scope = selectedChatScope();
     const document = scope.document ? { text: getText(), filename: getFilename() } : null;
     // 勾选了文件夹 → 走多文档问答通道；否则维持既有单文档问答。范围只传意图，路径由主进程复核。
     const result = scope.folders.length
@@ -1370,7 +1583,7 @@ async function sendAIQuestion() {
 }
 
 async function sendAIReview() {
-  const input = document.getElementById('ai-instruction');
+  const input = document.getElementById('ai-task-goal');
   const raw = input?.value.trim() || '';
   const suffix = mentionSuffixFor(input);
   const instruction = [raw, suffix].filter(Boolean).join(' ');
@@ -1483,18 +1696,21 @@ function discardDraft(wrap, which) {
 
 // 功能 8：基于所选参考资料生成新文档草稿。结果先进审阅卡，不自动写盘。
 async function sendAIGenerate() {
-  const input = document.getElementById('ai-gen-prompt');
+  const input = document.getElementById('ai-task-goal');
   const prompt = input?.value.trim();
   if (!prompt || aiBusy) return;
   if (!aiProviderConfigured) { toast('请先配置 AI 服务'); return; }
+  const scope = selectedComposerScope();
+  if (!scope.document && !scope.folders.length) { toast('请至少选择一个发送范围'); return; }
   setAIBusy(true);
-  const container = document.getElementById('ai-gen-messages');
+  // D4：生成也进入同一个对话流，不再有独立的生成页消息区。
+  const container = document.getElementById('ai-messages');
   addAIMessage(container, 'user', prompt);
   input.value = '';
+  clearMentionsFor(input);
   const pending = addAILoading(container, '正在生成草稿…');
   const version = aiContextVersion;
   try {
-    const scope = selectedScope('ai-gen-scope-doc', 'ai-gen-scope-folder');
     const currentDoc = scope.document ? { text: getText(), filename: getFilename() } : null;
     const result = await window.desktop.ai.generate(prompt, scope, currentDoc);
     if (version !== aiContextVersion) return;
@@ -1525,19 +1741,21 @@ async function sendAIOrganize() {
   if (aiBusy) return;
   if (!aiProviderConfigured) { toast('请先配置 AI 服务'); return; }
   const mode = document.querySelector('input[name="ai-org-mode"]:checked')?.value || 'structure';
+  const scope = selectedComposerScope();
+  if (!scope.document && !scope.folders.length) { toast('请至少选择一个发送范围'); return; }
   setAIBusy(true);
-  const container = document.getElementById('ai-org-messages');
+  const container = document.getElementById('ai-messages');
   const pending = addAILoading(container, '正在整理…');
   const version = aiContextVersion;
   try {
-    const scope = selectedScope('ai-org-scope-doc', 'ai-org-scope-folder');
     const currentDoc = scope.document ? { text: getText(), filename: getFilename() } : null;
     const result = await window.desktop.ai.organize(mode, scope, currentDoc);
     if (version !== aiContextVersion) return;
     if (!result.ok) throw new Error(result.message || 'AI 整理失败');
     if (mode === 'outline') {
       const items = Array.isArray(result.items) ? result.items : [];
-      if (items.length) renderReviewItems(container, items, { source: 'review', labelPrefix: '整理建议' });
+      // 章节补全进提案仓库，卡片统一渲染在同一个流里的待审阅区。
+      if (items.length) renderReviewItems(document.getElementById('ai-review-messages'), items, { source: 'review', labelPrefix: '整理建议' });
       else addAIMessage(container, 'assistant', '这次没有提出章节补充建议。');
     } else {
       if (!result.draft) throw new Error('AI 未返回可整理的内容');
@@ -1650,7 +1868,7 @@ function addAIMessage(container, role, text) {
   else content.textContent = text;
   msg.appendChild(content);
   container.appendChild(msg);
-  container.scrollTop = container.scrollHeight;
+  scrollAIToBottom();
   return msg;
 }
 
@@ -1767,7 +1985,7 @@ function addAINotice(container, text) {
   note.className = 'ai-message ai-message-notice';
   note.innerHTML = `<div class="ai-message-content">⚠ ${escapeHtml(text)}</div>`;
   container.appendChild(note);
-  container.scrollTop = container.scrollHeight;
+  scrollAIToBottom();
 }
 
 // 多文档回答的来源引用。只有带 folder + path 的条目给一键打开；
@@ -1798,7 +2016,7 @@ function addAIReferences(container, references) {
   }
   wrap.append(list);
   container.appendChild(wrap);
-  container.scrollTop = container.scrollHeight;
+  scrollAIToBottom();
 }
 
 // 工具名到用户可读文案的映射。未列出的名字说明模型调用了不存在的工具，
@@ -1837,22 +2055,19 @@ function addTrace(container, trace, truncated) {
   }
   details.appendChild(list);
   container.appendChild(details);
-  container.scrollTop = container.scrollHeight;
+  scrollAIToBottom();
 }
 
 // --- 任务运行时（17C）-------------------------------------------------------------------
 // 运行中：等待计数 → 逐步轨迹 → 成果。事件按 taskId + 文档版本双重校验，串台直接丢弃。
 
 function setTaskRunning(running) {
-  const button = document.getElementById('ai-task-start');
   const input = document.getElementById('ai-task-goal');
-  if (button) {
-    button.textContent = running ? '中断' : '开始';
-    button.setAttribute('aria-label', running ? '中断任务' : '开始任务');
-  }
   if (input) input.disabled = running;
   // 任务进行中其它 AI 按钮一并禁用：同一时间只允许一个模型往返。
+  // 发送按钮本身保持可点——运行中它就是「中断」，由 syncComposerSend 统一图标/文案/提示。
   setAIBusy(running);
+  syncComposerSend();
 }
 
 // 窄条圆点状态：状态只从既有任务事件流推导；sync 只写 DOM 属性，不发任何桥接调用。
@@ -1901,10 +2116,7 @@ async function startAITask() {
     toast('请先配置 AI 服务');
     return;
   }
-  const scope = {
-    document: !!document.getElementById('ai-task-scope-doc')?.checked,
-    folders: !!document.getElementById('ai-task-scope-folders')?.checked,
-  };
+  const scope = taskScopeFromComposer();
   if (!scope.document && !scope.folders) {
     toast('请至少选择一个任务范围');
     return;
@@ -1919,13 +2131,14 @@ async function startAITask() {
   const container = document.getElementById('ai-task-messages');
   addAIMessage(container, 'user', goal);
   input.value = '';
+  clearMentionsFor(input);
   const run = document.createElement('div');
   run.className = 'ai-task-run';
   run.dataset.state = 'running';
   run.innerHTML = '<div class="ai-task-head"><span class="ai-task-status" id="ai-task-status">已等待 0 秒</span><span class="ai-task-steps" id="ai-task-steps"></span></div>'
     + '<ol class="ai-trace-list ai-task-trace" id="ai-task-trace"></ol><div class="ai-task-text ai-message-content" id="ai-task-text"></div>';
   container.appendChild(run);
-  container.scrollTop = container.scrollHeight;
+  scrollAIToBottom();
   const startedAt = Date.now();
   setRailStatus('running');
   const waitingEl = run.querySelector('#ai-task-status');
@@ -1956,7 +2169,7 @@ function finishAITaskUI(task, state, status, text) {
   if (statusEl) statusEl.textContent = status;
   const textEl = run.querySelector('#ai-task-text');
   if (textEl && text) textEl.innerHTML = escapeHtml(text).replace(/\n/g, '<br>');
-  run.closest('.ai-messages').scrollTop = run.closest('.ai-messages').scrollHeight;
+  scrollAIToBottom();
   // 主进程在发终态事件前已经落盘，这里刷新拿到的就是终态；用户主动中断的
   // 情况可能还停在 running，随后的 ai:task:changed 会再刷一次。
   refreshTaskHistory();
@@ -1989,10 +2202,11 @@ export function escalateToTask(goal, scope) {
     document: scope?.document !== false,
     folders: scope?.folders === true,
   };
-  const docBox = document.getElementById('ai-task-scope-doc');
-  const folderBox = document.getElementById('ai-task-scope-folders');
+  const docBox = document.getElementById('ai-chat-scope-doc');
+  const folderBox = document.getElementById('ai-chat-scope-folders');
   if (docBox) docBox.checked = nextScope.document;
   if (folderBox) folderBox.checked = nextScope.folders;
+  refreshContextNotice();
   const goalInput = document.getElementById('ai-task-goal');
   if (goalInput) goalInput.value = trimmed;
   switchAITab('task');
@@ -2073,7 +2287,7 @@ function taskHistoryItem(task) {
       <button type="button" data-task-action="delete">删除</button>`;
   return `<li class="ai-task-history-item" data-task-id="${escapeAttr(task.id)}" data-status="${escapeAttr(task.status)}">
     <div class="ai-task-history-row">
-      <span class="ai-task-history-title" title="${escapeAttr(task.documentPath ? `${task.goal}\n${task.documentPath}` : task.goal)}">${escapeHtml(task.title)}</span>
+      <span class="ai-task-history-title" data-tip="${escapeAttr(task.documentPath ? `${task.goal}\n${task.documentPath}` : task.goal)}">${escapeHtml(task.title)}</span>
       <span class="ai-task-history-meta">${meta}</span>
     </div>
     <div class="ai-task-history-actions">${actions}</div>
@@ -2260,10 +2474,13 @@ function applyDocDrawer() {
   const button = document.getElementById('doc-drawer-collapse');
   if (button) {
     const label = docDrawer.collapsed ? '展开文档侧页' : '收起文档侧页';
-    // 收起态窄条只放一个竖排箭头：展开的指向与收起相反，不能两态共用一个字符。
-    button.textContent = docDrawer.collapsed ? '‹' : '›';
-    button.title = label;
+    const icon = docDrawer.collapsed ? 'chevron-left' : 'chevron-right';
+    // D7：图标按钮 + 统一浮层提示（data-tip 与 aria-label 同源），不写原生 title，也不再塞文字箭头。
+    button.innerHTML = iconSvg(icon);
+    button.dataset.icon = icon;
+    button.dataset.tip = label;
     button.setAttribute('aria-label', label);
+    button.removeAttribute('title');
     button.setAttribute('aria-expanded', String(!docDrawer.collapsed));
   }
   syncDocDrawerTitle();
@@ -2460,11 +2677,11 @@ function renderConsoleRail() {
   const rail = document.getElementById('console-rail');
   if (!rail) return;
   if (!taskHistoryAvailable()) {
-    rail.innerHTML = '<p class="console-empty">任务控制台仅在桌面版可用。桌面版可在 AI 面板的「任务」tab 发起任务。</p>';
+    rail.innerHTML = '<p class="console-empty">任务控制台仅在桌面版可用。桌面版可在 AI 面板选择「任务」快捷动作发起任务。</p>';
     return;
   }
   if (!aiTaskHistory.length) {
-    rail.innerHTML = '<p class="console-empty">还没有任务。在 IDE 形态的 AI 面板「任务」tab 发起一个任务。</p>';
+    rail.innerHTML = '<p class="console-empty">还没有任务。在 IDE 形态的 AI 面板选择「任务」快捷动作发起一个任务。</p>';
     return;
   }
   // 选中的任务可能已被删除：回落到列表第一条（组顺序已排好，第一条就是最该看的那条）。
@@ -2478,7 +2695,7 @@ function renderConsoleRail() {
     const items = folded ? '' : `<ul class="console-task-list">${group.items.map(consoleRailItem).join('')}</ul>`;
     return `<section class="console-group" data-group-key="${escapeAttr(group.key)}">${consoleGroupHead(group, folded)}${items}</section>`;
   }).join('');
-  rail.innerHTML = `<div class="console-rail-head"><span class="console-rail-title">任务</span><button type="button" class="console-new-task" data-console-new-task>新建任务</button><span class="console-rail-count">${aiTaskHistory.length}</span></div>${body}`;
+  rail.innerHTML = `<div class="console-rail-head"><span class="console-rail-title">任务</span><button type="button" class="console-new-task" data-icon="plus" data-console-new-task data-tip="新建任务" aria-label="新建任务">${iconSvg('plus')}<span class="btn-label">新建任务</span></button><span class="console-rail-count">${aiTaskHistory.length}</span></div>${body}`;
 }
 
 function consoleOpenDocumentButton(task) {
@@ -2696,9 +2913,9 @@ function handleAITaskEvent(event) {
       let text = event.notice || '';
       if (Array.isArray(event.items)) {
         const { added, skipped } = addProposalsFromItems(event.items, { source: 'task', labelPrefix: '任务建议', onlyInDocument: true });
-        // 变更卡渲染在「修改审阅」tab（与审阅建议同一套卡），任务 tab 只放轨迹与结论——文案要指对路。
+        // 变更卡渲染在同一个流里的待审阅修改区（与审阅建议同一套卡），任务区只放轨迹与结论——文案要指对路。
         text += (text ? '\n' : '') + (added
-          ? `已加入 ${added} 条修改建议，请到「修改审阅」tab 勾选后「应用所选」${skipped ? `；另有 ${skipped} 条无法在当前文档中定位或没有给出建议，已忽略` : ''}`
+          ? `已加入 ${added} 条修改建议，请在「待审阅修改」区勾选后点「应用所选」${skipped ? `；另有 ${skipped} 条无法在当前文档中定位或没有给出建议，已忽略` : ''}`
           : '任务没有提出可定位到当前文档的修改建议');
       } else if (event.text) {
         // 没有结构化条目：按回答展示；要保留为文档由用户自己另存为，Agent 不替他写盘。
@@ -2725,8 +2942,7 @@ function handleAITaskEvent(event) {
     default:
       break;
   }
-  const container = task.run.closest('.ai-messages');
-  if (container) container.scrollTop = container.scrollHeight;
+  scrollAIToBottom();
 }
 
 // 结构化条目 → 提案仓库。onlyInDocument：原文在当前文档里找不到的条目不进仓库——
@@ -2797,7 +3013,7 @@ function renderReviewItems(container, items, options = {}) {
     wrap.appendChild(card);
   });
   container.appendChild(wrap);
-  container.scrollTop = container.scrollHeight;
+  scrollAIToBottom();
 }
 
 // 用最近一次读到的配置回填表单；API Key 不回填，留空即视为不修改。
@@ -2889,23 +3105,34 @@ export function handleAICommand(action) {
 export function setupSelectionToolbar() {
   document.addEventListener('selectionchange', () => {
     if (!isAIAvailable()) return;
+    // 用户正在浮条输入框/按钮里操作：点进输入框会让选区塌缩，这时不能把刚弹出的输入框收走。
+    if (document.activeElement && aiSelectionToolbar?.contains(document.activeElement)) return;
+    if (selectionToolbarPinned && aiSelectionToolbar && !aiSelectionToolbar.hidden) return;
     const selection = window.getSelection();
     if (!selection || selection.isCollapsed) { hideSelectionToolbar(); return; }
     const text = selection.toString().trim();
     if (!text) { hideSelectionToolbar(); return; }
+    const range = selection.getRangeAt(0);
+    // 选区落在浮条输入框内部时不重建浮条（否则输入到一半就被替换掉）。
+    if (aiSelectionToolbar && range.commonAncestorContainer && aiSelectionToolbar.contains(range.commonAncestorContainer)) return;
     // 用户重新选了别的文字：旧候选不再对应当前选区，留着只会挡住新的浮条。
     // 只比文本、不比偏移——点卡片按钮会让选区塌缩（text 为空，上面已经 return），不会被误判。
     const current = inlineState?.items?.[inlineState.index];
     if (current && text !== current.original) dismissInline();
-    const range = selection.getRangeAt(0);
     const rect = range.getBoundingClientRect();
     // 记下选区矩形：行内建议卡按它定位，而点浮条按钮之后 selection 已经没了。
     lastSelectionRect = { top: rect.top, bottom: rect.bottom, left: rect.left, right: rect.right };
+    selectionToolbarPinned = false;
     showSelectionToolbar(rect.left + rect.width / 2, rect.bottom);
   });
   document.addEventListener('scroll', hideSelectionToolbar);
   document.addEventListener('mousedown', (e) => {
-    if (!e.target.closest('#ai-selection-toolbar')) hideSelectionToolbar();
+    if (e.target.closest('#ai-selection-toolbar')) {
+      // 在浮条里按下：先把浮条钉住，等 click/输入走完；外面的点击才收起。
+      selectionToolbarPinned = true;
+      return;
+    }
+    hideSelectionToolbar();
   });
 }
 

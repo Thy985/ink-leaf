@@ -101,8 +101,8 @@ try:
             context, page, errors = boot(browser)
             page.evaluate(r"""() => { window.__fakeAI.generate = { ok: true, draft: { title: '读书笔记', body: '# 读书笔记\n## 第一章\n草稿正文，待审阅。' }, references: [] }; }""")
             open_panel(page, "generate")
-            page.locator("#ai-gen-prompt").fill("写一份读书笔记")
-            page.locator("#ai-gen-send").click()
+            page.locator("#ai-task-goal").fill("写一份读书笔记")
+            page.locator("#ai-task-start").click()
             for _ in range(100):
                 s = state(page)
                 if not s["genDraftHidden"]:
@@ -132,8 +132,8 @@ try:
             context, page, errors = boot(browser)
             page.evaluate(r"""() => { window.__fakeAI.generate = { ok: true, draft: { title: '读书笔记', body: '# 读书笔记\n## 第一章\n草稿正文，待审阅。' }, references: [] }; }""")
             open_panel(page, "generate")
-            page.locator("#ai-gen-prompt").fill("写读书笔记")
-            page.locator("#ai-gen-send").click()
+            page.locator("#ai-task-goal").fill("写读书笔记")
+            page.locator("#ai-task-start").click()
             for _ in range(100):
                 if state(page)["genDraftBody"]:
                     break
@@ -153,8 +153,8 @@ try:
             context, page, errors = boot(browser)
             page.evaluate(r"""() => { window.__fakeAI.generate = { ok: true, draft: { title: '读书笔记', body: '# 读书笔记\n## 第一章\n草稿正文，待审阅。' }, references: [] }; }""")
             open_panel(page, "generate")
-            page.locator("#ai-gen-prompt").fill("写读书笔记")
-            page.locator("#ai-gen-send").click()
+            page.locator("#ai-task-goal").fill("写读书笔记")
+            page.locator("#ai-task-start").click()
             for _ in range(100):
                 if state(page)["genDraftBody"]:
                     break
@@ -175,8 +175,8 @@ try:
             context, page, errors = boot(browser)
             page.evaluate(r"""() => { window.__fakeAI.generate = { ok: true, draft: { title: '读书笔记', body: '# 读书笔记\n## 第一章\n草稿正文，待审阅。' }, references: [] }; }""")
             open_panel(page, "generate")
-            page.locator("#ai-gen-prompt").fill("写读书笔记")
-            page.locator("#ai-gen-send").click()
+            page.locator("#ai-task-goal").fill("写读书笔记")
+            page.locator("#ai-task-start").click()
             for _ in range(100):
                 if state(page)["genDraftBody"]:
                     break
@@ -200,8 +200,8 @@ try:
             context, page, errors = boot(browser)
             page.evaluate(r"""() => { window.__fakeAI.generate = { ok: true, draft: { title: '读书笔记', body: '# 读书笔记\n## 第一章\n草稿正文，待审阅。' }, references: [] }; }""")
             open_panel(page, "generate")
-            page.locator("#ai-gen-prompt").fill("写读书笔记")
-            page.locator("#ai-gen-send").click()
+            page.locator("#ai-task-goal").fill("写读书笔记")
+            page.locator("#ai-task-start").click()
             for _ in range(100):
                 if state(page)["genDraftBody"]:
                     break
@@ -226,7 +226,7 @@ try:
             ] }; }""")
             open_panel(page, "organize")
             page.locator('input[name="ai-org-mode"][value="outline"]').check()
-            page.locator("#ai-org-send").click()
+            page.locator("#ai-task-start").click()
             for _ in range(100):
                 if state(page)["cards"]:
                     break
@@ -243,7 +243,7 @@ try:
             page.evaluate(r"""() => { window.__fakeAI.organize = { ok: true, draft: { title: '知识卡片', body: '# 知识卡片\n- 要点一\n- 要点二' } }; }""")
             open_panel(page, "organize")
             page.locator('input[name="ai-org-mode"][value="card"]').check()
-            page.locator("#ai-org-send").click()
+            page.locator("#ai-task-start").click()
             for _ in range(100):
                 if not state(page)["orgDraftHidden"]:
                     break

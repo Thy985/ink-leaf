@@ -38,6 +38,12 @@ const ICON_BODIES = {
   outline: '<path d="M3 4.5h10M3 8h10M3 11.5h6.5"/>',
   workspace: '<circle cx="3.5" cy="4" r="1.4"/><circle cx="3.5" cy="12" r="1.4"/><circle cx="12.5" cy="8" r="1.4"/><path d="M4.7 4.7 11.2 7.3M4.7 11.3 11.2 8.7"/>',
   'panel-left': '<rect x="2.5" y="3" width="11" height="10" rx="1.5"/><path d="M6 3v10"/>',
+  // 2026-12-19（WP4/D7）：AI 面板与选区输入。仍是内联 SVG，无外部依赖。
+  'chevron-left': '<path d="M10 4 6 8l4 4"/>',
+  close: '<path d="M4 4l8 8M12 4l-8 8"/>',
+  send: '<path d="M2.5 8 13.5 2.8 10.4 13.2 7.9 9.2 2.5 8z"/><path d="M7.9 9.2 13.5 2.8"/>',
+  stop: '<rect x="4" y="4" width="8" height="8" rx="1.2" fill="currentColor" stroke="none"/>',
+  plus: '<path d="M8 3v10M3 8h10"/>',
 };
 
 export const ICON_NAMES = Object.freeze(Object.keys(ICON_BODIES));

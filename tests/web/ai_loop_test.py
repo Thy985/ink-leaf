@@ -43,7 +43,6 @@ def state(page):
       const cards = Array.from(panel.querySelectorAll('.ai-proposal-card[data-proposal]'));
       const stale = document.getElementById('ai-analysis-stale');
       const activeTab = panel.querySelector('.ai-tab.active')?.dataset.tab || '';
-      const analysisPage = document.querySelector('.ai-tab-page[data-page="analysis"]');
       return {
         panelOpen: !panel.hidden,
         agent: document.body.dataset.agent || '',
@@ -66,9 +65,9 @@ def state(page):
         cardNotice: card?.querySelector('.is-notice')?.textContent || '',
         cardSuggested: card?.querySelector('.is-suggested')?.textContent || '',
         chatNotice: document.getElementById('ai-context-notice')?.textContent || '',
-        reviewNotice: document.getElementById('ai-review-notice')?.textContent || '',
+        reviewNotice: document.getElementById('ai-context-notice')?.textContent || '',
         activeTab,
-        analysisActive: analysisPage?.classList.contains('active') || false,
+        analysisActive: !document.getElementById('ai-analysis-view')?.hidden,
         placeholderVisible: !!document.querySelector('#ai-analysis-content .ai-analysis-placeholder'),
         staleHidden: stale.hidden,
         staleBadge: !!panel.querySelector('.ai-tab[data-tab="analysis"].is-stale'),
@@ -222,8 +221,8 @@ try:
               { position: '第二段', original: '因此可以谨慎推广。', suggested: '在样本范围内可以谨慎推广。', reason: '收敛表述' } ] } }); }""", SEL_NEW)
             page.locator('#ai-panel .ai-tab[data-tab="review"]').click()
             page.wait_for_timeout(100)
-            page.locator("#ai-instruction").fill("精简两段")
-            page.locator("#ai-review-send").click()
+            page.locator("#ai-task-goal").fill("精简两段")
+            page.locator("#ai-task-start").click()
             page.wait_for_timeout(400)
             s = state(page)
             expected = DOC.replace("实验数据表明效果很好。", SEL_NEW).replace("因此可以谨慎推广。", "在样本范围内可以谨慎推广。")
@@ -244,8 +243,8 @@ try:
             s = state(page)
             assert s["modePressed"] == "false" and "逐条确认" in s["modeLabel"], s
             assert page.evaluate("() => localStorage.getItem('inkstone.applyMode')") is None
-            page.locator("#ai-instruction").fill("再改一段")
-            page.locator("#ai-review-send").click()
+            page.locator("#ai-task-goal").fill("再改一段")
+            page.locator("#ai-task-start").click()
             page.wait_for_timeout(400)
             s = state(page)
             assert s["md"] == DOC, s["md"]
@@ -289,8 +288,8 @@ try:
                 return { ok: true, answer: turn === 1 ? `结论如下。\\n引用：${'实验数据表明效果很好。'}` : '补充回答。', trace: [], history: history || [] };
               };
             }""")
-            page.locator("#ai-question").fill("第一段说了什么？")
-            page.locator("#ai-send").click()
+            page.locator("#ai-task-goal").fill("第一段说了什么？")
+            page.locator("#ai-task-start").click()
             page.wait_for_timeout(300)
             s = state(page)
             doc_calls = calls_of(s, "document")
@@ -303,8 +302,8 @@ try:
             s = state(page)
             assert s["toast"] != "未在当前文档中找到该引用", s
             # 第二轮：历史里带上一轮的问答
-            page.locator("#ai-question").fill("那第二段呢？")
-            page.locator("#ai-send").click()
+            page.locator("#ai-task-goal").fill("那第二段呢？")
+            page.locator("#ai-task-start").click()
             page.wait_for_timeout(300)
             s = state(page)
             doc_calls = calls_of(s, "document")

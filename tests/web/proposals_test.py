@@ -167,8 +167,10 @@ try:
                   { position: '第二段', reason: '只有评论的条目不进仓库' },
                   { original: '第二段旧文本在这里。', suggested: '第二段新文本。' } ] } }); }"""
             )
-            page.locator("#ai-instruction").fill("精简两段")
-            page.locator("#ai-review-send").click()
+            page.locator('#ai-panel .ai-tab[data-tab="review"]').click()
+            page.wait_for_timeout(100)
+            page.locator("#ai-task-goal").fill("精简两段")
+            page.locator("#ai-task-start").click()
             wait_cards(page, 2)
             page.wait_for_timeout(200)
             s = state(page)

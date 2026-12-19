@@ -154,8 +154,8 @@ try:
             page.locator('#ai-panel .ai-tab[data-tab="chat"]').click()
             page.wait_for_timeout(150)
             page.locator('.ai-chat-scope-folder').check()
-            page.locator("#ai-question").fill("两篇都讲了什么？")
-            page.locator("#ai-send").click()
+            page.locator("#ai-task-goal").fill("两篇都讲了什么？")
+            page.locator("#ai-task-start").click()
             page.wait_for_timeout(250)
             state = page.evaluate("""() => ({
               calls: window.__fakeAI.calls.filter((c) => c.kind === 'multidoc'),
