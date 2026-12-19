@@ -14,6 +14,8 @@ const RUNTIME_FILES = [
   'index.html',
   'styles.css',
   'app.js',
+  // 图标按钮的内联 SVG 图标集：app.js 静态 import，必须随站点一起发布。
+  'icons.js',
   'ai.js',
   'inline-suggestion.js',
   'search.js',

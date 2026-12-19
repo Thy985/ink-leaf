@@ -1,7 +1,9 @@
 """Immersive mode + render-layer public API contract (item 18).
 
-Pins the item-18 contract: strict immersion is a sub-state of focus-mode (merged
-into one mode, not a second one); the render-layer entries (whenReady / subscribe /
+2026-12-19（D5）重写：focusMode 与严格沉浸合并为单一「沉浸写作」——进入后保留工具栏，
+「隐藏工具栏」是它的子态（只剩正文与「展开」按钮），Esc 逐级退出（隐藏 → 展开 → 退出沉浸）。
+原 item-18 的「严格沉浸为 focus-mode 子态、Esc 先退子态保留专注」语义被这条新决策取代。
+仍锁定渲染层入口（whenReady / subscribe /
 applyPatch) let an external view consume the SAME editor instance without building a
 second one. window.inkstone read-only diagnostics stay unchanged.
 """
@@ -62,11 +64,33 @@ with sync_playwright() as playwright:
     page.on("dialog", lambda dialog: dialog.accept())
     boot(page)
     try:
-        # E1 — strict immersion hides toolbar AND sidebar on desktop (the
-        # prototype shell previously needed !important overrides to get this).
+        # E1 — single 「沉浸写作」 mode: entering keeps the toolbar, hides topbar/sidebar,
+        # and exposes the 「隐藏工具栏」 button. The old strict-immersion entry is gone.
         ink_load(page, "沉浸态测试\n")
-        # 严格沉浸自 2026-12-03 起在「⋯」菜单里；菜单开合本身由 toolbar_menu_test.py 覆盖。
-        page.evaluate("() => document.getElementById('immersive-toggle').click()")
+        assert page.locator("#immersive-toggle").count() == 0
+        page.click("#focus-toggle")
+        page.wait_for_timeout(400)  # 等侧栏 translateX(-100%) 的 .22s 过渡走完再量位置
+        state = page.evaluate(
+            """() => ({
+              body: [...document.body.classList],
+              toolbarShown: getComputedStyle(document.querySelector('.toolbar')).display !== 'none',
+              topbarHidden: getComputedStyle(document.querySelector('.topbar')).display === 'none',
+              sidebarHidden: (() => { const s = document.querySelector('.sidebar'); return getComputedStyle(s).display === 'none' || s.getBoundingClientRect().right <= 0; })(),
+              peekShown: getComputedStyle(document.getElementById('outline-peek')).display !== 'none',
+              hideShown: !document.getElementById('hide-toolbar').hidden,
+              exitShown: !document.getElementById('exit-focus').hidden,
+              pressed: document.getElementById('focus-toggle').getAttribute('aria-pressed'),
+            })"""
+        )
+        assert state["body"] == ["ink-app-ready", "focus-mode"], state
+        assert state["toolbarShown"] and state["topbarHidden"] and state["sidebarHidden"], state
+        assert state["peekShown"], state
+        assert state["hideShown"] and not state["exitShown"], state
+        assert state["pressed"] == "true", state
+        cases.append("E1 单一沉浸写作：进入后保留工具栏与左缘大纲把手、隐藏顶栏与侧栏，并给出「隐藏工具栏」")
+
+        # E2 — hiding the toolbar is the sub-state: only the document and the 「展开」 button remain.
+        page.click("#hide-toolbar")
         page.wait_for_timeout(150)
         state = page.evaluate(
             """() => ({
@@ -74,43 +98,41 @@ with sync_playwright() as playwright:
               toolbarHidden: getComputedStyle(document.querySelector('.toolbar')).display === 'none',
               sidebarHidden: getComputedStyle(document.querySelector('.sidebar')).display === 'none',
               exitVisible: getComputedStyle(document.getElementById('exit-focus')).display !== 'none',
+              hideShown: !document.getElementById('hide-toolbar').hidden,
+              exitLabel: document.getElementById('exit-focus').getAttribute('aria-label'),
             })"""
         )
-        assert state["body"] == ["ink-app-ready", "focus-mode", "immersive"], state
+        assert state["body"] == ["ink-app-ready", "focus-mode", "toolbar-hidden"], state
         assert state["toolbarHidden"] and state["sidebarHidden"], state
-        assert state["exitVisible"], state
-        cases.append("E1 严格沉浸收起桌面工具栏与侧栏")
+        assert state["exitVisible"] and not state["hideShown"], state
+        assert state["exitLabel"] == "展开工具栏", state
+        cases.append("E2 隐藏工具栏：子态收起工具栏，显示「展开」按钮")
 
-        # E2 — Esc exits the strict sub-state and returns to the base focus-mode
-        # (sub-state semantics: one press drops immersion, focus stays).
+        # E3 — Esc steps back one level at a time: hidden toolbar -> toolbar restored (still
+        # in focus mode) -> Esc again exits 沉浸写作.
         page.keyboard.press("Escape")
         page.wait_for_timeout(150)
         state = page.evaluate(
             """() => ({
-              immersive: document.body.classList.contains('immersive'),
-              focus: document.body.classList.contains('focus-mode'),
+              body: [...document.body.classList],
+              toolbarShown: getComputedStyle(document.querySelector('.toolbar')).display !== 'none',
+              exitShown: !document.getElementById('exit-focus').hidden,
             })"""
         )
-        assert state["immersive"] is False and state["focus"] is True, state
-        cases.append("E2 Esc 退子态、保留基础专注态")
-
-        # E3 — plain focus-mode (desktop) still keeps the toolbar: merging the
-        # modes must not regress the existing focus-mode behavior. E2 left
-        # focus-mode on, so exit it first, then enter a clean focus session.
+        assert state["body"] == ["ink-app-ready", "focus-mode"], state
+        assert state["toolbarShown"] and not state["exitShown"], state
         page.keyboard.press("Escape")
-        page.wait_for_timeout(150)
-        page.click("#focus-toggle")
         page.wait_for_timeout(150)
         state = page.evaluate(
             """() => ({
-              immersive: document.body.classList.contains('immersive'),
               focus: document.body.classList.contains('focus-mode'),
               toolbarShown: getComputedStyle(document.querySelector('.toolbar')).display !== 'none',
+              topbarShown: getComputedStyle(document.querySelector('.topbar')).display !== 'none',
             })"""
         )
-        assert state["focus"] is True and state["immersive"] is False, state
-        assert state["toolbarShown"], state
-        cases.append("E3 基础专注态桌面工具栏保留不回退")
+        assert state["focus"] is False, state
+        assert state["toolbarShown"] and state["topbarShown"], state
+        cases.append("E3 Esc 逐级退出：先展开工具栏、再退出沉浸写作")
 
         # E4 — whenReady fires once with the document view mounted.
         fired = page.evaluate(

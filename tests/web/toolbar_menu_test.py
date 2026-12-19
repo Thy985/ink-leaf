@@ -1,9 +1,9 @@
 """Toolbar 「⋯」 overflow menu (review 2026-12-03).
 
 Pins the rule the toolbar now follows: it only carries actions that change the
-text; actions that change the view or the environment live in one menu. The six
-that moved are Agent panel, strict immersion, export HTML, syntax cheatsheet,
-theme and help.
+text; actions that change the view or the environment live in one menu. The five
+there are Agent panel, export HTML, syntax cheatsheet, theme and help
+(2026-12-19 D5: strict immersion merged into 「沉浸写作」, its toggle sits in the row).
 
 Also pins the reason the change was made: with those six out of the row, the
 toolbar stays one line down to a 818px content width (it needed 1198px before),
@@ -24,7 +24,7 @@ URL = os.environ.get("INKSTONE_WEB_URL", "http://127.0.0.1:4173/")
 RESULTS = ROOT / "test-results" / "web" / "toolbar-menu-results.json"
 RESULTS.parent.mkdir(parents=True, exist_ok=True)
 
-MENU_ITEMS = ["AI 面板", "严格沉浸", "导出 HTML", "语法速查", "切换主题", "使用说明"]
+MENU_ITEMS = ["AI 面板", "导出 HTML", "语法速查", "切换主题", "使用说明"]
 
 
 def wait_server():
@@ -81,9 +81,9 @@ with sync_playwright() as playwright:
             """() => [...document.querySelectorAll('.toolbar-end > button, .toolbar-end > .toolbar-menu-wrap > button')]
               .map((b) => b.id)"""
         )
-        assert ids == ["focus-toggle", "find-toggle", "source-toggle", "more-toggle"], ids
+        assert ids == ["focus-toggle", "find-toggle", "source-toggle", "more-toggle", "hide-toolbar"], ids
         assert page.locator('.toolbar .agent-switch').count() == 0
-        cases.append("T1 工具栏只剩沉浸写作/查找/源文/⋯，不再挂三态控件")
+        cases.append("T1 工具栏只剩沉浸写作/查找/源文/⋯/隐藏工具栏（仅沉浸态显示），不再挂三态控件")
 
         # T2 — one line down to 818px content width (it was 1198px before this change).
         # Below that the toolbar no longer wraps: roadmap item 19 makes it compact and
@@ -115,7 +115,7 @@ with sync_playwright() as playwright:
         assert items == MENU_ITEMS, items
         # Focus lands on the first item so the menu is usable from the keyboard.
         assert page.evaluate("() => document.activeElement?.id") == "ai-panel-toggle"
-        cases.append("T3 「⋯」菜单六项齐全、打开后焦点落在首项")
+        cases.append("T3 「⋯」菜单五项齐全、打开后焦点落在首项")
 
         # T4 — the menu is drawn outside the toolbar's clip box (fixed positioning):
         # all six rows and the last one's bottom edge are inside the viewport.
@@ -160,8 +160,9 @@ with sync_playwright() as playwright:
         page.wait_for_timeout(120)
         assert page.evaluate("() => document.activeElement?.id") == "ai-panel-toggle"
         page.keyboard.press("ArrowDown")
-        page.keyboard.press("ArrowDown")
         assert page.evaluate("() => document.activeElement?.id") == "export-html"
+        page.keyboard.press("ArrowDown")
+        assert page.evaluate("() => document.activeElement?.id") == "syntax-toggle"
         page.keyboard.press("End")
         assert page.evaluate("() => document.activeElement?.id") == "help-toggle"
         page.keyboard.press("ArrowDown")
