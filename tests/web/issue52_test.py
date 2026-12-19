@@ -211,7 +211,11 @@ with sync_playwright() as playwright:
         # must not be shifted by the hidden decoration prefix.
         load(page, "## H $x$\n\n- item $y$\n")
         blur(page)
+        # 2026-12-19 D1：单击保持预览，显式动作（双击）才进原文态。
         page.locator("#editor .heading .block-preview").click()
+        page.wait_for_timeout(80)
+        assert page.locator("#editor .heading .block-source").is_hidden()
+        page.locator("#editor .heading .block-preview").dblclick()
         page.wait_for_timeout(80)
         assert page.locator("#editor .heading .block-source").is_visible()
         page.evaluate(

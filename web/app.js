@@ -29,8 +29,9 @@ const SAMPLE = "# 让文字，也让公式成形\n\n这里是 **墨页 v0.9**。
 let blocks = [];
 let doc = null;
 let activeId = null;
-// The block whose marker is momentarily shown as source (see `restore`'s `reveal`).
-let revealedId = null;
+// 富块原文态（2026-12-19 D1）：只有显式动作（双击 / 「编辑原文」按钮 / 键盘）才进入，
+// 单击与活动态都保持预览。退出后原文重新隐藏，光标必须离开已隐藏的 `.block-source`。
+let sourceEditId = null;
 let composing = false;
 let compositionTimer;
 let mobileBusy = false;
@@ -417,17 +418,69 @@ function domPoint(pos) {
   if (tail?.nodeType === Node.TEXT_NODE && !tail.parentElement?.closest('.syntax-mark')) return [tail, tail.data.length];
   return [root, root.childNodes.length];
 }
-// `reveal` pins the block the caret was just placed in: its marker stays visible for that
-// render only, so Backspace shows `## ` exactly as Typora does instead of deleting hidden text.
-function restore(sel, { reveal = null, focus = true } = {}) {
+// 光标落点与原文态必须一致（2026-12-19 D1）：富块的 `.block-source` 在预览态是隐藏的，
+// 光标停进去会被浏览器丢掉——所以任何把光标放进富块的路径（方向键、查找、撤销、渲染后恢复）
+// 都要先打开原文态；光标离开富块则必须关掉原文态，否则预览回不来。
+function syncSourceEdit(block) {
+  const next = block && needsPreview(block) ? block.id : null;
+  if (next === sourceEditId) return;
+  sourceEditId = next;
+  if (next) ensureSourceFiller(blockElement(next), block);
+}
+// 尾随换行的原文没有文字宿主：不加占位 BR，Chromium 会把光标折回换行符之前（```js 回车后
+// 输入 x 得到 ```jsx）。decorate 只在「装饰那一刻恰好是活动块」时补 BR，后开原文态的块要补一次。
+function ensureSourceFiller(node, block) {
+  const source = node?.querySelector('.block-source');
+  if (!source || !block.raw.endsWith('\n') || source.querySelector('br[data-filler]')) return;
+  const br = document.createElement('br');
+  br.dataset.filler = '1';
+  source.append(br);
+}
+// 显式进入原文态：先把原文显示出来（覆盖层，块高锁在预览态），再放光标。
+function enterSourceEdit(id, offset = 0) {
+  const index = blocks.findIndex((b) => b.id === id);
+  const block = blocks[index];
+  if (!block || !needsPreview(block)) return;
+  sourceEditId = id;
+  activeId = id;
+  ensureSourceFiller(blockElement(id), block);
+  updateActive();
+  const at = blockSourceStart(index) + Math.max(0, Math.min(offset, block.raw.length));
+  restore({ a: at, f: at });
+}
+// 退出原文态：原文重新隐藏，光标不能留在里面——挪到最近的纯文本块边界（上一块末尾 / 下一块开头）。
+function exitSourceEdit({ focus = true } = {}) {
+  if (!sourceEditId) return;
+  const index = blocks.findIndex((b) => b.id === sourceEditId);
+  sourceEditId = null;
+  updateActive();
+  if (index < 0) return;
+  for (let i = index - 1; i >= 0; i -= 1) {
+    if (needsPreview(blocks[i])) continue;
+    const at = blockSourceStart(i) + blocks[i].raw.length;
+    restore({ a: at, f: at }, { focus });
+    return;
+  }
+  for (let i = index + 1; i < blocks.length; i += 1) {
+    if (needsPreview(blocks[i])) continue;
+    restore({ a: blockSourceStart(i), f: blockSourceStart(i) }, { focus });
+    return;
+  }
+  // 全文只有富块：没有可落脚的纯文本边界，只能放掉焦点（否则光标停在隐藏原文里）。
+  activeId = null;
+  updateActive();
+  if (focus) editor.blur();
+}
+function restore(sel, { focus = true } = {}) {
   if (!sel) return;
   if (sourceMode) {
     if (focus) source.focus();
     source.setSelectionRange(sel.a, sel.f);
     return;
   }
-  activeId = locate(sel.f).block.id;
-  revealedId = reveal === activeId ? reveal : null;
+  const landed = locate(sel.f).block;
+  activeId = landed.id;
+  syncSourceEdit(landed);
   updateActive();
   if (focus) editor.focus({ preventScroll: true });
   const s = window.getSelection();
@@ -546,14 +599,17 @@ function decorate(block) {
     }
     if (block.type === 'footnoteDef') { const def = footnoteDefParts(block); previewRaw = def.body; back = footnoteBack(def.number); }
     if (block.type === 'quote') previewRaw = raw.replace(/^ {0,3}>[ \t]?/gm, '');
-    const highlight = !(block.type === 'code' && block.id === activeId);
-    // The source only shows while editing. A typed character hides it again, so a block whose
-    // caret merely passed through never stays stuck in source view.
-    const live = block.id === activeId && revealedId === activeId;
+    // 2026-12-19 D1：预览不再因为「块是活动块」而丢掉代码高亮——活动态与预览态是同一张脸，
+    // 原文态由 `.source-editing` 覆盖层单独呈现。
+    const highlight = true;
     // 尾随换行没有文字宿主：不加占位 BR，Chromium 会把光标折回换行符之前，下一次输入就写进
     // 上一行（```js 回车后输入 x 得到 ```jsx，语言串被污染）。BR 只服务光标，readBlock 跳过它。
     const filler = block.id === activeId && raw.endsWith('\n') ? '<br data-filler="1">' : '';
-    return `${checkbox}<span class="block-source"${live ? ' data-live=""' : ''}>${esc(raw)}${filler}</span><div class="block-preview task-body" contenteditable="false">${head}${back}${previewMarkdown(previewRaw, block.type, { highlight, doc })}</div>`;
+    // 「编辑原文」是 D1 第 2 条要求的显式入口之一。放在 `.block-preview` **之外**（与复制按钮
+    // 同级、挂在块上）：readBlock 只读 DOM 文本（按钮文案由 CSS ::after 生成，DOM 文本为空），
+    // 预览的 innerText 也不受影响；默认 pointer-events:none，不会挡住块内任何点击。
+    const editSource = `<button class="block-edit-source" type="button" contenteditable="false" tabindex="0" aria-label="编辑原文" data-edit-source="${block.id}"></button>`;
+    return `${checkbox}<span class="block-source">${esc(raw)}${filler}</span><div class="block-preview task-body" contenteditable="false">${head}${back}${previewMarkdown(previewRaw, block.type, { highlight, doc })}</div>${editSource}`;
   }
   if (block.type === 'footnoteDef') {
     const { prefix, body, number } = footnoteDefParts(block);
@@ -608,9 +664,11 @@ const notifyRender = () => {
     }
   }
 };
-function render(sel = null, options = {}) {
+function render(sel = null) {
   renderDirty = true;
   doc = buildDocContext(blocks);
+  // 原文态跟着文档走：块被撤销 / 重排掉之后原文态必须收掉，否则类名会挂在一个不存在的 id 上。
+  if (sourceEditId && !blocks.some((b) => b.id === sourceEditId)) sourceEditId = null;
   const existing = new Map([...editor.children].map((n) => [n.dataset.id, n]));
   const kept = new Set();
   blocks.forEach((block, index) => {
@@ -621,9 +679,8 @@ function render(sel = null, options = {}) {
     if (node._key !== key) {
       node.innerHTML = block.raw ? decorate(block) : '<span class="block-content"><br></span>';
       node._key = key;
-      node._stale = block.type === 'code' && block.id === activeId;
     }
-    node.className = `block ${TYPE_CLASS[block.type] || block.type}${needsPreview(block) ? ' rich-block' : ''}${block.id === activeId ? ' active' : ''}`;
+    node.className = `block ${TYPE_CLASS[block.type] || block.type}${needsPreview(block) ? ' rich-block' : ''}${block.id === activeId ? ' active' : ''}${block.id === sourceEditId ? ' source-editing' : ''}`;
     const indent = block.raw.match(/^[ \t]*/)[0].replaceAll('\t', '    ').length;
     node.style.setProperty('--indent', `${Math.min(indent / 2, 16) * 22}px`);
     const task = block.type === 'list' && /^\s*(?:[-+*]|\d+[.)])\s+\[[ xX]\]\s/.test(block.raw);
@@ -638,24 +695,12 @@ function render(sel = null, options = {}) {
   [...editor.children].forEach((n) => { if (!kept.has(n)) n.remove(); });
   enhanceImages();
   updateUI();
-  if (sel) restore(sel, { reveal: options.reveal });
+  if (sel) restore(sel);
   syncProposalDecorations();
   // 渲染层订阅者（条目 18）：render 是文档视图的唯一重建点，文档变更经此广播；
   // 选区变更由 selectionchange 单独通知，避免每次渲染都重复推送同一选区。
   notifyRender();
 }
-let lastActiveId = null;
-
-function refreshCodePreview(id) {
-  const node = [...editor.children].find((candidate) => candidate.dataset.id === id);
-  const block = blocks.find((candidate) => candidate.id === id);
-  if (!node || !block || block.type !== 'code' || !node._stale) return;
-  node.innerHTML = decorate(block);
-  node._key = blockKey(block);
-  node._stale = false;
-  enhanceImages(node);
-}
-
 // --- Image resolution -------------------------------------------------------
 // The renderer only ever emits inert .ink-image placeholders. This layer decides whether a
 // real <img> may exist: data URLs and user-confirmed https images, plus document-relative
@@ -823,14 +868,11 @@ function openImageViewer(box) {
 }
 
 function updateActive() {
-  const previous = lastActiveId;
   [...editor.children].forEach((el) => {
     el.classList.toggle('active', el.dataset.id === activeId);
-    el.classList.toggle('mark-revealed', el.dataset.id === revealedId);
+    el.classList.toggle('source-editing', el.dataset.id === sourceEditId);
   });
   [...$('outline').children].forEach((el) => el.classList.toggle('active', el.dataset.id === activeId));
-  if (previous && previous !== activeId) refreshCodePreview(previous);
-  lastActiveId = activeId;
 }
 function updateUI() {
   const value = text();
@@ -999,7 +1041,7 @@ function syncProposalDecorations() {
     layer.appendChild(marker);
   }
 }
-function apply(value, sel, kind = 'command', addHistory = true, options = {}) {
+function apply(value, sel, kind = 'command', addHistory = true) {
   const switched = kind === 'open' || kind === 'native' || kind === 'new';
   let restoredScroll = 0;
   if (switched) {
@@ -1022,9 +1064,9 @@ function apply(value, sel, kind = 'command', addHistory = true, options = {}) {
   currentText = text();
   // 内容变化后标记分析结果过期；切换文档时已在 resetAIContext 中清空。
   if (!switched) markAIDocumentChanged(currentText);
-  if (sourceMode) { source.value = currentText; resizeSource(); updateUI(); if (sel) restore(sel, options); }
+  if (sourceMode) { source.value = currentText; resizeSource(); updateUI(); if (sel) restore(sel); }
   else {
-    render(sel, options);
+    render(sel);
     if (switched) requestAnimationFrame(() => {
       // 恢复滚动位置必须瞬时完成：桌面端 .paper-scroll 是 scroll-behavior:smooth，
       // 直接赋值会变成一段动画——新文档先停在顶部再滚下去，恢复到哪儿还取决于读取
@@ -1038,9 +1080,9 @@ function apply(value, sel, kind = 'command', addHistory = true, options = {}) {
   }
   persist();
 }
-function replace(start, end, value, cursor = start + value.length, kind = 'command', options = {}) {
+function replace(start, end, value, cursor = start + value.length, kind = 'command') {
   const old = text();
-  apply(old.slice(0, start) + value + old.slice(end), { a: cursor, f: cursor }, kind, true, options);
+  apply(old.slice(0, start) + value + old.slice(end), { a: cursor, f: cursor }, kind, true);
 }
 function range() {
   const sel = selection() || beforeSelection || { a: text().length, f: text().length };
@@ -1275,11 +1317,14 @@ function enter(soft = false) {
   const atEnd = !soft && s.start === s.end && offset === block.raw.length;
   if (atEnd && block.type === 'heading') {
     // The marker is a decoration, so the DOM has no `## ` for the native split to keep in
-    // front of the new line. Keep the heading intact and start a paragraph after it, unless
-    // the very next block is already blank (a file's trailing newline would add another).
+    // front of the new line. Keep the heading intact and start a paragraph after it.
+    // 条目 6（2026-12-19）：下一块已经是空行时不能吞键。旧实现直接 return（`## 标题\n\n正文`
+    // 这一最常见形态下回车凭空消失）。这里只补**一个**换行：光标落在一行全新的空行上，
+    // 输入即成为独立新段落；若把光标直接交给已有的空行块，输入会把那一行填掉，
+    // 新段落与下面的正文之间就没了空行，会被 parseBlocks 并成同一段。
     const next = blocks[index + 1];
-    if (next && next.type === 'blank') return;
-    apply(text().slice(0, s.start) + '\n\n' + text().slice(s.start), { a: s.start + 2, f: s.start + 2 });
+    const gap = next && next.type === 'blank' ? '\n' : '\n\n';
+    apply(text().slice(0, s.start) + gap + text().slice(s.start), { a: s.start + gap.length, f: s.start + gap.length });
     return;
   }
   if (!soft && s.start === s.end && block.style === 'setext') {
@@ -1288,10 +1333,9 @@ function enter(soft = false) {
     if (offset >= contentLength) {
       const after = s.start - offset + block.raw.length;
       const next = blocks[index + 1];
-      if (next && next.type === 'blank') return;
-      // The caret belongs at the start of the new paragraph, after both newlines. With no
-      // trailing blank (we returned early otherwise) that is the very end of the document.
-      apply(text().slice(0, after) + '\n\n' + text().slice(after), { a: after + 2, f: after + 2 });
+      // 同上：setext 标题末尾回车也不吞键，缺口口径与 ATX 一致。
+      const gap = next && next.type === 'blank' ? '\n' : '\n\n';
+      apply(text().slice(0, after) + gap + text().slice(after), { a: after + gap.length, f: after + gap.length });
       return;
     }
   }
@@ -1355,9 +1399,19 @@ function stripBlockMark(block) {
   if (s.start !== s.end || p.block.id !== block.id || p.offset !== contentNode(block).start) return;
   const prefix = sourcePrefix(block);
   const start = s.start - p.offset;
-  replace(start, start + prefix.length, '', s.start - prefix.length, 'typing', { reveal: p.block.id });
+  replace(start, start + prefix.length, '', s.start - prefix.length, 'typing');
 }
 
+// 光标停在**块容器的子边界**（选区端点就是 `.block` 本身）时，Chromium 把回车判成
+// insertLineBreak（软换行）而不是 insertParagraph。任务项的 `.task-body` 为空时没有文字宿主，
+// domPoint 的兜底落点与真实点击都会停在这里，`- [ ] ` 空项回车于是退不出列表（typing 回归）。
+// 容器边界上没有任何「行」可断，软换行在这里没有意义，按整段回车处理。
+function caretOnBlockContainer() {
+  const domSel = window.getSelection();
+  if (!domSel || !domSel.isCollapsed) return false;
+  const node = domSel.anchorNode;
+  return Boolean(node && node.nodeType === Node.ELEMENT_NODE && node.classList.contains('block') && editor.contains(node));
+}
 editor.addEventListener('beforeinput', (event) => {
   beforeSelection = selection();
   if (composing || event.isComposing) return;
@@ -1392,7 +1446,10 @@ editor.addEventListener('beforeinput', (event) => {
   if (shellCaret && (event.inputType === 'deleteContentBackward' || event.inputType === 'deleteContentForward')) {
     event.preventDefault();  // 端点已吸附，后续分支按模型位置删除可见字符
   }
-  if (event.inputType === 'insertParagraph' || event.inputType === 'insertLineBreak') { event.preventDefault(); enter(event.inputType === 'insertLineBreak'); }
+  if (event.inputType === 'insertParagraph' || event.inputType === 'insertLineBreak') {
+    event.preventDefault();
+    enter(event.inputType === 'insertLineBreak' && !caretOnBlockContainer());
+  }
   else if (event.inputType === 'historyUndo' || event.inputType === 'historyRedo') { event.preventDefault(); undo(event.inputType === 'historyRedo'); }
   else if (s.start !== s.end && ['insertText', 'deleteContentBackward', 'deleteContentForward', 'deleteByCut'].includes(event.inputType)) {
     event.preventDefault(); replace(s.start, s.end, event.inputType === 'insertText' ? event.data || '' : '', undefined, 'typing');
@@ -1482,7 +1539,6 @@ function storeDOM() {
     markAIDocumentChanged(currentText);
   }
   if (sel) activeId = locate(sel.f).block.id;
-  revealedId = null;
   render(sel);
   persist();
 }
@@ -1622,6 +1678,16 @@ function indentSelection(outdent = false) {
 }
 editor.addEventListener('keydown', (event) => {
   if (composing || event.isComposing || event.keyCode === 229) return;
+  // Home / End（不带修饰键）：先看光标是不是已经停在可见首（末）字符边界——是就直接吸附到
+  // 模型边界（此时浏览器不会移动光标、也不会有 selectionchange）；否则记下来，等浏览器把光标
+  // 移到行首（行尾）后由 syncEditorSelection 再判断一次。
+  if (!sourceMode && (event.key === 'Home' || event.key === 'End') && !event.shiftKey && !event.ctrlKey && !event.metaKey && !event.altKey) {
+    const edge = event.key === 'Home' ? 'home' : 'end';
+    if (snapLineEdge(edge)) { event.preventDefault(); pendingLineEdge = null; }
+    else pendingLineEdge = edge;
+  } else {
+    pendingLineEdge = null;
+  }
   if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
     event.preventDefault();
     // Select the whole source, markers included: `restore` clamps to the content edge, so a
@@ -1641,9 +1707,24 @@ editor.addEventListener('keydown', (event) => {
     event.preventDefault();
     indentSelection(event.shiftKey);
   }
-  if (event.key === 'ArrowDown') {
+  if (event.key === 'Escape' && sourceEditId) { event.preventDefault(); exitSourceEdit(); return; }
+  if (event.key === 'F2' && activeId && !sourceEditId) {
+    const block = blocks.find((b) => b.id === activeId);
+    if (block && needsPreview(block)) { event.preventDefault(); enterSourceEdit(block.id); return; }
+  }
+  if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     const s = range(); const p = locate(s.f);
-    if (p.block.type === 'code' && p.offset === p.block.raw.length) {
+    const down = event.key === 'ArrowDown';
+    const neighbor = down ? blocks[p.index + 1] : blocks[p.index - 1];
+    const atEdge = down ? p.offset === p.block.raw.length : p.offset === 0;
+    // 键盘越过块边界进入富块 = 显式进原文（D1 第 2 条的「键盘动作」）：预览态下原文是隐藏的，
+    // 光标无处可停，必须先开原文态再放光标。
+    if (s.start === s.end && neighbor && needsPreview(neighbor) && !needsPreview(p.block) && atEdge && sourceEditId !== neighbor.id) {
+      event.preventDefault();
+      enterSourceEdit(neighbor.id, down ? 0 : neighbor.raw.length);
+      return;
+    }
+    if (down && p.block.type === 'code' && p.offset === p.block.raw.length) {
       const next = blocks[p.index + 1];
       if (!next) { event.preventDefault(); replace(text().length, text().length, '\n\n'); }
       else { event.preventDefault(); const pos = s.f + 1; restore({ a: pos, f: pos }); }
@@ -1656,6 +1737,41 @@ editor.addEventListener('keydown', (event) => {
 // 输入 Q 得到 "Q**bold** yy"，本地因为打开文档时该块恰好已是活动块而不复现。
 // 拖选中的 selectionchange 只记录选区；松手后再统一同步一次（点亮块、吸附壳内端点）。
 let pointerSelecting = false;
+// Home / End 的「模型边界吸附」待办：标记恒隐后「行首 / 行尾」与「格式内部的首尾」在屏幕上重合，
+// Chromium 会把光标落在可见文本的边界（也就是格式内部）。行首退格降级标题、行尾续写这些既有
+// 契约要的是**模型**边界，所以记下这次按键，等 selectionchange 落地后再判断要不要吸附。
+let pendingLineEdge = null;
+// 光标已经停在「可见首（末）字符的边界」时，直接吸附到 contentNode 的模型边界并返回 true。
+// 只有落在这两个边界上才吸附——软换行的中间行首 / 行尾保持浏览器原生行为。
+function snapLineEdge(edge) {
+  if (sourceMode) return false;
+  const dom = window.getSelection();
+  if (!dom || !dom.isCollapsed) return false;
+  const s = selection();
+  if (!s) return false;
+  const here = locate(s.f);
+  if (needsPreview(here.block)) return false;
+  const host = blockElement(here.block.id);
+  const run = host?.querySelector('.block-content') || host;
+  if (!run) return false;
+  const walker = document.createTreeWalker(run, NodeFilter.SHOW_TEXT);
+  let first = null, last = null, text;
+  while ((text = walker.nextNode())) {
+    if (!text.data.length || text.parentElement?.closest('.syntax-mark, .block-mark')) continue;
+    if (!first) first = text;
+    last = text;
+  }
+  const node = dom.anchorNode, off = dom.anchorOffset;
+  const atEdge = edge === 'home'
+    ? (node === first && off === 0) || (node === run && off === 0)
+    : Boolean(last && node === last && off === last.data.length) || (node === run && off === run.childNodes.length);
+  const bounds = contentNode(here.block);
+  const wanted = edge === 'home' ? bounds.start : bounds.end;
+  if (!atEdge || here.offset === wanted) return false;
+  const at = blockSourceStart(here.index) + wanted;
+  restore({ a: at, f: at }, { focus: false });
+  return true;
+}
 function syncEditorSelection() {
   // 源码视图：富文本高亮逻辑不适用，但选区变更仍要广播给订阅者（H2 契约覆盖两种视图）。
   if (sourceMode) {
@@ -1684,12 +1800,29 @@ function syncEditorSelection() {
     if (s) restore({ a: s.a, f: s.f }, { focus: false });
     return;
   }
+  // 任何路径（脚本 setBaseAndExtent、restore、浏览器自己）把光标放进富块的 `.block-source`：
+  // 原文在预览态是隐藏的，必须先把原文态打开（覆盖层），再往下算模型选区。
+  const anchor0 = dom0 ? dom0.anchorNode : null;
+  const sourceHost = anchor0 ? (anchor0.nodeType === Node.ELEMENT_NODE ? anchor0 : anchor0.parentElement) : null;
+  const hostEl = sourceHost && sourceHost.closest ? sourceHost.closest('.block-source') : null;
+  if (hostEl && !sourceEditId) {
+    const host = hostEl.closest('.block');
+    const block = blocks.find((b) => b.id === (host ? host.dataset.id : null));
+    if (block && needsPreview(block)) { sourceEditId = block.id; ensureSourceFiller(host, block); updateActive(); }
+  }
   const s = selection();
-  if (!s) return;
+  if (!s) { pendingLineEdge = null; return; }
+  if (pendingLineEdge) {
+    const edge = pendingLineEdge;
+    pendingLineEdge = null;
+    if (snapLineEdge(edge)) return;
+  }
   beforeSelection = s;
-  activeId = locate(s.f).block.id;
-  // 光标真的动了（方向键跳过标记、点击别处）就收回 Backspace 临时显示的标记。
-  if (revealedId) revealedId = null;
+  const target = locate(s.f).block;
+  activeId = target.id;
+  // 光标进富块必须先开原文态（否则光标停在隐藏的 `.block-source` 里会被浏览器丢掉）；
+  // 光标离开富块则关掉原文态，预览回来（D1）。
+  syncSourceEdit(target);
   updateActive();
   // 渲染层订阅者：选区变更单独广播（条目 18），与文档变更（render 内）分开推送。
   notifyRender();
@@ -1706,6 +1839,7 @@ document.addEventListener('selectionchange', () => {
 });
 editor.addEventListener('pointerdown', (event) => {
   if (event.button === 0 && !composing) pointerSelecting = true;
+  pendingLineEdge = null;
 });
 // 松手（含拖出窗口、被系统取消）后再同步一次，块点亮与壳内端点吸附都放到这一刻。
 const endPointerSelection = () => {
@@ -1716,7 +1850,8 @@ const endPointerSelection = () => {
 window.addEventListener('pointerup', endPointerSelection, true);
 window.addEventListener('pointercancel', endPointerSelection, true);
 editor.addEventListener('blur', () => {
-  revealedId = null;
+  // 失焦即退出原文态：光标不在编辑器里，不能把选区留在已隐藏的原文里。
+  if (sourceEditId) exitSourceEdit({ focus: false });
   if (!composing) { activeId = null; updateActive(); }
 });
 document.querySelectorAll('[data-command]').forEach((button) => {
@@ -2589,20 +2724,48 @@ function flashAnchor(node) {
   clearTimeout(node._flash);
   node._flash = setTimeout(() => node.classList.remove('flash'), 900);
 }
+// 富块上的可交互件：点它们不算「点块体」，各自保留原生 / 既有行为。
+function interactiveInBlock(target) {
+  return Boolean(target.closest('summary') || target.closest('a[href^="#ink-"]')
+    || target.closest('.ink-image button, .ink-image[data-ink-state="error"]')
+    || target.closest('.task-box') || target.closest('.block-edit-source'));
+}
+// 选中一个富块但**不放光标**：原文在预览态是隐藏的，光标停进去会被浏览器丢掉。选中只点亮
+// 块（大纲高亮 + 「编辑原文」入口出现），原文态由双击 / 按钮 / 键盘这些显式动作进入。
+function selectBlock(id) {
+  activeId = id;
+  updateActive();
+  if (document.activeElement === editor) window.getSelection()?.removeAllRanges();
+}
 editor.addEventListener('mousedown', (event) => {
   if (composing) return;
   if (event.target.closest('.task-box')) event.preventDefault();
   if (event.target.closest('.ink-image button, .ink-image[data-ink-state="error"]')) event.preventDefault();
-  const preview = event.target.closest('.block-preview');
-  if (preview && !(event.ctrlKey || event.metaKey) && !event.target.closest('summary') && !event.target.closest('a[href^="#ink-"]') && !event.target.closest('.ink-image button, .ink-image[data-ink-state="error"]')) {
-    event.preventDefault();
-    const id = preview.parentElement.dataset.id;
-    const index = blocks.findIndex(b => b.id === id);
-    const start = blocks.slice(0, index).reduce((n,b) => n + b.raw.length + 1, 0);
-    restore({ a: start, f: start });
-  }
+  const rich = event.target.closest('.rich-block');
+  // 2026-12-19 D1：富块单击保持预览——不再「点一下就切原文」。
+  if (!rich || rich.dataset.id === sourceEditId || event.target.closest('.block-source')) return;
+  if (event.ctrlKey || event.metaKey || interactiveInBlock(event.target)) return;
+  event.preventDefault();
+  if (sourceEditId) exitSourceEdit({ focus: false });
+  selectBlock(rich.dataset.id);
+});
+// 双击块体 = 显式进原文（D1 第 2 条）。
+editor.addEventListener('dblclick', (event) => {
+  if (composing) return;
+  const rich = event.target.closest('.rich-block');
+  if (!rich || event.target.closest('.block-source') || interactiveInBlock(event.target)) return;
+  event.preventDefault();
+  enterSourceEdit(rich.dataset.id);
+});
+// 点块外（任何位置，含工具栏 / 面板 / 其他块）退出原文态，回到预览。
+document.addEventListener('mousedown', (event) => {
+  if (!sourceEditId) return;
+  const block = event.target.closest?.('.block');
+  if (!block || block.dataset.id !== sourceEditId) exitSourceEdit({ focus: false });
 });
 editor.addEventListener('click', (event) => {
+  const editSource = event.target.closest('.block-edit-source');
+  if (editSource && !composing) { event.preventDefault(); enterSourceEdit(editSource.dataset.editSource); return; }
   const task = event.target.closest('.task-box');
   if (task && !composing) {
     event.preventDefault();
@@ -2648,6 +2811,7 @@ editor.addEventListener('click', (event) => {
 editor.addEventListener('keydown', (event) => {
   if (event.target.closest('.task-box') && [' ', 'Enter'].includes(event.key)) { event.preventDefault(); event.stopPropagation(); event.target.click(); }
   if (event.target.closest('.ink-image-load, .ink-image-zoom') && [' ', 'Enter'].includes(event.key)) { event.preventDefault(); event.stopPropagation(); event.target.click(); }
+  if (event.target.closest('.block-edit-source') && [' ', 'Enter'].includes(event.key)) { event.preventDefault(); event.stopPropagation(); event.target.click(); }
 });
 
 // Literal, Unicode-aware search in Markdown source. Replacements form one undo step.

@@ -227,8 +227,9 @@ with sync_playwright() as playwright:
         assert md(page) == "- [ ] **粗R**\n", f"任务项内输入错位：{md(page)!r}"
         cases.append("I6 隐藏态任务项内输入位置正确")
 
-        # 产品实际规则（不是注入的极端态）：非活动块隐藏、活动块显示，且结构性前缀不参与隐藏。
-        # 换一个没被注入 CSS 的页面，锁的是 `styles.css` 里那行选择器本身。
+        # 产品实际规则（2026-12-19 D1，条目 27）：行内标记**恒隐**——活动块与非活动块都是
+        # display:none，结构性前缀（脚注 / 链接定义）除外。换一个没被注入 CSS 的页面，
+        # 锁的是 `styles.css` 里那行选择器本身。
         page2 = context.new_page()
         page2_errors = []
         page2.on("pageerror", lambda error: page2_errors.append(str(error)))
@@ -243,10 +244,11 @@ with sync_playwright() as playwright:
         ink_load(page2, "第一段 **粗** 结束\n\n第二段 **粗** 结束\n", name="rule1.md")
         click_text(page2, "结束", index=0)
         rows = page2.evaluate(display)
-        assert rows[0][0] and rows[0][1] == ["inline", "inline"], f"活动块标记未显示：{rows!r}"
+        assert rows[0][0], f"点击后第一段应当是活动块：{rows!r}"
+        assert rows[0][1] == ["none", "none"], f"活动块标记仍在显示：{rows!r}"
         idle = [row for row in rows[1:] if row[1]]
         assert idle and all(set(row[1]) == {"none"} for row in idle), f"非活动块标记仍在显示：{rows!r}"
-        cases.append("CSS 契约：活动块标记显示、非活动块标记 display:none")
+        cases.append("CSS 契约：活动块与非活动块的行内标记都 display:none（恒隐）")
 
         # 脚注 / 链接定义的前缀是有意义的结构，失焦后也必须可见（v05 契约）。
         ink_load(page2, "正文[^n]\n\n[^n]: 注释\n", name="rule2.md")
@@ -258,8 +260,8 @@ with sync_playwright() as playwright:
         assert defs and set(defs) == {"inline"}, f"脚注定义前缀被误隐藏：{defs!r}"
         cases.append("CSS 契约：非活动块的脚注/链接定义前缀仍可见")
 
-        # I7 — 活动块里标记可见时，行尾 End + Shift+← 会原生选中一个不可编辑的原子壳
-        # （选区里没有正文）。此时输入必须留在原地，不能把闭标记一起替换掉（复审 I-1）。
+        # I7 — 标记恒隐后，行尾 End + Shift+← 只能选到**可见正文**（选区里没有标记壳）。
+        # 输入替换的是可见正文，标记对必须保持完整、不能被吞掉或拆散。
         page2_md = lambda: page2.evaluate("() => window.inkstone.getMarkdown()")
         ink_load(page2, "**粗**\n", name="rule3.md")
         click_text(page2, "粗")
@@ -267,20 +269,22 @@ with sync_playwright() as playwright:
         page2.wait_for_timeout(80)
         page2.keyboard.press("Shift+ArrowLeft")
         page2.wait_for_timeout(80)
+        assert page2.evaluate("() => getSelection().toString()") == "粗", "隐藏态下行尾选区应当只覆盖可见正文"
         page2.keyboard.type("替")
         page2.wait_for_timeout(250)
-        assert page2_md() == "**粗**替\n", f"行尾选到闭标记后输入吞了标记：{page2_md()!r}"
-        # 对称：行首 Home + Shift+→ 选到开标记，输入落在标记之前
+        assert page2_md() == "**替**\n", f"行尾选区输入吞了标记：{page2_md()!r}"
+        # 对称：行首 Home + Shift+→ 同样只选到可见正文，输入后标记对仍然完整
         ink_load(page2, "**粗**\n", name="rule4.md")
         click_text(page2, "粗")
         page2.keyboard.press("Home")
         page2.wait_for_timeout(80)
         page2.keyboard.press("Shift+ArrowRight")
         page2.wait_for_timeout(80)
+        assert page2.evaluate("() => getSelection().toString()") == "粗", "隐藏态下行首选区应当只覆盖可见正文"
         page2.keyboard.type("替")
         page2.wait_for_timeout(250)
-        assert page2_md() == "替**粗**\n", f"行首选到开标记后输入吃掉了标记：{page2_md()!r}"
-        cases.append("I7 选中原子壳后输入不吞标记（行尾/行首对称）")
+        assert page2_md() == "**替**\n", f"行首选区输入吃掉了标记：{page2_md()!r}"
+        cases.append("I7 隐藏态 Shift+←/→ 只选可见正文，输入后标记对完整（行尾/行首对称）")
 
         # I8 — 跨块选区（粗体里到下一段）删除：不吞没被选中的正文，也不留孤立标记。
         ink_load(page2, "**粗**\n\n第二段\n", name="rule5.md")
