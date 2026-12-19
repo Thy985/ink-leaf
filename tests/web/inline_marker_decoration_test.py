@@ -127,18 +127,18 @@ with sync_playwright() as playwright:
         ], info
         cases.append("D1 标记是带源区间的原子装饰壳")
 
-        # D2 — clicking a marker decoration keeps the typed character out of the
-        # shell: Chromium leaves the caret in the shell's text, the beforeinput
-        # guard takes over and inserts at the snapped model position, so the
-        # pair stays balanced and the character lands in the visible text.
+        # D2 — 2026-12-19 D1 之后标记恒隐，屏幕上没有可点的标记壳：点正文左缘（标记原先渲染的
+        # 位置）后输入，字符必须落在可见文本里，标记对保持完整。
         load(page, "**粗体**\n")
-        page.locator("#editor .syntax-mark").first.click(force=True)
+        assert click_char(page, "粗体")
         page.wait_for_timeout(100)
+        page.keyboard.press("Home")
+        page.wait_for_timeout(80)
         page.keyboard.type("甲")
         page.wait_for_timeout(150)
         after = md(page)
         assert after.count("**") == 2 and "甲" in after, after
-        cases.append("D2 点击标记装饰后输入落在可见文本、标记对完整")
+        cases.append("D2 标记恒隐后点击正文边缘输入落在可见文本、标记对完整")
 
         # D3 — typing at the visible end inserts before the closing decoration.
         load(page, "**粗体**\n")
@@ -206,6 +206,10 @@ with sync_playwright() as playwright:
 
         # D8 — nested markers survive edits inside the label of a link.
         load(page, "[**粗**](https://x.com) 尾\n")
+        # 标记恒隐后，「行首」与「标签起点」在屏幕上重合：打开文档时光标已经在行首，
+        # 点击同一个视觉位置 Chromium 不会移动光标。先失焦，保证这次点击真的落到标签里。
+        page.mouse.click(20, 20)
+        page.wait_for_timeout(120)
         assert click_char(page, "粗")
         page.keyboard.type("甲")
         page.wait_for_timeout(150)

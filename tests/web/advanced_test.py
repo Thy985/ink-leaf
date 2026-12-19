@@ -30,10 +30,10 @@ with sync_playwright() as p:
  assert page.locator('.block-preview .katex').count()==1
  assert md()==table
  ok('GFM 表格、三种对齐、行内格式、转义管道与单元格公式')
- page.locator('.block-preview table').click();page.keyboard.press('Control+End');page.keyboard.insert_text('!')
+ page.locator('.block-preview table').dblclick();page.keyboard.press('Control+End');page.keyboard.insert_text('!')
  assert md().endswith('!'),repr(md());blur()
  assert page.locator('.block-preview table').count()==1
- ok('点击表格进入源码、输入与失焦预览原文不污染')
+ ok('双击表格进入源码、输入与失焦预览原文不污染')
  load(table);caret(0,len(table));page.keyboard.press('Enter')
  assert md().endswith('\n|   |   |   |'),repr(md())
  page.keyboard.press('Control+z');assert md()==table

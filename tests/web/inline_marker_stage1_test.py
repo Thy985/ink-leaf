@@ -135,24 +135,22 @@ with sync_playwright() as playwright:
         assert md(page).startswith("## **粗体**"), repr(md(page))
         cases.append("I2 连续隐藏标记边界 Delete 不删 *")
 
-        # I3 (M2) — clicking a marker decoration must not let typing land inside it. Stage 2
-        # turned markers into contenteditable=false decorations, so the click snaps the caret
-        # outside the shell and the typed character joins the visible text.
+        # I3 (M2) — 2026-12-19 D1 之后标记恒隐，屏幕上没有可点的标记壳：点正文左缘（标记原先
+        # 渲染的位置）后输入，字符必须落在可见文本里，标记对保持完整。
         load(page, "**粗体**\n")
         assert click_char(page, "粗体")
         page.wait_for_timeout(120)
-        page.locator("#editor .syntax-mark").first.click(force=True)
+        page.keyboard.press("Home")
         page.wait_for_timeout(80)
         page.keyboard.type("甲")
         page.wait_for_timeout(150)
         after = md(page)
         assert after.count("**") == 2, after
         assert "甲" in after, after
-        cases.append("I3 点击标记装饰后输入不写进标记")
+        cases.append("I3 标记恒隐后点击正文边缘输入不写进标记")
 
-        # I4 — dragging across the whole line now selects the atomic pair too
-        # (the decorations are visible inline boxes, so a whole-line drag covers
-        # them): replacing rewrites the whole line, markers included.
+        # I4 — 2026-12-19 D1 之后标记恒隐：整行拖选只覆盖**可见正文**（标记壳不可见、选不进去），
+        # 替换的是正文内容，标记对保持完整——所见即所得，不再「整行连标记一起改写」。
         load(page, "**粗体**\n")
         box = block_box(page)
         page.mouse.move(box["x"] + 1, box["y"] + box["height"] / 2)
@@ -162,8 +160,8 @@ with sync_playwright() as playwright:
         page.wait_for_timeout(120)
         page.keyboard.type("甲")
         page.wait_for_timeout(150)
-        assert md(page) == "甲\n", repr(md(page))
-        cases.append("I4 整行拖选替换：原子标记随选区一起变化")
+        assert md(page) == "**甲**\n", repr(md(page))
+        cases.append("I4 整行拖选只覆盖可见正文：替换正文、标记对保持完整")
 
         # I5 — a synthetic selection across markers must not change the document.
         # (Copying a Markdown source range legitimately includes `**`; that is by design.)
@@ -181,10 +179,12 @@ with sync_playwright() as playwright:
         assert md(page) == "正文 **粗体** 完\n", repr(md(page))
         cases.append("I5 跨标记选区不改变文档")
 
-        # I6 — nested markers: Backspace at the link-open mark unwraps that layer
-        # (stage 2 semantics): the link wrapper disappears, the label and its own
-        # markup survive balanced — never a lone `*` or a half-open bracket pair.
+        # I6 — nested markers: Home 吸附到**模型**行首（内容起点、标记之前），所以行首退格解包的是
+        # 最外层链接；标签自己的行内标记保持成对——不留孤立 `*`，也不留半截括号。
         load(page, "[**粗**](https://x.com)\n")
+        # 打开文档时光标已在行首，与「标签起点」视觉重合；先失焦，保证这次点击真的落到标签里。
+        page.mouse.click(20, 20)
+        page.wait_for_timeout(120)
         assert click_char(page, "粗")
         page.keyboard.press("Home")
         page.keyboard.press("Backspace")
@@ -192,7 +192,7 @@ with sync_playwright() as playwright:
         after = md(page)
         assert after.count("**") % 2 == 0, repr(after)
         assert "[" not in after and "]" not in after, repr(after)
-        cases.append("I6 嵌套标记处退格解包外层、不留半截括号")
+        cases.append("I6 嵌套标记处行首退格解包外层、不留半截括号")
 
         # I7 — point()/domPoint() round trip across inline marker boundaries.
         load(page, "前 **粗体** 后\n")
