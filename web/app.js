@@ -32,6 +32,10 @@ let activeId = null;
 // 富块原文态（2026-12-19 D1）：只有显式动作（双击 / 「编辑原文」按钮 / 键盘）才进入，
 // 单击与活动态都保持预览。退出后原文重新隐藏，光标必须离开已隐藏的 `.block-source`。
 let sourceEditId = null;
+// 单击选中的富块（预览态、无光标）：记下选中那一刻的模型光标。只要光标还没动，松手时的
+// 选区同步就不得把 activeId 改回光标所在块——否则「单击选中富块」的高亮与「编辑原文」入口
+// 会在松手瞬间消失（复审 F1 的另一半）。光标一动（点击别处 / 方向键 / 输入）即失效。
+let richSelect = null;
 let composing = false;
 let compositionTimer;
 let mobileBusy = false;
@@ -442,6 +446,7 @@ function enterSourceEdit(id, offset = 0) {
   const block = blocks[index];
   if (!block || !needsPreview(block)) return;
   sourceEditId = id;
+  richSelect = null;
   activeId = id;
   ensureSourceFiller(blockElement(id), block);
   updateActive();
@@ -453,6 +458,7 @@ function exitSourceEdit({ focus = true } = {}) {
   if (!sourceEditId) return;
   const index = blocks.findIndex((b) => b.id === sourceEditId);
   sourceEditId = null;
+  richSelect = null;
   updateActive();
   if (index < 0) return;
   for (let i = index - 1; i >= 0; i -= 1) {
@@ -669,6 +675,7 @@ function render(sel = null) {
   doc = buildDocContext(blocks);
   // 原文态跟着文档走：块被撤销 / 重排掉之后原文态必须收掉，否则类名会挂在一个不存在的 id 上。
   if (sourceEditId && !blocks.some((b) => b.id === sourceEditId)) sourceEditId = null;
+  if (richSelect && !blocks.some((b) => b.id === richSelect.id)) richSelect = null;
   const existing = new Map([...editor.children].map((n) => [n.dataset.id, n]));
   const kept = new Set();
   blocks.forEach((block, index) => {
@@ -1818,6 +1825,19 @@ function syncEditorSelection() {
     if (snapLineEdge(edge)) return;
   }
   beforeSelection = s;
+  if (richSelect) {
+    // 单击选中的富块仍然没有光标：只要光标没动，就不许光标块夺走高亮（松手时的那次同步）。
+    // 原文态仍按光标实际位置同步——点别的块必须退出原文态。
+    const host = blockElement(richSelect.id);
+    const anchor = window.getSelection()?.anchorNode;
+    if (host && anchor && !host.contains(anchor) && s.a === richSelect.a && s.f === richSelect.f) {
+      syncSourceEdit(locate(s.f).block);
+      updateActive();
+      notifyRender();
+      return;
+    }
+    richSelect = null;
+  }
   const target = locate(s.f).block;
   activeId = target.id;
   // 光标进富块必须先开原文态（否则光标停在隐藏的 `.block-source` 里会被浏览器丢掉）；
@@ -1852,6 +1872,7 @@ window.addEventListener('pointercancel', endPointerSelection, true);
 editor.addEventListener('blur', () => {
   // 失焦即退出原文态：光标不在编辑器里，不能把选区留在已隐藏的原文里。
   if (sourceEditId) exitSourceEdit({ focus: false });
+  richSelect = null;
   if (!composing) { activeId = null; updateActive(); }
 });
 document.querySelectorAll('[data-command]').forEach((button) => {
@@ -1882,7 +1903,7 @@ $('source-toggle').onclick = () => {
   $('source-toggle').textContent = sourceMode ? '返回编辑' : '源文';
   $('source-toggle').setAttribute('aria-pressed', String(sourceMode));
   if (sourceMode) { source.value = text(); resizeSource(); restore(sel); }
-  else { activeId = null; render(sel); }
+  else { activeId = null; sourceEditId = null; richSelect = null; render(sel); }
 };
 source.addEventListener('input', () => {
   if (composing) return;
@@ -1921,7 +1942,7 @@ async function openWebFile() {
     const value = decodeUtf8(await file.arrayBuffer());
     leaveDocState();
     filename = file.name; savedText = value; webHandle = handle;
-    history = []; future = []; lastKind = ''; activeId = null;
+    history = []; future = []; lastKind = ''; activeId = null; sourceEditId = null; richSelect = null;
     imageCache.clear();
     apply(value, { a: 0, f: 0 }, 'open', false);
     toast(`已打开 ${filename}`);
@@ -2025,7 +2046,7 @@ async function runMobileFile(action, exportName = null, exportText = null) {
       const value = result.text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
       leaveDocState();
       filename = result.filename || '导入文档.md'; savedText = value;
-      history = []; future = []; lastKind = ''; activeId = null;
+      history = []; future = []; lastKind = ''; activeId = null; sourceEditId = null; richSelect = null;
       imageCache.clear();
       beforeSelection = { a: 0, f: 0 };
       // Import should not summon the keyboard behind the system file picker.
@@ -2734,8 +2755,16 @@ function interactiveInBlock(target) {
 // 块（大纲高亮 + 「编辑原文」入口出现），原文态由双击 / 按钮 / 键盘这些显式动作进入。
 function selectBlock(id) {
   activeId = id;
+  // 2026-12-19 D1：不能清空选区。removeAllRanges 之后 Chromium 会在编辑器里重新落一个光标
+  // （实测落在上一块段首）并触发 selectionchange，syncEditorSelection 随即把 activeId 改回
+  // 那个块——被点击的富块立刻失去高亮与「编辑原文」入口，随后键入的字符还会写进上一块
+  // （复审 F1）。保留原光标：它一定在纯文本块里（原本在富块原文的话 exitSourceEdit 已先挪走）；
+  // 有范围选区则收成光标，免得下一次按键把选中的正文替换掉。
+  const s = window.getSelection();
+  if (s && s.rangeCount && editor.contains(s.anchorNode) && !s.isCollapsed) s.collapseToEnd();
+  const model = selection();
+  richSelect = { id, a: model ? model.a : null, f: model ? model.f : null };
   updateActive();
-  if (document.activeElement === editor) window.getSelection()?.removeAllRanges();
 }
 editor.addEventListener('mousedown', (event) => {
   if (composing) return;
@@ -3016,7 +3045,7 @@ function installNativeDocument(result, action) {
   }
   if (typeof result.text === 'string') {
     savedText = typeof result.savedText === 'string' ? result.savedText : result.text;
-    history = []; future = []; lastKind = ''; activeId = null;
+    history = []; future = []; lastKind = ''; activeId = null; sourceEditId = null; richSelect = null;
     imageCache.clear();
     beforeSelection = { a: 0, f: 0 };
     apply(result.text, { a: 0, f: 0 }, 'native', false);

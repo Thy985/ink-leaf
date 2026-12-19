@@ -195,8 +195,10 @@ with sync_playwright() as playwright:
         click_block(page, "list", 2)  # 有序列表一
         active_ol = probe(page)
         ol_active = [row for row in active_ol if "list active" in row["cls"]]
+        ol_idle = [row for row in idle if "list" in row["cls"].split()][2]  # 有序列表一（未点击时）
         assert ol_active and ol_active[0]["beforeDisplay"] == "block", f"有序列表活动态丢了序号：{ol_active}"
-        assert ol_active[0]["beforeContent"] == idle_first["beforeContent"] or True
+        assert ol_active[0]["beforeContent"] == ol_idle["beforeContent"], (
+            f"有序列表活动态序号内容变了：{ol_idle['beforeContent']} → {ol_active[0]['beforeContent']}")
         assert geometry(idle) == geometry(active_ol), "点击有序列表后几何变了"
         cases.append("条目 5：列表 / 有序列表 active 保留符号与缩进，几何不变")
 
@@ -400,6 +402,37 @@ with sync_playwright() as playwright:
             assert text == "- [ ] 一\n\n普通段落", f"[{mode}] 空任务项回车没有退出列表：{text!r}"
             tp.close()
         cases.append("条目 5 连带：空任务项回车退出列表（键入路径与真实点击路径）")
+
+        # --- 复审 F1：单击富块不得挪动光标、不得丢选中态 -------------------------
+        f1 = context.new_page()
+        f1.on("dialog", lambda dialog: dialog.accept())
+        f1.on("pageerror", lambda error: errors.append(str(error)))
+        boot(f1)
+        ink_load(f1, "段落甲乙丙。\n\n```js\nconst a = 1;\n```\n\n尾段。\n", name="review-1219-f1.md")
+        f1.evaluate(
+            """() => { const t = document.querySelector('#editor .block.paragraph .block-content').firstChild;
+              const r = document.createRange(); r.setStart(t, 2); r.collapse(true);
+              const s = getSelection(); s.removeAllRanges(); s.addRange(r); }"""
+        )
+        f1.wait_for_timeout(200)
+        before_sel = f1.evaluate("() => JSON.stringify(window.inkstoneGetSelection())")
+        spot = f1.evaluate(
+            """() => { const el = document.querySelector('#editor .block.code');
+              const r = el.getBoundingClientRect(); return { x: r.left + 40, y: r.top + 20 }; }"""
+        )
+        f1.mouse.click(spot["x"], spot["y"])
+        f1.wait_for_timeout(250)
+        after_sel = f1.evaluate("() => JSON.stringify(window.inkstoneGetSelection())")
+        assert after_sel == before_sel, f"单击富块后光标被挪动：{before_sel} → {after_sel}"
+        active_cls = f1.evaluate("() => [...document.querySelectorAll('#editor .block.active')].map((b) => b.className)")
+        assert any("code" in cls for cls in active_cls), f"单击富块后丢了选中态：{active_cls}"
+        f1.keyboard.type("X", delay=80)
+        f1.wait_for_timeout(250)
+        text = md(f1)
+        assert text.startswith("段落X甲乙丙。"), f"单击富块后键入没有落在原光标处：{text!r}"
+        assert "```js\nconst a = 1;\n```" in text, f"代码块被改写：{text!r}"
+        f1.close()
+        cases.append("F1：单击富块保持选中态与原光标，键入落在原光标处（不写进别的块）")
 
         assert not errors, errors
     finally:
