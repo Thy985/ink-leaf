@@ -2,7 +2,7 @@
 // 渲染层组件，通过 desktop.ai 调用主进程 AI 能力层。
 
 import { getAgentPanel, setAgentPanel, toggleAgentPanel, rememberedAgentPanel, setViewMode, readSession, writeSession, setAgentCollapsed, syncAgentDock } from './agent-panel-state.js';
-import { addProposal, setProposalStatus, getProposals, clearProposals, moveProposals, subscribe, planEdits, blockRanges, blocksIn, isValidApplyMode, DEFAULT_APPLY_MODE } from './proposals.js';
+import { addProposal, setProposalStatus, getProposals, clearProposals, moveProposals, subscribe, planEdits, blockRanges, blocksIn, isValidApplyMode, normalizeApplyMode, DEFAULT_APPLY_MODE } from './proposals.js';
 import { createInlineSuggestion, INLINE_MAX_CANDIDATES, INLINE_BATCH_SIZE } from './inline-suggestion.js';
 import { folderOptions, describeScope, parseMentions } from './ai-scope.js';
 import { createDraft } from './drafts.js';
@@ -21,21 +21,21 @@ const aiProposalSelections = new Map();
 let aiDocKey = '(untitled)';
 let reviewProposalSeq = 0;
 
-// 权限模式（17A：成果形态是权限模式而非禁令）。manual 是默认；auto 默认关闭，只能由用户在
-// 面板里显式开启。持久化走 localStorage——不写 session.json、不新增桥接通道。
-// auto 只是把「确认触发者」从点击换成事件，写入仍走 planEdits → inkstoneReplaceRanges，
-// 多条合成一次替换、一个撤销项，因此天然可撤销；写盘仍只经保存入口。
+// 权限模式（D2，条目 27）：默认 direct（直改）——提案生成后立即经同一套编辑器流水线落入文档，
+// 并落一条持久化变更集；confirmed（「先确认再应用」）保留为可选开关、默认关。
+// 持久化走 localStorage——不写 session.json、不新增桥接通道。旧键值 manual/auto 由
+// normalizeApplyMode 映射为 confirmed/direct（只迁移，不再写回旧值）。
 const APPLY_MODE_KEY = 'inkstone.applyMode';
 function readApplyMode() {
-  try { return localStorage.getItem(APPLY_MODE_KEY) === 'auto' ? 'auto' : DEFAULT_APPLY_MODE; }
+  try { return normalizeApplyMode(localStorage.getItem(APPLY_MODE_KEY)); }
   catch { return DEFAULT_APPLY_MODE; }
 }
 let applyMode = readApplyMode();
 function persistApplyMode(mode) {
   try {
-    if (mode === 'auto') localStorage.setItem(APPLY_MODE_KEY, 'auto');
+    if (mode === 'confirmed') localStorage.setItem(APPLY_MODE_KEY, 'confirmed');
     else localStorage.removeItem(APPLY_MODE_KEY);
-  } catch { /* 隐私模式禁用存储：回落 manual，不记忆 */ }
+  } catch { /* 隐私模式禁用存储：回落 direct，不记忆 */ }
 }
 function setApplyMode(mode) {
   if (!isValidApplyMode(mode)) throw new Error(`未知权限模式：${mode}`);
@@ -43,6 +43,379 @@ function setApplyMode(mode) {
   persistApplyMode(mode);
   renderApplyModeControl();
 }
+
+// ---------------------------------------------------------------------------
+// D2 变更集（WP5.2）：已落入文档的 AI 批次持久化回执 + diff 审阅 + 一键回退。
+// - 记录只由主进程写 changesets.json（三个最小通道 ai:changeset:list/add/update）；
+// - 回退只在渲染层经 window.inkstoneReplaceRanges 改内存文本并产生一个 undo 步，绝不直接写盘；
+// - 指纹 = 应用后内存文本的 SHA-256 + UTF-8 字节数（渲染层取不到磁盘 stat，不为此新增通道）；
+//   回退时当前文本指纹一致 → 按偏移还原；不一致 / 截断条目 → 按已写入片段在当前全文唯一定位；
+// - 提案仓库保持活态内存语义，本块只是新增的历史层，不改提案组件。
+// ---------------------------------------------------------------------------
+const CHANGESET_FIELD_MAX = 4000;
+const CHANGESET_ENTRY_MAX = 50;
+const CHANGESET_LABEL_MAX = 100;
+const CHANGESET_SOURCE_LABELS = { selection: '选区', review: '审阅', task: '任务' };
+const CHANGESET_MODE_LABELS = { direct: '直改', confirmed: '先确认再应用' };
+let aiChangesets = [];
+const changesetPartial = new Map(); // id -> { skipped: [{ index, reason }] }，仅内存标注「部分冲突」
+const changesetOpenIds = new Set();
+const changesetUiOpen = new Set();
+let changesetLoadSeq = 0;
+// 「未保存前」起点：打开文档 / 成功保存时重置；只回退此后创建的 applied 变更集（R5）。
+let changesetSaveMarker = Date.now();
+let lastChangesetRevert = null; // { id, beforeText, afterText }，供 undo/redo 同步回退状态（设计稿 8.3）
+
+function changesetAvailable() {
+  return typeof window.desktop?.ai?.changesetList === 'function' && typeof window.desktop?.ai?.changesetAdd === 'function' && typeof window.desktop?.ai?.changesetUpdate === 'function';
+}
+
+function clipText(value, max) {
+  let text = String(value ?? '').slice(0, max);
+  const last = text.charCodeAt(text.length - 1);
+  if (last >= 0xd800 && last <= 0xdbff) text = text.slice(0, -1);
+  return text;
+}
+
+function newChangesetId() {
+  return `c_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+}
+
+async function sha256Hex(text) {
+  try {
+    const data = new TextEncoder().encode(text);
+    const buffer = await crypto.subtle.digest('SHA-256', data);
+    return [...new Uint8Array(buffer)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  } catch { return null; }
+}
+
+async function computeDocumentFingerprint(text) {
+  const hash = await sha256Hex(text);
+  if (!hash) return null;
+  return { size: new TextEncoder().encode(text).length, mtimeMs: Date.now(), hash };
+}
+
+function sameDocumentFingerprint(recorded, current) {
+  if (!recorded || !current) return false;
+  return recorded.size === current.size && recorded.hash === current.hash;
+}
+
+function normalizedDocPath(value) {
+  return String(value || '').replace(/\\/g, '/').replace(/^\/\/\?\//, '').replace(/\/+$/, '').toLowerCase();
+}
+
+function changesetIsDangling(record) {
+  if (!record.doc?.documentPath) return false;
+  const current = currentDocumentPath();
+  if (!current) return true;
+  return normalizedDocPath(record.doc.documentPath) !== normalizedDocPath(current);
+}
+
+async function loadChangesets(docKey = aiDocKey) {
+  if (!changesetAvailable()) return;
+  const seq = ++changesetLoadSeq;
+  try {
+    const result = await window.desktop.ai.changesetList(docKey);
+    if (seq !== changesetLoadSeq || docKey !== aiDocKey) return;
+    if (result?.ok && Array.isArray(result.changesets)) {
+      aiChangesets = result.changesets;
+      renderChangesets();
+    }
+  } catch { /* 读取失败保持空列表；不阻断编辑 */ }
+}
+
+function changesetStatusOf(record) {
+  if (record.status === 'rolledBack') return { key: 'rolledBack', label: '已回退' };
+  if (changesetPartial.has(record.id)) return { key: 'partial', label: '部分冲突' };
+  return { key: 'applied', label: '已应用' };
+}
+
+function summarizeSkippedReasons(skipped) {
+  const counts = new Map();
+  for (const item of skipped || []) counts.set(item.reason, (counts.get(item.reason) || 0) + 1);
+  return [...counts.entries()].map(([reason, count]) => `${reason} ${count} 条`).join('；');
+}
+
+// 记录一批已经成功落入文档的 AI 修改。文本已生效而落盘失败时不回滚文本，如实交给调用方提示。
+async function recordChangeset({ entries, source, mode, instruction = '', taskId = null, postText }) {
+  if (!changesetAvailable() || !Array.isArray(entries) || !entries.length) return { ok: false, skipped: true };
+  const docKey = aiDocKey;
+  const documentPath = currentDocumentPath();
+  const filename = clipText(String(getFilename() || '未命名.md').replace(/[\\/]/g, '_'), 200) || '未命名.md';
+  const normalized = [];
+  for (const entry of entries.slice(0, CHANGESET_ENTRY_MAX)) {
+    if (!entry || !Number.isInteger(entry.start) || !Number.isInteger(entry.end) || entry.end < entry.start || entry.start < 0) continue;
+    let original = String(entry.original ?? '');
+    let suggested = String(entry.suggested ?? '');
+    let truncated = entry.truncated === true;
+    if (original.length > CHANGESET_FIELD_MAX) { original = clipText(original, CHANGESET_FIELD_MAX); truncated = true; }
+    if (suggested.length > CHANGESET_FIELD_MAX) { suggested = clipText(suggested, CHANGESET_FIELD_MAX); truncated = true; }
+    if (!original && !suggested) continue;
+    const blockIds = Array.isArray(entry.blockIds) ? entry.blockIds.filter((id) => typeof id === 'string' && id).slice(0, 100) : [];
+    normalized.push({ start: entry.start, end: entry.end, blockIds, original, suggested, label: clipText(entry.label || '', CHANGESET_LABEL_MAX), truncated });
+  }
+  if (!normalized.length) return { ok: false, skipped: true };
+  const nowIso = new Date().toISOString();
+  const record = {
+    id: newChangesetId(),
+    version: 1,
+    doc: {
+      docKey: String(docKey || filename),
+      documentPath: /^(?:[A-Za-z]:[\\/]|\\\\|\/)/.test(documentPath) && /\.(?:md|markdown|txt)$/i.test(documentPath) ? documentPath : null,
+      filename,
+    },
+    source: ['selection', 'review', 'task'].includes(source) ? source : 'selection',
+    mode: mode === 'confirmed' ? 'confirmed' : 'direct',
+    instruction: clipText(instruction, CHANGESET_FIELD_MAX),
+    scope: { document: true, folders: false },
+    entries: normalized,
+    fingerprint: await computeDocumentFingerprint(typeof postText === 'string' ? postText : getText()),
+    taskId: typeof taskId === 'string' && /^t_[a-z0-9]{6,40}$/.test(taskId) ? taskId : null,
+    status: 'applied',
+    createdAt: nowIso,
+    appliedAt: nowIso,
+    rolledBackAt: null,
+  };
+  try {
+    const result = await window.desktop.ai.changesetAdd(record);
+    if (!result?.ok) throw new Error(result?.message || '保存失败');
+    if (docKey === aiDocKey) {
+      const saved = result.changeset || record;
+      aiChangesets = [saved, ...aiChangesets.filter((item) => item.id !== saved.id)];
+      renderChangesets();
+    }
+    return { ok: true, changeset: result.changeset || record };
+  } catch (error) {
+    return { ok: false, message: friendlyError(error, '未知原因') };
+  }
+}
+
+function rangeOverlaps(a, b) {
+  if (a.start === a.end && b.start === b.end) return a.start === b.start;
+  if (a.start === a.end) return b.start < a.start && a.start < b.end;
+  if (b.start === b.end) return a.start < b.start && b.start < a.end;
+  return a.start < b.end && b.start < a.end;
+}
+
+// 计算一批条目在当前全文上的还原位置（仅内存计算，不写盘）。
+// 指纹一致且无截断 → 按应用前偏移 + 前序条目位移差还原；否则按已写入片段（suggested）在当前全文唯一定位；
+// 缺失 / 多处命中 / 位置重叠一律跳过并给出原因，不猜测性还原。
+function planChangesetRevert(record, text, fingerprintSame) {
+  const hasTruncated = record.entries.some((entry) => entry.truncated === true);
+  const canOffset = fingerprintSame && !hasTruncated;
+  const offsetPositions = [];
+  if (canOffset) {
+    const order = record.entries.map((entry, index) => ({ entry, index })).sort((a, b) => a.entry.start - b.entry.start || a.index - b.index);
+    let delta = 0;
+    for (const { entry, index } of order) {
+      offsetPositions[index] = entry.start + delta;
+      delta += entry.suggested.length - (entry.end - entry.start);
+    }
+  }
+  const targets = [];
+  const skipped = [];
+  for (let index = 0; index < record.entries.length; index += 1) {
+    const entry = record.entries[index];
+    let range = null;
+    if (canOffset) {
+      const pos = offsetPositions[index];
+      const len = entry.suggested.length;
+      if (Number.isInteger(pos) && pos >= 0 && pos + len <= text.length && text.slice(pos, pos + len) === entry.suggested) {
+        range = { start: pos, end: pos + len };
+      }
+    }
+    if (!range) {
+      const needle = entry.suggested;
+      if (!needle) { skipped.push({ index, reason: '原文已不存在' }); continue; }
+      const at = text.indexOf(needle);
+      if (at === -1) { skipped.push({ index, reason: '原文已不存在' }); continue; }
+      // 从 at+1 找第二处：必须覆盖重叠命中（例如 4000 个「新」位于 4200 个「新」里）。
+      if (text.indexOf(needle, at + 1) !== -1) { skipped.push({ index, reason: '原文多处出现' }); continue; }
+      range = { start: at, end: at + needle.length };
+    }
+    if (targets.some((target) => rangeOverlaps(range, target))) { skipped.push({ index, reason: '条目位置重叠' }); continue; }
+    targets.push({ ...range, value: entry.original, index });
+  }
+  return { targets, skipped };
+}
+
+async function revertChangesetById(id, options = {}) {
+  const record = aiChangesets.find((item) => item.id === id);
+  if (!record || record.status !== 'applied') {
+    if (!options.silent) toast('该变更集已回退或不存在');
+    return { ok: false, reverted: 0, skipped: [] };
+  }
+  const text = getText();
+  const fingerprint = await computeDocumentFingerprint(text);
+  const fingerprintSame = sameDocumentFingerprint(record.fingerprint, fingerprint);
+  const { targets, skipped } = planChangesetRevert(record, text, fingerprintSame);
+  let reverted = 0;
+  if (targets.length) {
+    const edits = targets.slice().sort((a, b) => b.start - a.start).map(({ start, end, value }) => ({ start, end, value }));
+    let ok = false;
+    try { ok = window.inkstoneReplaceRanges(edits); }
+    catch (error) {
+      if (!options.silent) toast(friendlyError(error, '回退 AI 修改失败'));
+      return { ok: false, reverted: 0, skipped };
+    }
+    if (!ok) {
+      if (!options.silent) toast('回退 AI 修改失败：修改范围已失效，请重试');
+      return { ok: false, reverted: 0, skipped };
+    }
+    reverted = targets.length;
+  }
+  const afterText = getText();
+  let statusSynced = true;
+  if (reverted > 0 && skipped.length === 0) {
+    try {
+      const result = await window.desktop.ai.changesetUpdate(id, { status: 'rolledBack', rolledBackAt: new Date().toISOString() });
+      if (!result?.ok || !result.changeset) throw new Error(result?.message || '状态更新失败');
+      const index = aiChangesets.findIndex((item) => item.id === id);
+      if (index >= 0) aiChangesets[index] = result.changeset;
+      changesetPartial.delete(id);
+      lastChangesetRevert = { id, beforeText: text, afterText };
+    } catch (error) {
+      statusSynced = false;
+      if (!options.silent) toast(`文本已回退，但变更集状态未能更新（${friendlyError(error, '未知原因')}）`);
+    }
+  } else if (skipped.length) {
+    changesetPartial.set(id, { skipped });
+  }
+  renderChangesets();
+  if (!options.silent) {
+    if (!skipped.length && reverted) toast(`已回退此变更（${reverted} 条），可用撤销恢复`);
+    else if (skipped.length) toast(`已回退 ${reverted} 条，跳过 ${skipped.length} 条：${summarizeSkippedReasons(skipped)}；冲突条目保留已应用，可处理后重试`);
+  }
+  return { ok: true, reverted, skipped, statusSynced };
+}
+
+// R5：批量回退起点是上次保存（savedText）——只回退此后创建且仍 applied 的变更集，按时间逆序，冲突跳过。
+async function revertAllUnsavedChangesets() {
+  if (!aiChangesets.length) { toast('当前文档没有可回退的 AI 变更'); return; }
+  const marker = changesetSaveMarker;
+  const candidates = aiChangesets
+    .filter((item) => item.status === 'applied' && Date.parse(item.createdAt) >= marker)
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || (a.id < b.id ? 1 : -1));
+  if (!candidates.length) { toast('上次保存之后没有仍已应用的 AI 变更'); return; }
+  let revertedBatches = 0;
+  let revertedEntries = 0;
+  const allSkipped = [];
+  for (const item of candidates) {
+    const result = await revertChangesetById(item.id, { silent: true });
+    if (!result.ok) continue;
+    if (result.reverted > 0) { revertedBatches += 1; revertedEntries += result.reverted; }
+    if (result.skipped.length) allSkipped.push(...result.skipped);
+  }
+  if (!allSkipped.length && revertedBatches) toast(`已按时间逆序回退 ${revertedBatches} 条变更集（${revertedEntries} 个修改），可用撤销逐步恢复`);
+  else if (revertedBatches || revertedEntries) toast(`已回退 ${revertedBatches} 条变更集（${revertedEntries} 个修改），跳过 ${allSkipped.length} 条：${summarizeSkippedReasons(allSkipped)}`);
+  else toast(`未能回退：跳过 ${allSkipped.length} 条：${summarizeSkippedReasons(allSkipped)}`);
+  renderChangesets();
+}
+
+// 设计稿 8.3：撤销刚才的回退（或重做回退）时同步变更集状态；文本已偏离则不动，不猜测。
+export async function handleDocumentHistoryChange(direction, beforeText, afterText) {
+  const last = lastChangesetRevert;
+  if (!last || typeof beforeText !== 'string' || typeof afterText !== 'string') return;
+  let targetStatus = null;
+  if (direction === 'undo' && beforeText === last.afterText && afterText === last.beforeText) targetStatus = 'applied';
+  else if (direction === 'redo' && beforeText === last.beforeText && afterText === last.afterText) targetStatus = 'rolledBack';
+  if (!targetStatus) return;
+  const record = aiChangesets.find((item) => item.id === last.id);
+  if (!record || record.status === targetStatus) return;
+  try {
+    const patch = targetStatus === 'rolledBack' ? { status: 'rolledBack', rolledBackAt: new Date().toISOString() } : { status: 'applied', rolledBackAt: null };
+    const result = await window.desktop.ai.changesetUpdate(last.id, patch);
+    if (!result?.ok || !result.changeset) return;
+    const index = aiChangesets.findIndex((item) => item.id === last.id);
+    if (index >= 0) aiChangesets[index] = result.changeset;
+    if (targetStatus === 'applied') changesetPartial.delete(last.id);
+    renderChangesets();
+  } catch { /* 同步失败保持现有展示，不打断编辑 */ }
+}
+
+function instructionSummary(record) {
+  const raw = String(record.instruction || '').trim();
+  if (!raw) return '（无指令摘要）';
+  return raw.length > 80 ? `${raw.slice(0, 80)}…` : raw;
+}
+
+function buildChangesetCard(record) {
+  const status = changesetStatusOf(record);
+  const skipped = changesetPartial.get(record.id)?.skipped || [];
+  const open = changesetOpenIds.has(record.id);
+  const dangling = changesetIsDangling(record);
+  const entriesHtml = record.entries.map((entry, index) => {
+    const long = entry.original.length > 240 || entry.suggested.length > 240;
+    const key = `${record.id}:${index}`;
+    const expanded = changesetUiOpen.has(key);
+    const conflict = skipped.find((item) => item.index === index);
+    return `<div class="ai-changeset-entry${long ? ' is-long' : ''}${expanded ? ' is-open' : ''}" data-entry-index="${index}">
+      <div class="ai-changeset-entry-head"><span class="ai-changeset-entry-label">${escapeHtml(entry.label || `条目 ${index + 1}`)}</span>${entry.truncated ? '<span class="ai-changeset-truncated">片段超长已截断</span>' : ''}${conflict ? `<span class="ai-changeset-conflict">冲突：${escapeHtml(conflict.reason)}</span>` : ''}</div>
+      <div class="ai-changeset-row ai-changeset-before"><span class="ai-changeset-tag">修改前</span><s>${escapeHtml(entry.original || '（空）')}</s></div>
+      <div class="ai-changeset-row ai-changeset-after"><span class="ai-changeset-tag">修改后</span><ins>${escapeHtml(entry.suggested || '（空）')}</ins></div>
+      ${long ? `<button type="button" class="ai-changeset-expand" data-changeset-expand="${escapeAttr(key)}" aria-expanded="${expanded}">${expanded ? '收起' : '展开全文'}</button>` : ''}
+    </div>`;
+  }).join('');
+  return `<article class="ai-changeset-card" data-changeset="${escapeAttr(record.id)}" data-status="${status.key}">
+    <div class="ai-changeset-card-head">
+      <span class="ai-changeset-source">${escapeHtml(CHANGESET_SOURCE_LABELS[record.source] || record.source)}</span>
+      <span class="ai-changeset-time">${escapeHtml(formatTaskTime(record.createdAt))}</span>
+      <span class="ai-changeset-status" data-status="${status.key}">${status.label}</span>
+    </div>
+    <div class="ai-changeset-instruction" data-tip="${escapeAttr(String(record.instruction || '').slice(0, 200))}">${escapeHtml(instructionSummary(record))}</div>
+    <div class="ai-changeset-meta">${record.entries.length} 条 · ${escapeHtml(CHANGESET_MODE_LABELS[record.mode] || record.mode)} · ${escapeHtml(record.doc.filename)}${dangling ? ' · <span class="ai-changeset-dangling">文档已不在原位置</span>' : ''}</div>
+    ${skipped.length ? `<div class="ai-changeset-partial">部分冲突：跳过 ${skipped.length} 条（${escapeHtml(summarizeSkippedReasons(skipped))}）；其余修改已回退</div>` : ''}
+    <div class="ai-changeset-actions">
+      <button type="button" class="ai-changeset-toggle" data-changeset-toggle="${escapeAttr(record.id)}" aria-expanded="${open}">${open ? '收起 diff' : '查看 diff'}</button>
+      ${record.status === 'applied' ? `<button type="button" class="ai-changeset-revert is-danger" data-changeset-revert="${escapeAttr(record.id)}">回退此条</button>` : ''}
+    </div>
+    <div class="ai-changeset-diff"${open ? '' : ' hidden'}>${entriesHtml}</div>
+  </article>`;
+}
+
+function renderChangesets() {
+  const container = document.getElementById('ai-changesets');
+  if (!container) return;
+  if (!changesetAvailable() || !aiChangesets.length) { container.innerHTML = ''; return; }
+  const marker = changesetSaveMarker;
+  const eligible = aiChangesets.filter((item) => item.status === 'applied' && Date.parse(item.createdAt) >= marker).length;
+  const ordered = aiChangesets.slice().sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || (a.id < b.id ? 1 : -1));
+  container.innerHTML = `<div class="ai-changesets-head">
+      <span class="ai-changesets-title">AI 变更集</span>
+      <button type="button" id="ai-revert-unsaved" class="ai-changeset-batch is-danger" data-changeset-revert-all ${eligible ? '' : 'disabled'} data-tip="回退上次保存之后仍已应用的全部 AI 变更（按时间逆序，冲突条目跳过）" aria-label="回退全部未保存前的 AI 变更">回退全部未保存前的 AI 变更</button>
+    </div>${ordered.map((record) => buildChangesetCard(record)).join('')}`;
+}
+
+function onChangesetClick(event) {
+  const expand = event.target.closest('[data-changeset-expand]');
+  if (expand) {
+    const key = expand.dataset.changesetExpand;
+    const entry = expand.closest('.ai-changeset-entry');
+    const open = !changesetUiOpen.has(key);
+    if (open) changesetUiOpen.add(key); else changesetUiOpen.delete(key);
+    entry?.classList.toggle('is-open', open);
+    expand.textContent = open ? '收起' : '展开全文';
+    expand.setAttribute('aria-expanded', String(open));
+    return;
+  }
+  const toggle = event.target.closest('[data-changeset-toggle]');
+  if (toggle) {
+    const id = toggle.dataset.changesetToggle;
+    if (changesetOpenIds.has(id)) changesetOpenIds.delete(id); else changesetOpenIds.add(id);
+    renderChangesets();
+    return;
+  }
+  const revert = event.target.closest('[data-changeset-revert]');
+  if (revert) { revertChangesetById(revert.dataset.changesetRevert); return; }
+  const batch = event.target.closest('[data-changeset-revert-all]');
+  if (batch && !batch.disabled) { revertAllUnsavedChangesets(); return; }
+}
+
+// 保存成功时重置「未保存前」起点：批量回退只覆盖上次保存之后的 AI 变更。
+document.addEventListener('inkleaf:document-saved', () => {
+  changesetSaveMarker = Date.now();
+  renderChangesets();
+});
 
 // 行内建议（阶段 L2）。候选只在内存里：spec 要求「候选数组不落库，只有采纳的那一条成为提案」。
 // 代价是 L2 期间正文没有 data-proposal 标记（那是仓库快照画的）——这是有意的，
@@ -60,6 +433,7 @@ let selectionToolbarOffsets = null;
 let selectionToolbarPinned = false;
 // 自由指令生成的提案/只读卡重新生成时仍需原始指令；提案仓库不保存扩展字段，放在本层映射里。
 const aiProposalInstructions = new Map();
+const aiProposalTaskIds = new Map(); // 任务来源提案 → 所属 taskId（R6：变更集挂 taskId，非任务来源 null）
 // D4 的单一对话流：所有结果都落在 #ai-stream 里滚动，各结果区自身不再滚动。
 function scrollAIToBottom() {
   const stream = document.getElementById('ai-stream');
@@ -115,6 +489,7 @@ export function resetAIContext(docKey) {
   aiConversation = [];
   aiProposalSelections.clear();
   aiProposalInstructions.clear();
+  aiProposalTaskIds.clear();
   selectionToolbarText = '';
   selectionToolbarOffsets = null;
   selectionToolbarPinned = false;
@@ -129,6 +504,16 @@ export function resetAIContext(docKey) {
     if (el) { el.hidden = true; el.replaceChildren(); }
   }
   if (typeof docKey === 'string' && docKey) aiDocKey = docKey;
+  // D2 变更集按 docKey 隔离：切文档先清空当前缓存再按新键拉取，旧文档的卡片不会串过来。
+  aiChangesets = [];
+  changesetPartial.clear();
+  changesetOpenIds.clear();
+  changesetUiOpen.clear();
+  lastChangesetRevert = null;
+  changesetSaveMarker = Date.now();
+  changesetLoadSeq += 1;
+  renderChangesets();
+  if (changesetAvailable()) loadChangesets(aiDocKey);
   aiAnalysisSnapshot = null;
   aiAnalysisMode = null;
   setAnalysisStale(false);
@@ -157,6 +542,15 @@ export function moveAIContext(nextKey) {
   const previous = aiDocKey;
   aiDocKey = nextKey;
   moveProposals(previous, nextKey);
+  // 变更集按 docKey 存储：换键后按新键重新拉取（首版不做旧键记录的自动搬迁或重定位）。
+  aiChangesets = [];
+  changesetPartial.clear();
+  changesetOpenIds.clear();
+  changesetUiOpen.clear();
+  changesetSaveMarker = Date.now();
+  changesetLoadSeq += 1;
+  renderChangesets();
+  if (changesetAvailable()) loadChangesets(nextKey);
 }
 
 // 文档内容变化时由 app.js 调用：与最近一次分析的内容不一致就标记过期，
@@ -250,10 +644,10 @@ function createAIPanel() {
       <div class="ai-panel-actions">
         <button type="button" class="ai-panel-action" id="ai-history-btn" data-icon="history" aria-haspopup="dialog" aria-expanded="false" aria-label="历史任务" data-tip="历史任务">${iconSvg('history')}<span class="ai-badge" id="ai-history-count" hidden></span></button>
         <div class="ai-head-menu-wrap">
-          <button type="button" class="ai-panel-action ai-apply-trigger" id="ai-apply-mode-btn" aria-haspopup="menu" aria-expanded="false" data-icon="shield" aria-label="修改权限：逐条确认" data-tip="修改权限：逐条确认">${iconSvg('shield')}<span class="ai-apply-short" id="ai-apply-mode-short">逐条确认</span>${iconSvg('chevron-down')}</button>
+          <button type="button" class="ai-panel-action ai-apply-trigger" id="ai-apply-mode-btn" aria-haspopup="menu" aria-expanded="false" data-icon="zap" aria-label="修改权限：直改" data-tip="修改权限：直改">${iconSvg('zap')}<span class="ai-apply-short" id="ai-apply-mode-short">直改</span>${iconSvg('chevron-down')}</button>
           <div class="ai-menu ai-apply-menu" id="ai-apply-mode-menu" role="menu" aria-label="AI 修改权限" hidden>
-            <button type="button" class="ai-menu-item" role="menuitemradio" data-apply-mode="manual" aria-checked="true"><span class="ai-menu-title">逐条确认</span><span class="ai-menu-desc">提案需逐条采纳后才进入文档</span></button>
-            <button type="button" class="ai-menu-item" role="menuitemradio" data-apply-mode="auto" aria-checked="false"><span class="ai-menu-title">自动应用</span><span class="ai-menu-desc">提案生成后即写入文档，仍可一次撤销回退</span></button>
+            <button type="button" class="ai-menu-item" role="menuitemradio" data-apply-mode="direct" data-apply-legacy="auto" aria-checked="true"><span class="ai-menu-title">直改</span><span class="ai-menu-desc">AI 修改直接写入当前文档，并记录为可回退的变更集</span></button>
+            <button type="button" class="ai-menu-item" role="menuitemradio" data-apply-mode="confirmed" data-apply-legacy="manual" aria-checked="false"><span class="ai-menu-title">先确认再应用</span><span class="ai-menu-desc">提案需逐条采纳后才进入文档，采纳后同样记录变更集</span></button>
           </div>
         </div>
         <div class="ai-head-menu-wrap">
@@ -268,6 +662,7 @@ function createAIPanel() {
     </div>
     <div class="ai-panel-body">
       <div class="ai-stream" id="ai-stream">
+        <div class="ai-changesets" id="ai-changesets"></div>
         <div class="ai-proposals" id="ai-review-messages"></div>
         <div class="ai-messages" id="ai-messages"></div>
         <div class="ai-messages ai-task-messages" id="ai-task-messages"></div>
@@ -328,6 +723,10 @@ function createAIPanel() {
   mountAgentSwitch(panel.querySelector('.ai-panel-header'));
   panel.querySelector('#ai-apply-selected').onclick = () => applySelectedProposals();
   subscribe(() => { renderProposalCards(); updateConfirmBar(); });
+  // D2 变更集卡片的事件代理：查看 diff / 回退此条 / 长片段展开 / 批量回退。
+  panel.querySelector('#ai-changesets')?.addEventListener('click', onChangesetClick);
+  renderChangesets();
+  if (changesetAvailable()) loadChangesets(aiDocKey);
 
   panel.querySelector('.ai-panel-close').onclick = () => toggleAIPanel(false);
   // 抽屉态下全屏覆盖：显式「返回文档」入口，与 × 同一个关闭路径，不新增开关通道。
@@ -582,10 +981,11 @@ function composerNoticeText() {
   const length = getText().length;
   const limit = aiContextLimits.document;
   const long = length > limit;
+  // D2 拍板：默认直改会直接写入文档并记入变更集；告知口径随权限模式如实变化。
+  const direct = applyMode !== 'confirmed';
   if (mode === 'review') {
-    return long
-      ? `审阅固定读当前文档；文档较长（${length} 字），仅发送开头 ${limit} 字`
-      : '审阅固定读当前文档，只提出修改建议';
+    if (long) return `审阅固定读当前文档；文档较长（${length} 字），仅发送开头 ${limit} 字`;
+    return direct ? '审阅固定读当前文档，直改模式下建议直接写入并记入变更集' : '审阅固定读当前文档，只提出修改建议';
   }
   if (mode === 'analysis') {
     return long
@@ -593,9 +993,8 @@ function composerNoticeText() {
       : '分析固定读当前文档，结果只显示在面板';
   }
   if (mode === 'task') {
-    return long
-      ? `任务只读所选范围、只提议不改文档，可随时中断；文档较长仅发送开头 ${limit} 字`
-      : '任务只读所选范围、只提议不改文档，可随时中断';
+    const base = direct ? '任务只读所选范围，直改模式下修改直接写入并记入变更集，可随时中断' : '任务只读所选范围、只提议不改文档，可随时中断';
+    return long ? `${base}；文档较长仅发送开头 ${limit} 字` : base;
   }
   if (mode === 'generate' || mode === 'organize') {
     return long ? `文档较长（${length} 字），仅发送开头 ${limit} 字` : '';
@@ -632,9 +1031,9 @@ function refreshContextNotice() {
 function renderApplyModeControl() {
   const button = document.getElementById('ai-apply-mode-btn');
   if (!button) return;
-  const auto = applyMode === 'auto';
-  const short = auto ? '自动应用' : '逐条确认';
-  const icon = auto ? 'zap' : 'shield';
+  const confirmed = applyMode === 'confirmed';
+  const short = confirmed ? '先确认' : '直改';
+  const icon = confirmed ? 'shield' : 'zap';
   const tip = `修改权限：${short}`;
   button.innerHTML = `${iconSvg(icon)}<span class="ai-apply-short" id="ai-apply-mode-short">${short}</span>${iconSvg('chevron-down')}`;
   button.dataset.icon = icon;
@@ -1638,38 +2037,69 @@ function updateConfirmBar() {
   document.getElementById('ai-apply-selected').disabled = selected === 0;
 }
 
-// auto 权限模式：审阅提案入库后立即进入文档。边界与 manual 完全相同——
-// 仍走 planEdits → inkstoneReplaceRanges，多条合成一次替换、一个撤销项，可整体回退；
-// 不另开写入通道、不绕过编辑器流水线。定位失败则整体不动（planEdits 已保证）。
-function autoApplyReviewProposals(ids) {
-  if (!Array.isArray(ids) || !ids.length || applyMode !== 'auto') return;
+// D2 直改（默认）：审阅 / 整理 / 任务提案入库后立即进入文档——边界与「先确认再应用」完全相同：
+// 仍走 planEdits → inkstoneReplaceRanges，多条合成一次替换、一个撤销项，可整体回退，
+// 并在成功后记录一条持久化变更集；不另开写入通道、不绕过编辑器流水线。定位失败则整体不动。
+// 返回实际应用的条数（0 = 未自动应用）。
+function autoApplyReviewProposals(ids, meta = {}) {
+  if (!Array.isArray(ids) || !ids.length || applyMode === 'confirmed') return 0;
+  let selected = 0;
   for (const id of ids) {
-    try { setProposalStatus(aiDocKey, id, 'selected'); } catch { /* 已终态等：跳过该条 */ }
+    try { setProposalStatus(aiDocKey, id, 'selected'); selected += 1; } catch { /* 已终态等：跳过该条 */ }
   }
-  applySelectedProposals();
+  if (!selected) return 0;
+  return applySelectedProposals({ ...meta, mode: 'direct' });
 }
 
 // 应用所选：一次合成新文本、一次进撤销栈（整体可回退）；任一条定位失败则整体不动。
-function applySelectedProposals() {
+// 文本写入成功后记录一条变更集（source / mode / instruction / taskId 如实填）；
+// 若记录落盘失败，不回滚已生效文本，只如实提示「本批修改已生效，但变更集记录未能保存」。
+function applySelectedProposals(options = {}) {
   if (!window.inkstoneReplaceRanges) {
     toast('当前环境不支持写入文档');
-    return;
+    return 0;
   }
-  const plan = planEdits(getProposals(aiDocKey), resolveProposalRange);
+  const proposals = getProposals(aiDocKey);
+  const plan = planEdits(proposals, resolveProposalRange);
   if (!plan.ok) {
     toast(plan.overlap ? '所选修改互相重叠，请只保留其中一条' : '文档已变化，无法定位原选区，请重新选中后再试');
-    return;
+    return 0;
   }
+  const proposalsById = new Map(proposals.map((proposal) => [proposal.id, proposal]));
+  const entries = [];
+  const sources = new Set();
+  const instructions = new Set();
+  const taskIds = new Set();
+  for (const edit of plan.edits) {
+    const proposal = proposalsById.get(edit.id);
+    const fromMeta = aiProposalInstructions.get(edit.id) || '';
+    if (fromMeta) instructions.add(fromMeta);
+    if (proposal?.source) sources.add(proposal.source);
+    const proposalTaskId = aiProposalTaskIds.get(edit.id);
+    if (proposalTaskId) taskIds.add(proposalTaskId);
+    entries.push({
+      start: edit.start,
+      end: edit.end,
+      blockIds: window.inkstoneBlockIdsForRange?.(edit.start, edit.end) || [],
+      original: proposal?.original?.text ?? getText().slice(edit.start, edit.end),
+      suggested: edit.value,
+      label: proposal?.label || '',
+      truncated: false,
+    });
+  }
+  // 记录按文档顺序（start 升序）排列，卡片 diff 读起来与正文一致；应用仍由 plan.edits 降序替换。
   const edits = plan.edits.map(({ start, end, value }) => ({ start, end, value }));
+  entries.sort((a, b) => a.start - b.start || a.end - b.end);
   try {
     if (!window.inkstoneReplaceRanges(edits)) {
       toast('应用 AI 修改失败：修改范围无效');
-      return;
+      return 0;
     }
   } catch (error) {
     toast(friendlyError(error, '应用 AI 修改失败'));
-    return;
+    return 0;
   }
+  const postText = getText();
   // 写入已经成功：置终态若失败（如并发下该提案已被另一路标成终态）不能报成「应用失败」，
   // 正文确实改了。如实区分：改动生效，只是卡的状态可能没更新。
   let unmarked = 0;
@@ -1680,8 +2110,17 @@ function applySelectedProposals() {
       unmarked += 1;
     }
     aiProposalSelections.delete(edit.id);
+    aiProposalTaskIds.delete(edit.id);
   }
+  const onlyTask = sources.size === 1 && sources.has('task') && taskIds.size === 1;
+  const source = options.source || (onlyTask ? 'task' : sources.has('review') ? 'review' : sources.has('selection') ? 'selection' : 'review');
+  const taskId = options.taskId || (onlyTask ? [...taskIds][0] : null);
+  const instruction = options.instruction || [...instructions].join('；');
+  recordChangeset({ entries, source, mode: options.mode || (applyMode === 'confirmed' ? 'confirmed' : 'direct'), instruction, taskId, postText }).then((result) => {
+    if (!result.ok && !result.skipped) toast(`本批修改已生效，但变更集记录未能保存（${result.message}）`);
+  });
   toast(unmarked ? `已应用 ${edits.length} 条 AI 修改，其中 ${unmarked} 条的状态未能更新，请忽略面板残留的卡` : `已应用 ${edits.length} 条 AI 修改`);
+  return edits.length;
 }
 
 function acceptAIProposal(proposal) {
@@ -1694,6 +2133,9 @@ function acceptAIProposal(proposal) {
     toast('文档已变化，无法定位原选区，请重新选中后再试');
     return;
   }
+  const blockIds = window.inkstoneBlockIdsForRange?.(range.start, range.end) || [];
+  const instruction = aiProposalInstructions.get(proposal.id) || '';
+  const taskId = aiProposalTaskIds.get(proposal.id) || null;
   try {
     // 走模型层替换：同步更新大纲、字数、撤销栈与预览，而不是直接改 DOM。
     window.inkstoneReplaceRange(range.start, range.end, proposal.suggested);
@@ -1701,7 +2143,9 @@ function acceptAIProposal(proposal) {
     toast(friendlyError(error, '应用 AI 修改失败'));
     return;
   }
+  const postText = getText();
   aiProposalSelections.delete(proposal.id);
+  aiProposalTaskIds.delete(proposal.id);
   // 写入成功与状态更新分开报：正文已改，状态没更新只是面板残留。
   try {
     setProposalStatus(aiDocKey, proposal.id, 'applied');
@@ -1709,6 +2153,24 @@ function acceptAIProposal(proposal) {
   } catch (error) {
     toast(`已接受 AI 修改，但提案状态未能更新（${friendlyError(error, '未知原因')}），请忽略面板残留的卡`);
   }
+  recordChangeset({
+    entries: [{
+      start: range.start,
+      end: range.end,
+      blockIds,
+      original: proposal.original?.text ?? '',
+      suggested: proposal.suggested,
+      label: proposal.label || '',
+      truncated: false,
+    }],
+    source: proposal.source || 'selection',
+    mode: applyMode === 'confirmed' ? 'confirmed' : 'direct',
+    instruction,
+    taskId,
+    postText,
+  }).then((result) => {
+    if (!result.ok && !result.skipped) toast(`本批修改已生效，但变更集记录未能保存（${result.message}）`);
+  });
 }
 
 // 拒绝 = 终态：面板卡与正文标记同时消失，两处都从同一快照来。
@@ -1789,7 +2251,7 @@ async function sendAIReview() {
     const review = result.review || {};
     // 结构化成功就逐条展示；模型没按格式回答时退化为纯文本，不让功能整个失败。
     if (Array.isArray(review.items) && review.items.length) {
-      renderReviewItems(container, review.items);
+      renderReviewItems(container, review.items, { source: 'review', instruction });
     } else if (review.text) {
       addAIMessage(container, 'assistant', review.text);
     } else {
@@ -1939,7 +2401,7 @@ async function sendAIOrganize() {
     if (mode === 'outline') {
       const items = Array.isArray(result.items) ? result.items : [];
       // 章节补全进提案仓库，卡片统一渲染在同一个流里的待审阅区。
-      if (items.length) renderReviewItems(document.getElementById('ai-review-messages'), items, { source: 'review', labelPrefix: '整理建议' });
+      if (items.length) renderReviewItems(document.getElementById('ai-review-messages'), items, { source: 'review', labelPrefix: '整理建议', instruction: '章节补全' });
       else addAIMessage(container, 'assistant', '这次没有提出章节补充建议。');
     } else {
       if (!result.draft) throw new Error('AI 未返回可整理的内容');
@@ -2421,6 +2883,7 @@ async function startAITask() {
   const waitingEl = run.querySelector('#ai-task-status');
   aiTask = {
     id: started.taskId,
+    goal,
     version: aiContextVersion,
     run,
     startedAt,
@@ -3345,10 +3808,15 @@ function handleAITaskEvent(event) {
       let summary = `完成 · ${steps} 步 · 用时 ${seconds} 秒${event.truncated ? '（已达步数上限，可能未做完）' : ''}`;
       let text = event.notice || '';
       if (Array.isArray(event.items)) {
-        const { added, skipped } = addProposalsFromItems(event.items, { source: 'task', labelPrefix: '任务建议', onlyInDocument: true });
-        // 变更卡渲染在同一个流里的待审阅修改区（与审阅建议同一套卡），任务区只放轨迹与结论——文案要指对路。
+        const goalText = typeof task.goal === 'string' ? task.goal : '';
+        const { added, skipped, ids } = addProposalsFromItems(event.items, { source: 'task', labelPrefix: '任务建议', onlyInDocument: true, taskId: task.id, instruction: goalText });
+        // 直改（默认）下任务建议立即经编辑器流水线写入并落变更集；「先确认再应用」下留在待审阅区。
+        const autoApplied = autoApplyReviewProposals(ids, { source: 'task', instruction: goalText, taskId: task.id });
+        const lead = autoApplied
+          ? `已直接将 ${autoApplied} 条任务修改写入文档，可在「AI 变更集」查看 diff 或回退`
+          : added ? `已加入 ${added} 条修改建议，请在「待审阅修改」区勾选后点「应用所选」` : '';
         text += (text ? '\n' : '') + (added
-          ? `已加入 ${added} 条修改建议，请在「待审阅修改」区勾选后点「应用所选」${skipped ? `；另有 ${skipped} 条无法在当前文档中定位或没有给出建议，已忽略` : ''}`
+          ? `${lead}${skipped ? `；另有 ${skipped} 条无法在当前文档中定位或没有给出建议，已忽略` : ''}`
           : '任务没有提出可定位到当前文档的修改建议');
       } else if (event.text) {
         // 没有结构化条目：按回答展示；要保留为文档由用户自己另存为，Agent 不替他写盘。
@@ -3380,7 +3848,7 @@ function handleAITaskEvent(event) {
 
 // 结构化条目 → 提案仓库。onlyInDocument：原文在当前文档里找不到的条目不进仓库——
 // 任务成果常见「模型没读到文档就编」，编出来的原文定位不到，进仓库只会变成应用不了的卡。
-function addProposalsFromItems(items, { source, actionKey, labelPrefix, onlyInDocument = false } = {}) {
+function addProposalsFromItems(items, { source, actionKey, labelPrefix, onlyInDocument = false, taskId = null, instruction = '' } = {}) {
   let added = 0;
   let skipped = 0;
   const ids = [];
@@ -3407,6 +3875,8 @@ function addProposalsFromItems(items, { source, actionKey, labelPrefix, onlyInDo
         createdAt: Date.now() + reviewProposalSeq,
       });
       ids.push(id);
+      if (instruction) aiProposalInstructions.set(id, instruction);
+      if (taskId) aiProposalTaskIds.set(id, taskId);
     } catch (error) {
       toast(friendlyError(error, `添加${labelPrefix}失败`));
     }
@@ -3420,17 +3890,21 @@ function renderReviewItems(container, items, options = {}) {
   if (!container) return;
   const source = options.source === 'review' || options.source === 'task' ? options.source : 'review';
   const labelPrefix = typeof options.labelPrefix === 'string' && options.labelPrefix ? options.labelPrefix : '审阅建议';
+  const taskId = typeof options.taskId === 'string' && options.taskId ? options.taskId : null;
+  const instruction = typeof options.instruction === 'string' ? options.instruction : '';
   const rest = [];
-  const ids = [];
+  const editable = [];
   for (const item of items) {
     // 带原文与建议的条目是修改方案：进提案仓库，由 renderProposalCards 渲染成可勾选的变更块。
-    if (item.original && item.suggested) {
-      const result = addProposalsFromItems([item], { source, actionKey: 'review', labelPrefix });
-      ids.push(...result.ids);
-    } else rest.push(item);
+    // 批量一次入库，labelPrefix 的序号才按 1..N 递增。
+    if (item.original && item.suggested) editable.push(item);
+    else rest.push(item);
   }
-  // auto 模式下提案生成即经同一流水线写入；manual 下这里只入库，等逐条确认。
-  autoApplyReviewProposals(ids);
+  const ids = editable.length
+    ? addProposalsFromItems(editable, { source, actionKey: 'review', labelPrefix, taskId, instruction }).ids
+    : [];
+  // 直改（默认）下提案生成即经同一流水线写入并记录变更集；「先确认再应用」下只入库，等逐条确认。
+  autoApplyReviewProposals(ids, { source, instruction, taskId });
   if (!rest.length) return;
   const wrap = document.createElement('div');
   wrap.className = 'ai-review-items';

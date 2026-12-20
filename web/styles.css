@@ -921,3 +921,54 @@ body.agent-collapsed .ai-panel-actions > :not(.agent-expand):not(.agent-status-d
   .ai-history-drawer .ai-history-action.is-danger{min-height:44px;padding:6px 10px}
   #ai-task-search{height:44px;font-size:16px}
 }
+
+/* ===== 2026-12-20（WP5.2 / D2）：变更集卡片、逐条 diff 与回退 ===== */
+/* 卡片刻意沿用提案卡的 <s>/<ins> 视觉语言（.ai-proposal-original / .ai-proposal-suggested 的底色），
+   但它是持久化历史层：头部写清来源 / 时间 / 指令摘要 / 条目数 / 状态，diff 默认折叠。 */
+.ai-changesets{display:flex;flex-direction:column;gap:10px}
+.ai-changesets:empty{display:none}
+.ai-changesets-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.ai-changesets-title{font-size:11px;font-weight:600;letter-spacing:1px;color:var(--muted)}
+.ai-changeset-batch{display:inline-flex;align-items:center;justify-content:center;min-height:32px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--paper);font-size:11px;font-weight:600;color:var(--ink)}
+.ai-changeset-batch.is-danger{color:#a34c3e;border-color:color-mix(in srgb,#a34c3e 45%,var(--line))}
+.ai-changeset-batch:hover:not(:disabled){background:var(--wash)}
+.ai-changeset-batch:disabled{opacity:.45;cursor:default}
+.ai-changeset-card{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--paper);font-size:12.5px;line-height:1.65}
+.ai-changeset-card[data-status="rolledBack"]{opacity:.78}
+.ai-changeset-card[data-status="partial"]{border-color:#d8b47a}
+.ai-changeset-card-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ai-changeset-source{font-size:10.5px;font-weight:600;letter-spacing:.5px;padding:1px 7px;border-radius:999px;background:var(--wash);color:var(--accent)}
+.ai-changeset-time{font-size:10.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.ai-changeset-status{margin-left:auto;font-size:10.5px;font-weight:600;padding:1px 7px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+.ai-changeset-status[data-status="applied"]{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
+.ai-changeset-status[data-status="partial"]{color:#8a6d3b;border-color:#d8b47a;background:#fdf8ec}
+.ai-changeset-instruction{font-size:12.5px;font-weight:600;color:var(--ink);overflow-wrap:anywhere}
+.ai-changeset-meta{font-size:11px;color:var(--muted);overflow-wrap:anywhere}
+.ai-changeset-dangling{color:#a37a3e}
+.ai-changeset-partial{font-size:11px;line-height:1.6;padding:5px 8px;border-radius:5px;background:#fdf8ec;color:#8a6d3b;border:1px solid #f0e2c4}
+.ai-changeset-actions{display:flex;gap:6px;flex-wrap:wrap}
+.ai-changeset-toggle,.ai-changeset-revert,.ai-changeset-expand{display:inline-flex;align-items:center;justify-content:center;min-height:32px;padding:0 10px;border:1px solid var(--line);border-radius:5px;background:var(--paper);font-size:11px;font-weight:600;color:var(--ink)}
+.ai-changeset-toggle:hover,.ai-changeset-expand:hover{background:var(--wash);color:var(--accent)}
+.ai-changeset-revert.is-danger{color:#a34c3e;border-color:color-mix(in srgb,#a34c3e 45%,var(--line))}
+.ai-changeset-revert.is-danger:hover{background:#fdf0ee}
+.ai-changeset-diff{display:flex;flex-direction:column;gap:8px;border-top:1px dashed var(--line);padding-top:8px}
+.ai-changeset-diff[hidden]{display:none}
+.ai-changeset-entry{display:flex;flex-direction:column;gap:4px}
+.ai-changeset-entry-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:10.5px;color:var(--muted)}
+.ai-changeset-entry-label{font-weight:600;color:var(--ink)}
+.ai-changeset-truncated{padding:0 6px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+.ai-changeset-conflict{padding:0 6px;border-radius:999px;background:#fdf0ee;color:#a34c3e}
+.ai-changeset-row{display:flex;gap:6px;align-items:flex-start;padding:6px 8px;border-radius:5px;white-space:pre-wrap;overflow-wrap:anywhere}
+.ai-changeset-before{background:var(--wash);color:var(--muted)}
+.ai-changeset-after{background:#e9eee4;color:var(--ink)}
+.ai-changeset-row s{text-decoration:line-through}
+.ai-changeset-row ins{text-decoration:none}
+.ai-changeset-tag{flex:0 0 auto;font-size:10px;font-weight:600;letter-spacing:.5px;padding:0 5px;border-radius:4px;background:rgba(0,0,0,.05);color:var(--muted)}
+.ai-changeset-entry.is-long .ai-changeset-row s,.ai-changeset-entry.is-long .ai-changeset-row ins{display:block;max-height:4.8em;overflow:hidden}
+.ai-changeset-entry.is-long.is-open .ai-changeset-row s,.ai-changeset-entry.is-long.is-open .ai-changeset-row ins{max-height:none;overflow:visible}
+.ai-changeset-expand{align-self:flex-start}
+html[data-theme=dark] .ai-changeset-after{background:#33412c;color:var(--ink)}
+html[data-theme=dark] .ai-changeset-partial{background:#3a3324;border-color:#5c4d2f;color:#e0c48a}
+@media(hover:none),(pointer:coarse),(max-width:640px),(max-width:960px) and (max-height:480px){
+  .ai-changeset-batch,.ai-changeset-toggle,.ai-changeset-revert,.ai-changeset-expand{min-height:44px;padding:0 12px}
+}

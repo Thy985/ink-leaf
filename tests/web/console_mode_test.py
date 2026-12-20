@@ -467,7 +467,12 @@ try:
             cases.append("C8 形态往返：控制台下文档态控件隐藏、格式工具不响应；切回后文档区与面板几何复原")
 
             # C5 成果可定位：走真实提案路径（任务 done 的 items → 提案仓库 → 控制台条目 → 定位）
+            # D2 拍板（2026-12-19）：默认直改会把任务建议直接写入并记入变更集；本用例锁定的是
+            # 「成果留在提案仓库里供控制台定位」的既有契约，因此显式开启可选的「先确认再应用」。
             open_task_tab(page)
+            page.locator("#ai-apply-mode-btn").click()
+            page.locator('#ai-apply-mode-menu [data-apply-mode="confirmed"]').click()
+            page.wait_for_timeout(120)
             page.locator("#ai-task-goal").fill("把实验记录整理成综述")
             page.locator("#ai-task-start").click()
             page.wait_for_timeout(250)

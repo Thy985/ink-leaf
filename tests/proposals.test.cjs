@@ -103,16 +103,24 @@ test('moveProposals：改键时整桶搬走，目标桶被替换，空桶不通�
   off();
 });
 
-test('权限模式：枚举只认 manual/auto，默认 manual', async () => {
-  const { isValidApplyMode, APPLY_MODES, DEFAULT_APPLY_MODE } = await import('../web/proposals.js');
-  assert.deepEqual([...APPLY_MODES], ['manual', 'auto']);
-  assert.equal(DEFAULT_APPLY_MODE, 'manual');
-  assert.equal(isValidApplyMode('manual'), true);
-  assert.equal(isValidApplyMode('auto'), true);
+test('权限模式（D2 拍板）：规范枚举 direct/confirmed，默认 direct；旧值 manual/auto 只做迁移', async () => {
+  const { isValidApplyMode, normalizeApplyMode, APPLY_MODES, DEFAULT_APPLY_MODE } = await import('../web/proposals.js');
+  assert.deepEqual([...APPLY_MODES], ['direct', 'confirmed']);
+  assert.equal(DEFAULT_APPLY_MODE, 'direct');
+  assert.equal(isValidApplyMode('direct'), true);
+  assert.equal(isValidApplyMode('confirmed'), true);
+  assert.equal(isValidApplyMode('manual'), false, '旧值不再是规范枚举');
+  assert.equal(isValidApplyMode('auto'), false, '旧值不再是规范枚举');
   assert.equal(isValidApplyMode('ban'), false);
   assert.equal(isValidApplyMode(''), false);
   assert.equal(isValidApplyMode(null), false);
   assert.equal(isValidApplyMode(undefined), false);
+  // 迁移口径：17A 的 auto（提案即写入）= direct；manual（逐条确认）= confirmed；非法/缺失回落 direct。
+  assert.equal(normalizeApplyMode('auto'), 'direct');
+  assert.equal(normalizeApplyMode('manual'), 'confirmed');
+  assert.equal(normalizeApplyMode('confirmed'), 'confirmed');
+  assert.equal(normalizeApplyMode(null), 'direct');
+  assert.equal(normalizeApplyMode('ban'), 'direct');
 });
 
 test('提案记录：position 字段落库，缺省为空字符串并冻结', async () => {

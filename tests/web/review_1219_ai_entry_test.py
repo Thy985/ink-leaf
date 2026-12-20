@@ -224,7 +224,7 @@ with sync_playwright() as playwright:
             })"""
         )
         assert review_mode["noticeHidden"] is False, review_mode
-        assert "审阅固定读当前文档" in review_mode["notice"] and "只提出修改建议" in review_mode["notice"], review_mode
+        assert "审阅固定读当前文档" in review_mode["notice"] and "直改模式下建议直接写入并记入变更集" in review_mode["notice"], review_mode
         assert "\n" not in review_mode["notice"] and review_mode["noticeLines"] <= 1, review_mode
         assert review_mode["mode"] == "review" and "审阅" in review_mode["sendText"], review_mode
         page.evaluate("""() => { window.__fakeAI.review = { ok: true, review: { items: [
@@ -232,9 +232,14 @@ with sync_playwright() as playwright:
         page.locator("#ai-task-goal").fill("精简一下")
         page.locator("#ai-task-start").click()
         page.wait_for_timeout(400)
-        assert page.locator("#ai-review-messages .ai-proposal-card").count() == 1
-        assert "精简后的第一段。" in page.locator("#ai-review-messages").inner_text()
+        # WP5.2（D2 默认直改）：审阅建议直接经同一流水线写入文档并记入变更集，不再停在待确认卡。
+        assert page.locator("#ai-review-messages .ai-proposal-card").count() == 0
+        assert "精简后的第一段。" in page.evaluate("() => window.inkstone.getMarkdown()")
         assert page.locator("#ai-task-goal").input_value() == "", "发送后输入框应清空"
+        # 直改写入是一个撤销步：撤销回原文档，后续 W3 选区用例仍以原文为目标。
+        page.locator("#editor").click(position={"x": 5, "y": 5})
+        page.keyboard.press("Control+z")
+        page.wait_for_timeout(200)
 
         # 分析：分析视图只在 analysis 显示；短提示说明结果只在面板。
         set_ai_mode(page, "analysis", wait=120)
@@ -266,7 +271,7 @@ with sync_playwright() as playwright:
           noticeHidden: document.getElementById('ai-context-notice').hidden,
           scopeCount: document.querySelectorAll('#ai-panel #ai-chat-scope, #ai-panel .ai-chat-scope').length,
         }) """)
-        assert task["noticeHidden"] is False and "任务只读所选范围" in task["notice"] and "只提议不改文档" in task["notice"], task
+        assert task["noticeHidden"] is False and "任务只读所选范围" in task["notice"] and "直改模式下修改直接写入并记入变更集" in task["notice"], task
         assert task["scopeCount"] == 0, task
         cases.append("W2 单输入 + 单主按钮按模式分发；默认无范围文字，审阅/分析/任务一行短提示，意图胶囊切换 6 模式")
         print("PASS", cases[-1], flush=True)
@@ -421,7 +426,7 @@ with sync_playwright() as playwright:
             })"""
         )
         assert texts["titles"] == 0 and texts["applySelected"] and texts["analyze"] and texts["summarize"] and texts["applyMode"], texts
-        assert texts["applyMode"] == "逐条确认" and texts["applyTip"] == "修改权限：逐条确认", texts
+        assert texts["applyMode"] == "直改" and texts["applyTip"] == "修改权限：直改", texts
         assert texts["applySelectedIcons"] == 0, texts
         cases.append("W6 面板/文档侧页图标按钮为内联 SVG，data-tip 与 aria-label 同源无 title；操作/确认按钮保留文字")
         print("PASS", cases[-1], flush=True)
@@ -506,7 +511,7 @@ with sync_playwright() as playwright:
         # 发送按钮在触屏由文字标签承担含义（图标可隐藏），纯图标按钮（关闭/折叠）必须保留图标。
         assert touch["startRect"][0] >= 44 and touch["startRect"][1] >= 44, touch
         assert touch["goalRect"][1] >= 44 and touch["applyRect"][1] >= 44 and touch["applyText"], touch
-        assert touch["applyIcon"] and touch["applyText"] == "逐条确认", touch
+        assert touch["applyIcon"] and touch["applyText"] == "直改", touch
         assert touch["modeRect"][1] >= 44 and touch["modeText"] == "问答" and touch["modeIcon"], touch
         assert touch["historyRect"][0] >= 44 and touch["historyRect"][1] >= 44 and touch["historyIcon"], touch
         assert touch["closeVisible"] and touch["closeRect"][0] >= 44 and touch["closeRect"][1] >= 44 and touch["closeIcon"], touch

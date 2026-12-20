@@ -114,7 +114,10 @@ try:
             page.on("pageerror", lambda e: errors.append(str(e)))
             page.goto(URL)
             app_ready(page)
-            page.evaluate("() => { localStorage.clear(); sessionStorage.clear(); }")
+            # D2 拍板（2026-12-19）：默认直改会把任务建议直接写入并记入变更集；本用例锁定的是
+            # 「任务 done.items → 提案仓库 → 面板/正文两处同源、不自动写文档」的既有运行时契约，
+            # 因此显式开启可选的「先确认再应用」。默认直改的任务落盘由 wp5 系列用例覆盖。
+            page.evaluate("() => { localStorage.clear(); sessionStorage.clear(); localStorage.setItem('inkstone.applyMode', 'confirmed'); }")
             page.reload()
             app_ready(page)
             ink_load(page, DOC, name="任务运行时.md")

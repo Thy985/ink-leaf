@@ -4,7 +4,7 @@ import { shouldOpenExternalLink } from './link-activation.js';
 import { previewMarkdown, needsPreview, renderDocumentHTML } from './vendor/renderer.js';
 import { beginFolderScan } from './folder-panel-state.js';
 import { getAgentPanel, restoreAgentPanel, setAgentPanel, syncAgentDock, getViewMode, restoreViewMode, setViewMode, getAgentCollapsed, setAgentCollapsed } from './agent-panel-state.js';
-import { initAI, isAIAvailable, toggleAIPanel, handleAICommand, setupSelectionToolbar, openAISettings, resetAIContext, moveAIContext, markAIDocumentChanged, syncPanelVisibility, ensureAgentPanelShell, toggleProposalSelection, focusProposal } from './ai.js';
+import { initAI, isAIAvailable, toggleAIPanel, handleAICommand, setupSelectionToolbar, openAISettings, resetAIContext, moveAIContext, markAIDocumentChanged, syncPanelVisibility, ensureAgentPanelShell, toggleProposalSelection, focusProposal, handleDocumentHistoryChange } from './ai.js';
 import { getProposals, blockRanges, blocksIn, applyEditsToText, subscribe as subscribeProposals } from './proposals.js';
 import { initSearch, isSearchAvailable, toggleSearchPanel } from './search.js';
 import { initEditorExtras } from './editor-extras.js';
@@ -1299,9 +1299,12 @@ function undo(redo = false) {
   const to = redo ? history : future;
   const previous = from.pop();
   if (!previous) return;
-  to.push({ text: text(), sel: selection() || { a: 0, f: 0 } });
+  const beforeText = text();
+  to.push({ text: beforeText, sel: selection() || { a: 0, f: 0 } });
   lastKind = '';
   apply(previous.text, previous.sel, 'history', false);
+  // D2 设计稿 8.3：撤销/重做刚才的变更集回退时，把 changesets.json 里的状态同步回去（文本已偏离则不动）。
+  handleDocumentHistoryChange(redo ? 'redo' : 'undo', beforeText, text());
 }
 function format(command) {
   if (composing) return;
@@ -3126,7 +3129,10 @@ function installNativeDocument(result, action) {
     // 条目 21 HIGH 修复：saveAs/重命名改键后 apply() 不触发，旧文档（旧键）的
     // 撤销栈/光标/滚动必须在此保存，否则切回旧路径文档时状态全丢。
     if (action === 'saveAs' || result.filename) saveDocState();
-    updateUI(); persist(); toast('已保存到本地文件');
+    updateUI(); persist();
+    // D2（R5）：保存成功即重置「未保存前」起点，批量回退只覆盖此后产生的 AI 变更集。
+    document.dispatchEvent(new CustomEvent('inkleaf:document-saved'));
+    toast('已保存到本地文件');
     return;
   }
   if (typeof result.text === 'string') {
@@ -3399,6 +3405,10 @@ if (desktop) {
 // Expose helpers for the AI and search modules (renderer-side globals).
 window.inkstoneGetText = text;
 window.inkstoneGetFilename = () => filename;
+// D2 变更集条目记录命中的块 id（块内纯函数，不新增桥接通道）。
+window.inkstoneBlockIdsForRange = (start, end) => {
+  try { return blocksIn(blockRanges(blocks), start, end); } catch { return []; }
+};
 window.inkstoneUpdateUI = () => { updateUI(); };
 window.inkstoneToast = toast;
 window.inkstoneSnapshot = desktopSnapshot;
