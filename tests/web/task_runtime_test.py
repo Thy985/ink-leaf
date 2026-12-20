@@ -15,7 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from playwright.sync_api import sync_playwright  # noqa: E402
-from inktest import app_ready, load as ink_load, markdown_settled, install_fake_ai  # noqa: E402
+from inktest import app_ready, load as ink_load, markdown_settled, install_fake_ai, set_ai_mode  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 URL = os.environ.get("INKSTONE_WEB_URL", "http://127.0.0.1:4173/")
@@ -98,8 +98,7 @@ def open_task_tab(page):
         page.locator("#more-toggle").click()
         page.locator("#ai-panel-toggle").click()
         page.wait_for_timeout(200)
-    page.locator('#ai-panel .ai-tab[data-tab="task"]').click()
-    page.wait_for_timeout(150)
+    set_ai_mode(page, "task", wait=150)
 
 
 cases = []
@@ -227,20 +226,36 @@ try:
             assert not s["hasRun"] and s["button"] == "开始" and s["toast"] == "已有一个任务正在进行，请先等待完成或中断", s
             cases.append("V9-7 启动被拒时原样呈现主进程消息，不进入运行态")
 
-            # V9-8 范围开关：取消「当前文档」只勾文件夹 → taskStart 收到 {document:false, folders:true} 且不带文档；两个都不勾 → 提示。
-            page.locator("#ai-chat-scope-doc").uncheck()
-            page.locator("#ai-chat-scope-folders").check()
+            # V9-8 范围：默认只读当前文档；@ 已导入文件夹 chip 驱动 folders 布尔开关（仍恒带当前文档，不传路径）。
+            page.evaluate("""() => {
+              window.desktop.ai.workspace = async () => ({ ok: true, workspace: {
+                roots: ['D:\\notes'], totalDocs: 1,
+                documents: [{ root: 'D:\\notes', path: 'a.md', title: '甲' }],
+              } });
+              window.inkstoneAI.refreshScope();
+            }""")
+            page.wait_for_timeout(200)
+            page.locator("#ai-task-goal").click()
+            page.keyboard.type("@")
+            page.wait_for_timeout(150)
+            page.locator(".ai-mention-option").filter(has_text="文件夹").first.click()
+            page.wait_for_timeout(150)
             page.evaluate("() => { window.__fakeAI.taskStart = async (...a) => { window.__fakeAI.calls.push({ kind: 'taskStart', args: a }); return { ok: false, message: 'stop' }; }; }")
             start_task(page, "看看文件夹")
             page.wait_for_timeout(120)
             args = run_state(page)["calls"][-1]["args"]
-            assert args[1] == {"document": False, "folders": True} and args[2] is None, args
-            page.locator("#ai-chat-scope-folders").uncheck()
-            start_task(page, "空范围")
+            assert args[1] == {"document": True, "folders": True} and isinstance(args[2], dict) and args[2].get("text"), args
+            # 删掉文件夹 chip 后回到默认范围。
+            page.locator("#ai-task-goal").fill("")
+            page.locator("#ai-task-goal").focus()
+            page.keyboard.press("Backspace")
             page.wait_for_timeout(120)
-            assert run_state(page)["toast"] == "请至少选择一个任务范围"
-            page.locator("#ai-chat-scope-doc").check()
-            cases.append("V9-8 范围开关透传为布尔开关且不带路径；空范围在面板侧就被拦住")
+            assert page.locator(".ai-mention-chip").count() == 0, "退格应移除文件夹 chip"
+            start_task(page, "只看当前文档")
+            page.wait_for_timeout(120)
+            args = run_state(page)["calls"][-1]["args"]
+            assert args[1] == {"document": True, "folders": False} and isinstance(args[2], dict) and args[2].get("text"), args
+            cases.append("V9-8 范围：默认只读当前文档；@ 文件夹 chip 驱动 folders 布尔开关且恒带当前文档")
 
             # V9-9 启动 IPC 在途时切文档：启动作废、新任务被立刻取消、不在新文档面板里出现运行块。
             page.evaluate("() => { window.__fakeAI.taskStart = (...a) => { window.__fakeAI.calls.push({ kind: 'taskStart', args: a }); return new Promise((r) => { window.__resolveStart = r; }); }; }")
@@ -260,7 +275,7 @@ try:
             # V9-10 另一个 AI 往返在途时，任务入口不并发启动（与问答 / 审阅入口同一互斥）。
             page.evaluate("() => { window.__fakeAI.taskStart = async (...a) => { window.__fakeAI.calls.push({ kind: 'taskStart', args: a }); return { ok: true, taskId: 't_fake10' }; }; }")
             page.evaluate("() => { window.__fakeAI.document = () => new Promise((r) => { window.__resolveDoc = r; }); }")
-            page.locator('#ai-panel .ai-tab[data-tab="chat"]').click()
+            set_ai_mode(page, "chat", wait=150)
             page.locator("#ai-task-goal").fill("这篇讲了什么？")
             page.locator("#ai-task-start").click()
             page.wait_for_timeout(150)

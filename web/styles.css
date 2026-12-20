@@ -662,15 +662,6 @@ html[data-theme=dark] .toolbar-menu{box-shadow:0 18px 48px #0007}
 .extras-switch-path{color:var(--muted);font-size:11px;flex-shrink:0;max-width:50%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .extras-switch-empty{padding:12px;font-size:12px;color:var(--muted);text-align:center}
 /* === AI 编辑闭环（ai-loop）新增控件：权限模式条 / 引用跳转 / 行内卡提示行 === */
-/* 权限模式条：默认 manual，auto 只能由用户在这里显式开启；语义是「谁按下确认」而非禁令，
-   所以用一行安静的状态 + 一个可点开关，不做弹窗、不做二次确认流。 */
-.ai-apply-mode{display:flex;align-items:center;gap:8px;padding:6px 14px;border-bottom:1px solid var(--line);background:var(--bg)}
-.ai-apply-mode-label{flex:1;min-width:0;font-size:11px;line-height:1.5;color:var(--muted)}
-#ai-apply-mode-toggle{flex-shrink:0;min-height:32px;padding:4px 10px;font-size:11px;border:1px solid var(--line);border-radius:5px;background:var(--paper);color:var(--ink);white-space:nowrap}
-#ai-apply-mode-toggle:hover{background:var(--wash)}
-#ai-apply-mode-toggle[aria-pressed=true]{background:var(--accent);color:#fff;border-color:var(--accent)}
-/* 没有 AI 能力时不谈权限模式；悬浮窄条（44px）里同样没有它的位置。 */
-.ai-panel.ai-unavailable .ai-apply-mode,body.agent-collapsed .ai-apply-mode{display:none}
 /* 引用行：整行可点，跳回原文所在块。视觉上从正文里「浮」出来，但不做成按钮块。 */
 .ai-cite{display:block;width:100%;margin:4px 0;padding:4px 8px;text-align:left;font-size:12px;line-height:1.6;color:var(--accent);background:var(--wash);border:0;border-left:2px solid var(--accent);border-radius:0 4px 4px 0;cursor:pointer}
 .ai-cite:hover{background:#e2e9da}
@@ -794,17 +785,8 @@ html[data-theme=dark] .icon-tip{background:#dbe7d1;color:#25301e}
 .ai-composer .ai-input-row{padding:0;border-top:none;gap:6px}
 .ai-composer #ai-task-start{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-width:34px;height:34px;padding:0 10px}
 .ai-composer .ai-context-notice{padding:2px 0 0;border-top:none;font-size:11px;line-height:1.55}
-.ai-chat-scope{display:flex;flex-wrap:wrap;align-items:center;gap:4px 10px;font-size:11.5px;color:var(--muted)}
-.ai-chat-scope[hidden]{display:none}
-.ai-chat-scope label{display:inline-flex;align-items:center;gap:4px;cursor:pointer}
-.ai-chat-scope input[type=checkbox]{accent-color:var(--accent);margin:0}
-.ai-chat-scope .ai-scope-folders{display:inline-flex;flex-wrap:wrap;gap:4px 10px}
-.ai-chat-scope .ai-scope-folders:empty{display:none}
 .ai-org-modes{padding:0;flex-wrap:wrap;gap:4px 12px;font-size:11.5px}
 .ai-org-modes[hidden]{display:none}
-.ai-composer .ai-apply-mode{padding:4px 0 0;border-top:none;border-bottom:none;background:transparent;flex-wrap:wrap;gap:4px 8px}
-.ai-composer .ai-apply-mode-label{flex:1 1 140px;font-size:10.5px}
-.ai-composer #ai-apply-mode-toggle{min-height:32px;padding:3px 9px}
 #ai-task-search{height:30px}
 /* D7：AI 面板 / 文档侧页图标按钮。隐藏文字标签由 WP3 的全局规则负责；这些按钮只有图标，
    所以在触屏上必须保留图标（否则按钮变成空白），并给足 ≥44px 的触控目标。 */
@@ -832,12 +814,110 @@ html[data-theme=dark] .icon-tip{background:#dbe7d1;color:#25301e}
   .ai-composer-modes .ai-tab{min-height:36px;padding:5px 10px;font-size:12px}
   .ai-composer .ai-input-row input{min-height:44px;font-size:16px}
   .ai-composer #ai-task-start{min-height:44px;min-width:44px}
-  .ai-composer #ai-apply-mode-toggle{min-height:44px}
-  .ai-composer .ai-chat-scope label{min-height:36px}
   .ai-selection-toolbar .ai-sel-prompt input{height:44px;font-size:16px}
   .ai-selection-toolbar #ai-selection-send{min-height:44px;min-width:44px}
   .ai-selection-toolbar .ai-sel-chips button{min-height:40px}
   .console-new-task{min-height:44px;min-width:44px}
   .ai-mention-chip-remove{min-width:32px;height:32px}
   .inline-suggestion .is-switch button,.inline-suggestion .is-close{width:36px;height:36px}
+}
+
+
+/* ===== 2026-12-20（WP4.1）：历史抽屉 / @范围 / 极简 composer / 头部菜单 / 面板伸缩 / Markdown ===== */
+/* 面板宽度拖拽 gutter：右侧停靠时在左缘，左侧停靠在右缘；抽屉档全宽不显示；折叠窄条不显示。 */
+.ai-panel-gutter{display:none}
+body:not([data-dock="drawer"]) .ai-panel:not([hidden]) .ai-panel-gutter{display:block;position:absolute;top:0;bottom:0;left:-4px;width:8px;cursor:col-resize;z-index:20;touch-action:none;background:transparent}
+body[data-agent="left"] .ai-panel-gutter{left:auto;right:-4px}
+body.agent-collapsed .ai-panel-gutter{display:none!important}
+body.agent-panel-resizing{cursor:col-resize;user-select:none}
+body.agent-panel-resizing *{user-select:none!important}
+.ai-panel-gutter:hover,.ai-panel-gutter:focus-visible{background:var(--accent);opacity:.35;outline:none}
+
+/* 头部动作：历史（带数量角标）/ 权限模式短词菜单 / 布局菜单 / 折叠 / 关闭 */
+.ai-panel-header{display:flex;align-items:center;gap:4px;padding:8px 8px 8px 12px;justify-content:flex-start}
+.ai-panel-title{flex:1 1 auto;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.agent-return-doc{flex:0 0 auto}
+.ai-panel-actions{display:flex;align-items:center;gap:2px;flex:0 0 auto;position:relative}
+.ai-panel-action{display:inline-flex;align-items:center;justify-content:center;gap:3px;min-width:32px;min-height:32px;padding:0;border:none;border-radius:6px;background:none;color:var(--muted);font:inherit;font-size:11px;cursor:pointer;position:relative}
+.ai-panel-action:hover,.ai-panel-action:focus-visible{background:var(--wash);color:var(--accent)}
+.ai-panel-action.active{background:var(--wash);color:var(--accent)}
+.ai-panel-action .btn-icon{display:inline-flex;width:16px;height:16px;flex:0 0 16px}
+#ai-apply-mode-btn{width:auto;padding:0 6px;gap:4px;font-size:11px;font-weight:600;color:var(--ink)}
+#ai-apply-mode-btn .btn-icon:last-child{width:12px;height:12px;flex-basis:12px;opacity:.65}
+.ai-apply-short{white-space:nowrap}
+.ai-badge{position:absolute;top:1px;right:0;min-width:14px;height:14px;padding:0 3px;border-radius:7px;background:var(--accent);color:#fff;font-size:9px;font-weight:700;line-height:14px;text-align:center;pointer-events:none}
+.ai-badge[hidden]{display:none}
+.ai-head-menu-wrap{position:relative;display:inline-flex}
+body.agent-collapsed .ai-panel-actions{flex-direction:column;align-items:center;gap:6px}
+body.agent-collapsed .ai-panel-actions > :not(.agent-expand):not(.agent-status-dot):not(.ai-panel-close){display:none!important}
+
+/* 头部弹出菜单（意图胶囊 / 权限模式 / 布局）：默认隐藏，点外部或 Esc 关闭 */
+.ai-menu{position:absolute;top:calc(100% + 4px);right:0;z-index:30;min-width:190px;max-width:calc(100vw - 24px);padding:4px;display:flex;flex-direction:column;gap:2px;background:var(--paper);border:1px solid var(--line);border-radius:8px;box-shadow:0 10px 30px #0002}
+.ai-menu[hidden]{display:none}
+.ai-menu-item{display:flex;flex-direction:column;align-items:flex-start;gap:1px;width:100%;padding:7px 9px;border:none;border-radius:6px;background:none;color:var(--ink);font:inherit;font-size:12px;text-align:left;cursor:pointer}
+.ai-menu-item:hover,.ai-menu-item:focus-visible{background:var(--wash)}
+.ai-menu-item.active,.ai-menu-item[aria-checked="true"],.ai-menu-item[aria-pressed="true"]{background:var(--wash);color:var(--accent);font-weight:600}
+.ai-menu-title{font-size:12px;font-weight:600;line-height:1.5}
+.ai-menu-desc{font-size:10.5px;line-height:1.45;color:var(--muted);font-weight:400}
+.ai-mode-menu{left:0;right:auto;bottom:calc(100% + 6px);top:auto;width:240px;max-height:min(60vh,360px);overflow-y:auto}
+.ai-mode-menu .ai-tab{flex:0 0 auto;flex-direction:column;align-items:flex-start;justify-content:flex-start;gap:1px;min-height:0;padding:7px 9px;border:none;border-radius:6px;background:none;font-size:12px;font-weight:400;line-height:1.45;color:var(--ink);text-align:left}
+.ai-mode-menu .ai-tab.active{background:var(--wash);color:var(--accent);border-bottom-color:transparent;font-weight:600}
+.ai-mode-menu .ai-tab:hover{background:var(--wash);color:var(--ink)}
+.ai-mode-menu .ai-tab.is-stale::after{display:inline-block;width:6px;height:6px;margin-left:5px;border-radius:50%;background:var(--accent);vertical-align:middle}
+.ai-apply-menu{right:0;width:236px}
+#ai-layout-menu{right:0;min-width:150px}
+#ai-layout-menu .ai-menu-item{flex-direction:row;align-items:center;justify-content:space-between;gap:8px}
+#ai-layout-menu .ai-menu-item[aria-pressed="true"]::after{content:"✓";font-weight:700;color:var(--accent)}
+
+/* 极简 composer：意图胶囊在输入框左端；默认只发当前文档时不显示任何常驻范围文字/控件。 */
+.ai-composer{padding:6px 10px 8px;gap:4px}
+.ai-composer .ai-input-row{align-items:flex-end;gap:6px;padding:0;border-top:none;position:relative}
+.ai-composer-modes{position:relative;flex:0 0 auto;display:flex}
+.ai-mode-capsule{display:inline-flex;align-items:center;justify-content:center;gap:3px;height:34px;padding:0 8px;border:1px solid var(--line);border-radius:999px;background:var(--paper);color:var(--ink);font:inherit;font-size:11.5px;font-weight:600;white-space:nowrap;cursor:pointer}
+.ai-mode-capsule:hover,.ai-mode-capsule:focus-visible{background:var(--wash);color:var(--accent)}
+.ai-mode-capsule .btn-icon{display:inline-flex;width:13px;height:13px;flex:0 0 13px;opacity:.7}
+.ai-composer .ai-mention-wrap{flex:1;min-width:0}
+.ai-composer .ai-mention-wrap input{width:100%;flex:0 0 auto}
+.ai-composer .ai-context-notice{padding:0 2px;border-top:none;font-size:11px;line-height:1.5;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.ai-context-notice[hidden]{display:none}
+.ai-composer #ai-task-start{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-width:34px;height:34px;padding:0 10px}
+
+/* 历史任务抽屉：默认隐藏，从面板头部入口打开；面板内覆盖层，Esc / 点击外部关闭。 */
+.ai-history-drawer{position:absolute;inset:0;z-index:18;display:flex;flex-direction:column;margin:0;padding:0;background:var(--bg)}
+.ai-history-drawer[hidden]{display:none}
+.ai-history-head{display:flex;align-items:center;gap:8px;padding:10px 12px;border-bottom:1px solid var(--line)}
+.ai-history-head .ai-task-history-label{font-size:13px;font-weight:600;letter-spacing:1px;color:var(--ink);white-space:nowrap}
+.ai-history-drawer-count{flex:1;min-width:0;font-size:11px;color:var(--muted)}
+.ai-history-search-row{padding:8px 12px;border-bottom:1px solid var(--line)}
+#ai-task-search{width:100%;height:32px;font-size:12px}
+.ai-history-drawer .ai-task-history-list{flex:1;min-height:0;max-height:none;overflow-y:auto;padding:10px 12px;gap:8px}
+.ai-history-drawer .ai-task-history-actions{align-items:center;gap:4px}
+.ai-history-drawer .ai-history-action[data-icon]{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;border:1px solid var(--line);border-radius:4px;background:transparent;color:var(--muted);cursor:pointer}
+.ai-history-drawer .ai-history-action[data-icon]:hover{color:var(--accent);background:var(--wash)}
+.ai-history-drawer .ai-history-action[data-icon] .btn-icon{display:inline-flex;width:14px;height:14px;flex:0 0 14px}
+.ai-history-drawer .ai-history-action.is-danger{font-size:10.5px;padding:3px 8px;border:1px solid var(--line);border-radius:4px;background:transparent;color:var(--ink);cursor:pointer}
+.ai-history-drawer .ai-history-action.is-danger.is-confirm{color:#a34c3e;border-color:#a34c3e}
+
+/* AI 回复最小安全 Markdown 渲染（DOM API 构建，无 innerHTML / 外链 / 图片） */
+.ai-md{display:flex;flex-direction:column;gap:4px;white-space:normal}
+.ai-md-line{white-space:pre-wrap}
+.ai-md-heading{font-weight:700;line-height:1.55;color:var(--ink)}
+.ai-md-h1{font-size:16px}.ai-md-h2{font-size:15px}.ai-md-h3{font-size:14px}.ai-md-h4,.ai-md-h5,.ai-md-h6{font-size:13px}
+.ai-md-list{margin:2px 0;padding-left:20px;display:flex;flex-direction:column;gap:2px}
+.ai-md-list li{line-height:1.7}
+.ai-md-code{margin:4px 0;padding:8px 10px;border:1px solid var(--line);border-radius:6px;background:var(--wash);font-size:12px;line-height:1.6;white-space:pre;overflow-x:auto}
+.ai-md-code code{font-family:Consolas,"SFMono-Regular",monospace;background:none;padding:0;color:var(--ink)}
+.ai-md-inline-code{font-family:Consolas,"SFMono-Regular",monospace;font-size:.92em;background:var(--wash);padding:1px 4px;border-radius:4px}
+.ai-md strong{font-weight:700;color:var(--ink)}
+
+@media(hover:none),(pointer:coarse),(max-width:640px),(max-width:960px) and (max-height:480px){
+  .ai-panel-action,#ai-history-close{min-width:44px;min-height:44px}
+  #ai-apply-mode-btn{min-width:44px;padding:0 8px}
+  .ai-panel-action .btn-icon,.ai-mode-capsule .btn-icon,.ai-history-action[data-icon] .btn-icon{display:inline-flex}
+  .ai-mode-capsule{min-height:44px;padding:0 10px;font-size:12px}
+  .ai-menu-item,.ai-mode-menu .ai-tab{min-height:44px;padding:8px 10px}
+  .ai-composer .ai-input-row input{min-height:44px}
+  .ai-history-drawer .ai-history-action[data-icon]{width:44px;height:44px}
+  .ai-history-drawer .ai-history-action.is-danger{min-height:44px;padding:6px 10px}
+  #ai-task-search{height:44px;font-size:16px}
 }

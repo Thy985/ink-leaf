@@ -44,6 +44,11 @@ const ICON_BODIES = {
   send: '<path d="M2.5 8 13.5 2.8 10.4 13.2 7.9 9.2 2.5 8z"/><path d="M7.9 9.2 13.5 2.8"/>',
   stop: '<rect x="4" y="4" width="8" height="8" rx="1.2" fill="currentColor" stroke="none"/>',
   plus: '<path d="M8 3v10M3 8h10"/>',
+  // 2026-12-20（WP4.1）：面板头部（历史 / 权限 / 布局）与菜单。
+  history: '<path d="M2.8 8a5.2 5.2 0 1 0 1.5-3.7"/><path d="M2.4 4.2v2.6h2.6"/><path d="M8 5v3.2l2.1 1.2"/>',
+  shield: '<path d="M8 2.2 13 4v3.7c0 3-2 5.2-5 6.1-3-.9-5-3.1-5-6.1V4z"/><path d="M5.9 8.1 7.4 9.6 10.3 6.5"/>',
+  zap: '<path d="M8.8 2.2 3.8 8.8h3.7L7.2 13.8l5-6.6H8.5z"/>',
+  message: '<path d="M2.8 3.2h10.4v7.6H7.2l-2.8 2.2v-2.2H2.8z"/>',
 };
 
 export const ICON_NAMES = Object.freeze(Object.keys(ICON_BODIES));

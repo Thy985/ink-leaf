@@ -22,7 +22,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from playwright.sync_api import sync_playwright  # noqa: E402
-from inktest import app_ready, load as ink_load, markdown_settled, install_fake_ai  # noqa: E402
+from inktest import app_ready, load as ink_load, markdown_settled, install_fake_ai, set_ai_mode  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 URL = os.environ.get("INKSTONE_WEB_URL", "http://127.0.0.1:4173/")
@@ -46,9 +46,9 @@ def state(page):
       return {
         panelOpen: !panel.hidden,
         agent: document.body.dataset.agent || '',
-        modeLabel: document.getElementById('ai-apply-mode-label')?.textContent || '',
-        modeToggle: document.getElementById('ai-apply-mode-toggle')?.textContent || '',
-        modePressed: document.getElementById('ai-apply-mode-toggle')?.getAttribute('aria-pressed') || '',
+        modeLabel: document.getElementById('ai-apply-mode-short')?.textContent || '',
+        modeToggle: document.getElementById('ai-apply-mode-btn')?.dataset.tip || '',
+        modePressed: document.querySelector('#ai-apply-mode-menu [data-apply-mode="auto"]')?.getAttribute('aria-checked') || '',
         cards: cards.map((c) => ({
           id: c.dataset.id,
           position: c.querySelector('.ai-review-position')?.textContent || '',
@@ -66,6 +66,7 @@ def state(page):
         cardSuggested: card?.querySelector('.is-suggested')?.textContent || '',
         chatNotice: document.getElementById('ai-context-notice')?.textContent || '',
         reviewNotice: document.getElementById('ai-context-notice')?.textContent || '',
+        noticeHidden: !!document.getElementById('ai-context-notice')?.hidden,
         activeTab,
         analysisActive: !document.getElementById('ai-analysis-view')?.hidden,
         placeholderVisible: !!document.querySelector('#ai-analysis-content .ai-analysis-placeholder'),
@@ -205,22 +206,22 @@ try:
             page.wait_for_timeout(200)
             page.locator("#editor").click()
             s = state(page)
-            assert "逐条确认" in s["modeLabel"] and s["modeToggle"] == "开启自动应用", s
+            assert s["modeLabel"] == "逐条确认" and s["modeToggle"] == "修改权限：逐条确认", s
             assert s["modePressed"] == "false", s
             assert page.evaluate("() => localStorage.getItem('inkstone.applyMode')") is None
             cases.append("L3-4 权限模式默认 manual：面板明示逐条确认，localStorage 未记 auto")
 
             # L3-5 开启 auto：审阅提案生成即经同一流水线写入；一次撤销整体回退。
-            page.locator("#ai-apply-mode-toggle").click()
+            page.locator("#ai-apply-mode-btn").click()
+            page.locator('#ai-apply-mode-menu [data-apply-mode="auto"]').click()
             page.wait_for_timeout(150)
             s = state(page)
-            assert "自动应用" in s["modeLabel"] and s["modePressed"] == "true", s
+            assert s["modeLabel"] == "自动应用" and s["modePressed"] == "true", s
             assert page.evaluate("() => localStorage.getItem('inkstone.applyMode')") == "auto"
             page.evaluate("""(selNew) => { window.__fakeAI.review = () => ({ ok: true, review: { items: [
               { position: '第一段', original: '实验数据表明效果很好。', suggested: selNew, reason: '用数据支撑结论' },
               { position: '第二段', original: '因此可以谨慎推广。', suggested: '在样本范围内可以谨慎推广。', reason: '收敛表述' } ] } }); }""", SEL_NEW)
-            page.locator('#ai-panel .ai-tab[data-tab="review"]').click()
-            page.wait_for_timeout(100)
+            set_ai_mode(page, "review", wait=100)
             page.locator("#ai-task-goal").fill("精简两段")
             page.locator("#ai-task-start").click()
             page.wait_for_timeout(400)
@@ -238,10 +239,11 @@ try:
             cases.append("L3-5 auto：审阅提案生成即写入文档（同一流水线、两条一个撤销项），Ctrl+Z 整体回退")
 
             # L3-6 关闭 auto 回到逐条确认：提案只入库、不写正文。
-            page.locator("#ai-apply-mode-toggle").click()
+            page.locator("#ai-apply-mode-btn").click()
+            page.locator('#ai-apply-mode-menu [data-apply-mode="manual"]').click()
             page.wait_for_timeout(150)
             s = state(page)
-            assert s["modePressed"] == "false" and "逐条确认" in s["modeLabel"], s
+            assert s["modePressed"] == "false" and s["modeLabel"] == "逐条确认", s
             assert page.evaluate("() => localStorage.getItem('inkstone.applyMode')") is None
             page.locator("#ai-task-goal").fill("再改一段")
             page.locator("#ai-task-start").click()
@@ -252,8 +254,7 @@ try:
             cases.append("L3-6 关闭 auto：回到逐条确认，提案只进仓库不写正文")
 
             # L3-7 分析 tab 诚实性：空态可见；分析后切走再切回内容保留；改动标过期；重新分析清除。
-            page.locator('#ai-panel .ai-tab[data-tab="analysis"]').click()
-            page.wait_for_timeout(150)
+            set_ai_mode(page, "analysis", wait=150)
             s = state(page)
             assert s["analysisActive"] and s["placeholderVisible"] and s["staleHidden"], s
             page.evaluate("""() => { window.__fakeAI.analyze = () => ({ ok: true, analysis: {
@@ -261,10 +262,8 @@ try:
               stats: { wordCount: 42, charCount: 60, paragraphCount: 3, codeBlockCount: 0, lineCount: 5, headingCount: 1 } } }); }""")
             page.locator("#ai-analyze-btn").click()
             page.wait_for_timeout(300)
-            page.locator('#ai-panel .ai-tab[data-tab="chat"]').click()
-            page.wait_for_timeout(100)
-            page.locator('#ai-panel .ai-tab[data-tab="analysis"]').click()
-            page.wait_for_timeout(100)
+            set_ai_mode(page, "chat", wait=100)
+            set_ai_mode(page, "analysis", wait=100)
             s = state(page)
             assert "文档大纲" in page.locator("#ai-analysis-content").inner_text(), s
             # 文档改动 → 过期标记如实出现（横幅 + 页签角标）
@@ -280,7 +279,7 @@ try:
             cases.append("L3-7 分析 tab：空态明确、切走切回内容保留、改动标过期、重新分析清除标记")
 
             # L3-8 问答：引用可点击；第二轮携带历史；上下文 = 当前文档。
-            page.locator('#ai-panel .ai-tab[data-tab="chat"]').click()
+            set_ai_mode(page, "chat", wait=100)
             page.evaluate("""() => {
               let turn = 0;
               window.__fakeAI.document = (question, doc, history) => {
@@ -296,7 +295,7 @@ try:
             assert len(doc_calls) == 1, s
             assert doc_calls[0]["args"][1]["text"] == s["md"], "上下文必须是当前文档正文"
             assert s["citations"] == ["实验数据表明效果很好。"], s["citations"]
-            assert "当前文档" in s["chatNotice"], s["chatNotice"]
+            assert s["chatNotice"] == "" and s["noticeHidden"], (s["chatNotice"], s["noticeHidden"])
             page.locator(".ai-cite").click()
             page.wait_for_timeout(150)
             s = state(page)
@@ -314,8 +313,7 @@ try:
             cases.append("L3-8 问答：引用可点击跳回原文、第二轮携带历史、上下文范围为当前文档")
 
             # L3-9 审阅条目四要素：位置 / 原文 / 建议 / 理由同卡可见。
-            page.locator('#ai-panel .ai-tab[data-tab="review"]').click()
-            page.wait_for_timeout(150)
+            set_ai_mode(page, "review", wait=150)
             s = state(page)
             card = s["cards"][0]
             assert card["position"] == "第一段", card

@@ -18,7 +18,7 @@ from pathlib import Path
 
 from playwright.sync_api import sync_playwright
 
-from inktest import app_ready, load as ink_load, install_fake_ai
+from inktest import app_ready, load as ink_load, install_fake_ai, set_ai_mode
 
 ROOT = Path(__file__).resolve().parents[2]
 URL = os.environ.get("INKSTONE_WEB_URL", "http://127.0.0.1:4173/")
@@ -118,40 +118,61 @@ with sync_playwright() as playwright:
         open_panel(page)
         page.wait_for_timeout(200)
 
-        # W1 — D4 结构：无并列页签，单一对话流 + 统一 composer，旧输入框/按钮已移除。
+        # W1 — WP4.1 结构：无并列页签；6 个意图收进输入区胶囊菜单；历史抽屉移出对话流；
+        # 常驻范围勾选 / 权限长条 / 旧输入框全部移除。
         struct = page.evaluate(
             """() => {
               const p = document.getElementById('ai-panel');
-              const chips = [...p.querySelectorAll('.ai-tab')];
               const composer = p.querySelector('.ai-composer');
               const inComposer = (sel) => !!composer?.querySelector(sel);
+              const chips = [...p.querySelectorAll('#ai-mode-menu .ai-tab')];
               return {
                 panelTabs: document.querySelectorAll('.ai-panel-tabs').length,
                 tabPages: document.querySelectorAll('.ai-tab-page').length,
-                chips: chips.map((c) => ({ tab: c.dataset.tab, text: c.textContent.trim(), chip: c.classList.contains('ai-chip') })),
+                chips: chips.map((c) => ({ tab: c.dataset.tab, text: c.textContent.trim(), chip: c.classList.contains('ai-chip'),
+                  role: c.getAttribute('role'), desc: !!c.querySelector('.ai-menu-desc') })),
+                modeMenuHidden: document.getElementById('ai-mode-menu').hidden,
+                modeLabel: document.getElementById('ai-mode-label')?.textContent || '',
+                modeTip: document.getElementById('ai-mode-btn')?.dataset.tip || '',
                 textInputs: [...p.querySelectorAll('input[type="text"]')].map((i) => i.id),
                 primary: p.querySelectorAll('#ai-task-start').length,
-                inComposer: ['#ai-task-goal', '#ai-task-start', '#ai-context-notice', '#ai-chat-scope', '.ai-apply-mode']
-                  .every(inComposer),
+                inComposer: ['#ai-task-goal', '#ai-task-start', '#ai-context-notice', '#ai-mode-btn'].every(inComposer),
+                noticeHidden: document.getElementById('ai-context-notice').hidden,
+                historyInStream: !!document.querySelector('#ai-stream #ai-task-history-wrap'),
+                drawerHidden: document.getElementById('ai-task-history-wrap')?.hidden,
+                historyBtn: !!document.getElementById('ai-history-btn'),
+                applyMenuHidden: document.getElementById('ai-apply-mode-menu')?.hidden,
+                layoutMenuHidden: document.getElementById('ai-layout-menu')?.hidden,
+                gutterRole: document.getElementById('ai-panel-gutter')?.getAttribute('role'),
+                gutterOrientation: document.getElementById('ai-panel-gutter')?.getAttribute('aria-orientation'),
                 regions: ['ai-stream', 'ai-review-messages', 'ai-messages', 'ai-task-messages', 'ai-analysis-view']
                   .map((id) => [id, !!document.getElementById(id)]),
                 oldIds: ['ai-question', 'ai-send', 'ai-instruction', 'ai-review-send', 'ai-gen-prompt', 'ai-gen-send',
-                         'ai-org-send', 'ai-task-scope-doc', 'ai-task-scope-folders', 'ai-review-notice']
+                         'ai-org-send', 'ai-task-scope-doc', 'ai-task-scope-folders', 'ai-review-notice',
+                         'ai-chat-scope', 'ai-chat-scope-doc', 'ai-chat-scope-folders', 'ai-apply-mode-toggle', 'ai-apply-mode-label']
                   .filter((id) => !!document.getElementById(id)),
+                deadClasses: ['.ai-apply-mode', '.ai-chat-scope', '.ai-scope-folders']
+                  .filter((sel) => p.querySelector(sel) || composer?.querySelector(sel)),
               };
             }"""
         )
         assert struct["panelTabs"] == 0 and struct["tabPages"] == 0, struct
         assert [c["tab"] for c in struct["chips"]] == ["chat", "review", "generate", "organize", "task", "analysis"], struct
-        assert all(c["chip"] and c["text"] for c in struct["chips"]), struct
+        assert all(c["chip"] and c["text"] and c["role"] == "menuitemradio" and c["desc"] for c in struct["chips"]), struct
+        assert struct["modeMenuHidden"] is True and struct["modeLabel"] == "问答" and "问答" in struct["modeTip"], struct
         assert struct["textInputs"] == ["ai-task-goal"], struct
         assert struct["primary"] == 1 and struct["inComposer"] is True, struct
+        assert struct["noticeHidden"] is True, struct
+        assert struct["historyInStream"] is False and struct["drawerHidden"] is True and struct["historyBtn"] is True, struct
+        assert struct["applyMenuHidden"] is True and struct["layoutMenuHidden"] is True, struct
+        assert struct["gutterRole"] == "separator" and struct["gutterOrientation"] == "vertical", struct
         assert all(ok for _, ok in struct["regions"]), struct
-        assert struct["oldIds"] == [], struct
-        cases.append("W1 面板无并列页签：单滚动流 + 统一 composer（输入/范围/权限/提示集中），旧控件已移除")
+        assert struct["oldIds"] == [] and struct["deadClasses"] == [], struct
+        cases.append("W1 面板无并列页签：保留 .ai-tab 兼容钩子的意图胶囊菜单；历史抽屉移出对话流；常驻范围/权限长条已移除")
         print("PASS", cases[-1], flush=True)
 
-        # W2 — 单输入 + 单主按钮按模式分发；范围提示随模式/勾选变化；分析视图仅在 analysis 显示。
+        # W2 — 单输入 + 单主按钮按模式分发；默认（只发当前文档）不显示任何常驻范围文字；
+        # 审阅/分析给一行 11px 短提示；分析视图只在 analysis、整理方式只在 organize 显示。
         page.evaluate("""() => {
           window.__chatCalls = [];
           window.__fakeAI.document = (...args) => {
@@ -162,18 +183,20 @@ with sync_playwright() as playwright:
         initial = page.evaluate(
             """() => ({
               notice: document.getElementById('ai-context-notice').textContent,
-              scopeHidden: document.getElementById('ai-chat-scope').hidden,
+              noticeHidden: document.getElementById('ai-context-notice').hidden,
               analysisHidden: document.getElementById('ai-analysis-view').hidden,
               orgHidden: document.getElementById('ai-org-modes').hidden,
               sendText: document.getElementById('ai-task-start').textContent.trim(),
               sendTip: document.getElementById('ai-task-start').dataset.tip,
-              scopeBoxes: [...document.querySelectorAll('#ai-chat-scope input')].map((i) => i.id || i.className),
+              placeholder: document.getElementById('ai-task-goal').placeholder,
+              scopeCount: document.querySelectorAll('#ai-panel input[type=checkbox]').length,
             })"""
         )
-        assert "当前文档" in initial["notice"] and initial["scopeHidden"] is False, initial
+        assert initial["notice"] == "" and initial["noticeHidden"] is True, initial
         assert initial["analysisHidden"] is True and initial["orgHidden"] is True, initial
         assert "发送" in initial["sendText"] and initial["sendTip"], initial
-        assert "ai-chat-scope-doc" in initial["scopeBoxes"] and "ai-chat-scope-folders" in initial["scopeBoxes"], initial
+        assert "当前文档" in initial["placeholder"] and "@" in initial["placeholder"], initial
+        assert initial["scopeCount"] == 0, initial
         page.locator("#ai-task-goal").fill("这篇讲了什么？")
         page.locator("#ai-task-goal").press("Enter")
         page.wait_for_timeout(350)
@@ -189,20 +212,20 @@ with sync_playwright() as playwright:
         assert DOC.strip().split("\n")[2] in chat["args"][1]["text"], "问答应带当前文档正文"
         assert chat["answerShown"] and chat["input"] == "", chat
 
-        # 切到审阅：范围勾选隐藏、提示说明只提建议；同一输入框与主按钮发起审阅。
-        page.locator('#ai-panel .ai-tab[data-tab="review"]').click()
-        page.wait_for_timeout(120)
+        # 切到审阅：一行短提示说明只提建议；同一输入框与主按钮发起审阅。
+        set_ai_mode(page, "review", wait=120)
         review_mode = page.evaluate(
             """() => ({
               notice: document.getElementById('ai-context-notice').textContent,
-              scopeHidden: document.getElementById('ai-chat-scope').hidden,
-              scopeVisible: !!document.getElementById('ai-chat-scope').getClientRects().length,
+              noticeHidden: document.getElementById('ai-context-notice').hidden,
+              noticeLines: Math.round(document.getElementById('ai-context-notice').getBoundingClientRect().height / 16.5),
               sendText: document.getElementById('ai-task-start').textContent.trim(),
               mode: document.getElementById('ai-task-start').dataset.mode,
             })"""
         )
-        assert review_mode["scopeHidden"] is True and review_mode["scopeVisible"] is False, review_mode
-        assert "当前文档" in review_mode["notice"] and "只提出修改建议" in review_mode["notice"], review_mode
+        assert review_mode["noticeHidden"] is False, review_mode
+        assert "审阅固定读当前文档" in review_mode["notice"] and "只提出修改建议" in review_mode["notice"], review_mode
+        assert "\n" not in review_mode["notice"] and review_mode["noticeLines"] <= 1, review_mode
         assert review_mode["mode"] == "review" and "审阅" in review_mode["sendText"], review_mode
         page.evaluate("""() => { window.__fakeAI.review = { ok: true, review: { items: [
           { position: '第一段', original: '第一段正文。', suggested: '精简后的第一段。', reason: '去掉冗余' } ] } }; }""")
@@ -213,55 +236,43 @@ with sync_playwright() as playwright:
         assert "精简后的第一段。" in page.locator("#ai-review-messages").inner_text()
         assert page.locator("#ai-task-goal").input_value() == "", "发送后输入框应清空"
 
-        # 分析与整理：分析视图只在 analysis 显示；整理方式只在 organize 显示。
-        page.locator('#ai-panel .ai-tab[data-tab="analysis"]').click()
-        page.wait_for_timeout(120)
+        # 分析：分析视图只在 analysis 显示；短提示说明结果只在面板。
+        set_ai_mode(page, "analysis", wait=120)
         analysis = page.evaluate(
             """() => ({
               viewVisible: !!document.getElementById('ai-analysis-view').getClientRects().length,
               btnVisible: !!document.getElementById('ai-analyze-btn').getClientRects().length,
               notice: document.getElementById('ai-context-notice').textContent,
-              scopeVisible: !!document.getElementById('ai-chat-scope').getClientRects().length,
               sendText: document.getElementById('ai-task-start').textContent.trim(),
             })"""
         )
         assert analysis["viewVisible"] and analysis["btnVisible"], analysis
-        assert "分析结果只显示在面板" in analysis["notice"] and analysis["scopeVisible"] is False, analysis
+        assert "分析固定读当前文档" in analysis["notice"] and "结果只显示在面板" in analysis["notice"], analysis
         assert "分析" in analysis["sendText"], analysis
-        page.locator('#ai-panel .ai-tab[data-tab="generate"]').click()
-        page.wait_for_timeout(100)
+        set_ai_mode(page, "generate", wait=100)
         gen = page.evaluate("""() => ({ analysisHidden: document.getElementById('ai-analysis-view').hidden,
-          orgHidden: document.getElementById('ai-org-modes').hidden, notice: document.getElementById('ai-context-notice').textContent })""")
-        assert gen["analysisHidden"] is True and gen["orgHidden"] is True and "生成草稿" in gen["notice"], gen
-        page.locator('#ai-panel .ai-tab[data-tab="organize"]').click()
-        page.wait_for_timeout(100)
+          orgHidden: document.getElementById('ai-org-modes').hidden,
+          noticeHidden: document.getElementById('ai-context-notice').hidden }) """)
+        assert gen["analysisHidden"] is True and gen["orgHidden"] is True and gen["noticeHidden"] is True, gen
+        set_ai_mode(page, "organize", wait=100)
         org = page.evaluate("""() => ({ orgVisible: !!document.getElementById('ai-org-modes').getClientRects().length,
-          notice: document.getElementById('ai-context-notice').textContent })""")
-        assert org["orgVisible"] and "整理草稿" in org["notice"], org
+          noticeHidden: document.getElementById('ai-context-notice').hidden }) """)
+        assert org["orgVisible"] and org["noticeHidden"] is True, org
 
-        # 任务模式：范围提示随勾选实时变化。
-        page.locator('#ai-panel .ai-tab[data-tab="task"]').click()
-        page.wait_for_timeout(120)
-        assert "当前文档" in page.locator("#ai-context-notice").inner_text()
-        page.locator("#ai-chat-scope-doc").uncheck()
-        page.wait_for_timeout(100)
-        assert "尚未选择范围" in page.locator("#ai-context-notice").inner_text()
-        page.locator("#ai-chat-scope-folders").check()
-        page.wait_for_timeout(100)
-        notice_task = page.locator("#ai-context-notice").inner_text()
-        assert notice_task.startswith("发送范围：已导入文件夹；"), notice_task
-        assert "当前文档" not in notice_task.split("；")[0], notice_task
-        page.locator("#ai-chat-scope-doc").check()
-        page.locator("#ai-chat-scope-folders").uncheck()
-        page.wait_for_timeout(100)
-        assert "当前文档" in page.locator("#ai-context-notice").inner_text()
-        cases.append("W2 单输入 + 单主按钮按模式分发；范围/权限/提示集中在 composer 并随模式与勾选变化")
+        # 任务模式：固定说明一行短句，不再有范围复选框。
+        set_ai_mode(page, "task", wait=120)
+        task = page.evaluate("""() => ({
+          notice: document.getElementById('ai-context-notice').textContent,
+          noticeHidden: document.getElementById('ai-context-notice').hidden,
+          scopeCount: document.querySelectorAll('#ai-panel #ai-chat-scope, #ai-panel .ai-chat-scope').length,
+        }) """)
+        assert task["noticeHidden"] is False and "任务只读所选范围" in task["notice"] and "只提议不改文档" in task["notice"], task
+        assert task["scopeCount"] == 0, task
+        cases.append("W2 单输入 + 单主按钮按模式分发；默认无范围文字，审阅/分析/任务一行短提示，意图胶囊切换 6 模式")
         print("PASS", cases[-1], flush=True)
 
         # W3 — D4 选区浮条：自由指令输入 + 3 个高频 chips + 范围告知；点输入框不收起。
-        page.locator('#ai-panel .ai-tab[data-tab="chat"]').click()
-        page.wait_for_timeout(100)
-        page.evaluate("() => { localStorage.getItem('inkstone.applyMode'); }")
+        set_ai_mode(page, "chat", wait=100)
         assert select_para(page, SEL), "找不到目标段落"
         page.wait_for_timeout(250)
         bar = page.evaluate(
@@ -404,18 +415,19 @@ with sync_playwright() as playwright:
               applySelected: document.getElementById('ai-apply-selected')?.textContent.trim() || '',
               analyze: document.getElementById('ai-analyze-btn')?.textContent.trim() || '',
               summarize: document.getElementById('ai-summarize-btn')?.textContent.trim() || '',
-              applyMode: document.getElementById('ai-apply-mode-toggle')?.textContent.trim() || '',
+              applyMode: document.getElementById('ai-apply-mode-short')?.textContent.trim() || '',
+              applyTip: document.getElementById('ai-apply-mode-btn')?.dataset.tip || '',
               applySelectedIcons: document.querySelectorAll('#ai-apply-selected .btn-icon').length,
             })"""
         )
         assert texts["titles"] == 0 and texts["applySelected"] and texts["analyze"] and texts["summarize"] and texts["applyMode"], texts
+        assert texts["applyMode"] == "逐条确认" and texts["applyTip"] == "修改权限：逐条确认", texts
         assert texts["applySelectedIcons"] == 0, texts
         cases.append("W6 面板/文档侧页图标按钮为内联 SVG，data-tip 与 aria-label 同源无 title；操作/确认按钮保留文字")
         print("PASS", cases[-1], flush=True)
 
         # W7 — D7 统一浮层提示：悬停与键盘聚焦都显示同源含义，移开/失焦消失。
-        page.locator('#ai-panel .ai-tab[data-tab="chat"]').click()
-        page.wait_for_timeout(100)
+        set_ai_mode(page, "chat", wait=100)
         page.hover("#ai-task-start")
         page.wait_for_timeout(200)
         tip = page.evaluate(
@@ -458,7 +470,9 @@ with sync_playwright() as playwright:
               const start = document.getElementById('ai-task-start');
               const label = start?.querySelector('.btn-label');
               const goal = document.getElementById('ai-task-goal');
-              const toggle = document.getElementById('ai-apply-mode-toggle');
+              const applyBtn = document.getElementById('ai-apply-mode-btn');
+              const modeBtn = document.getElementById('ai-mode-btn');
+              const historyBtn = document.getElementById('ai-history-btn');
               const close = document.querySelector('#ai-panel .ai-panel-close');
               const drawer = document.getElementById('doc-drawer-collapse');
               const iconShown = (el) => { const s = el?.querySelector('.btn-icon'); return !!s && getComputedStyle(s).display !== 'none' && s.getClientRects().length > 0; };
@@ -469,8 +483,14 @@ with sync_playwright() as playwright:
                 startRect: start ? rect(start) : null,
                 startIcon: iconShown(start),
                 goalRect: goal ? rect(goal) : null,
-                toggleRect: toggle ? rect(toggle) : null,
-                toggleText: toggle?.textContent.trim() || '',
+                applyRect: applyBtn ? rect(applyBtn) : null,
+                applyText: applyBtn?.textContent.trim() || '',
+                applyIcon: iconShown(applyBtn),
+                modeRect: modeBtn ? rect(modeBtn) : null,
+                modeText: modeBtn?.textContent.trim() || '',
+                modeIcon: iconShown(modeBtn),
+                historyRect: historyBtn ? rect(historyBtn) : null,
+                historyIcon: iconShown(historyBtn),
                 closeVisible: visible(close),
                 closeRect: close ? rect(close) : null,
                 closeIcon: iconShown(close),
@@ -485,12 +505,28 @@ with sync_playwright() as playwright:
         assert touch["startLabelDisplay"] != "none" and touch["startLabelText"], touch
         # 发送按钮在触屏由文字标签承担含义（图标可隐藏），纯图标按钮（关闭/折叠）必须保留图标。
         assert touch["startRect"][0] >= 44 and touch["startRect"][1] >= 44, touch
-        assert touch["goalRect"][1] >= 44 and touch["toggleRect"][1] >= 44, touch
-        assert touch["toggleText"], touch
+        assert touch["goalRect"][1] >= 44 and touch["applyRect"][1] >= 44 and touch["applyText"], touch
+        assert touch["applyIcon"] and touch["applyText"] == "逐条确认", touch
+        assert touch["modeRect"][1] >= 44 and touch["modeText"] == "问答" and touch["modeIcon"], touch
+        assert touch["historyRect"][0] >= 44 and touch["historyRect"][1] >= 44 and touch["historyIcon"], touch
         assert touch["closeVisible"] and touch["closeRect"][0] >= 44 and touch["closeRect"][1] >= 44 and touch["closeIcon"], touch
         if touch["drawerVisible"]:
             assert touch["drawerRect"][0] >= 44 and touch["drawerRect"][1] >= 44 and touch["drawerIcon"], touch
-        assert touch["chipsVisible"] == 6, touch
+        # 菜单收起时 6 个意图不常驻；触屏点开菜单后 6 项都保留文字且热区 ≥44。
+        assert touch["chipsVisible"] == 0, touch
+        tpage.locator("#ai-mode-btn").click()
+        tpage.wait_for_timeout(120)
+        touch_menu = tpage.evaluate(
+            """() => {
+              const rect = (el) => { const r = el.getBoundingClientRect(); return [Math.round(r.width), Math.round(r.height)]; };
+              return [...document.querySelectorAll('#ai-mode-menu .ai-tab')].map((b) => ({
+                text: b.textContent.trim(), visible: b.getClientRects().length > 0, rect: rect(b) }));
+            }"""
+        )
+        assert len(touch_menu) == 6 and all(m["visible"] and m["text"] and m["rect"][1] >= 44 for m in touch_menu), touch_menu
+        tpage.keyboard.press("Escape")
+        tpage.wait_for_timeout(80)
+        assert tpage.locator("#ai-mode-menu").evaluate("el => el.hidden") is True
         assert select_para(tpage, SEL)
         tpage.wait_for_timeout(250)
         touch_bar = tpage.evaluate(

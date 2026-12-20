@@ -18,7 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from playwright.sync_api import sync_playwright  # noqa: E402
-from inktest import app_ready, load as ink_load, install_fake_ai  # noqa: E402
+from inktest import app_ready, load as ink_load, install_fake_ai, set_ai_mode  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 URL = os.environ.get("INKSTONE_WEB_URL", "http://127.0.0.1:4173/")
@@ -60,8 +60,7 @@ def open_task_tab(page):
         page.locator("#more-toggle").click()
         page.locator("#ai-panel-toggle").click()
         page.wait_for_timeout(200)
-    page.locator('#ai-panel .ai-tab[data-tab="task"]').click()
-    page.wait_for_timeout(150)
+    set_ai_mode(page, "task", wait=150)
 
 
 def seed(page, tasks):
@@ -145,15 +144,17 @@ try:
                 return { ok: true, answer: '综合两篇的结论。', references: [{ folder: 'D:\\\\notes', path: 'a.md', title: '甲' }], report: { docCount: 2, truncated: false }, trace: [] };
               };
             }""")
-            # 重新拉取范围选项并勾选文件夹。
-            page.evaluate("() => window.inkstoneAI && loadChatScopeOptions && loadChatScopeOptions()") if False else None
-            # 重新拉取范围选项（真实路径：loadChatScopeOptions 读 workspace 白名单）。
+            # 拉取 workspace 白名单；范围改由输入框 @ 引用已导入文件夹驱动（WP4.1）。
             open_task_tab(page)
             page.evaluate("() => window.inkstoneAI.refreshScope()")
             page.wait_for_timeout(150)
-            page.locator('#ai-panel .ai-tab[data-tab="chat"]').click()
+            set_ai_mode(page, "chat", wait=150)
+            page.locator("#ai-task-goal").click()
+            page.keyboard.type("@")
             page.wait_for_timeout(150)
-            page.locator('.ai-chat-scope-folder').check()
+            page.locator(".ai-mention-option").filter(has_text="文件夹").first.click()
+            page.wait_for_timeout(150)
+            assert page.locator(".ai-mention-chip").count() == 1, "选择 @ 文件夹后应出现范围 chip"
             page.locator("#ai-task-goal").fill("两篇都讲了什么？")
             page.locator("#ai-task-start").click()
             page.wait_for_timeout(250)
@@ -161,10 +162,10 @@ try:
               calls: window.__fakeAI.calls.filter((c) => c.kind === 'multidoc'),
               refs: Array.from(document.querySelectorAll('#ai-messages .ai-message-references li')).map((li) => li.textContent),
             })""")
-            assert state["calls"][-1]["args"][0] == "两篇都讲了什么？", state["calls"]
+            assert state["calls"][-1]["args"][0].startswith("两篇都讲了什么？") and "@" in state["calls"][-1]["args"][0], state["calls"]
             assert state["calls"][-1]["args"][1] == {"document": True, "folders": ["D:\\notes"]}, state["calls"]
             assert any("甲" in ref for ref in state["refs"]), state["refs"]
-            cases.append("L4 多文档问答：勾选文件夹走 ai.multidoc，范围只传意图；引用渲染来源打开入口")
+            cases.append("L4 多文档问答：@ 文件夹 chip 驱动范围走 ai.multidoc，范围只传意图；引用渲染来源打开入口")
 
             assert not errors, errors
         finally:

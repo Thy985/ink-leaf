@@ -190,7 +190,8 @@ with sync_playwright() as playwright:
     left = [p for p in s["pressed"] if p[0] == "left"][0]
     assert left[1] == "靠左", left
     assert right[1] == ("抽屉" if s["dock"] == "drawer" else "并排"), (s["dock"], right)
-    page.locator('.agent-switch [data-agent-value="left"]').click()
+    page.locator('#ai-layout-btn').click()
+    page.locator('#ai-layout-menu [data-agent-value="left"]').click()
     page.wait_for_timeout(200)
     s = page.evaluate(PROBE)
     left = [p for p in s["pressed"] if p[0] == "left"][0]
