@@ -56,6 +56,7 @@ const releaseServer=http.createServer((req,res)=>{
  async function open(p,discard=true){await queue('open',{canceled:false,filePaths:[p]});if(discard && await page.locator('#dirty').textContent())await queue('message',1);await cmd('open');}
  async function saveAs(p){await queue('save',{canceled:false,filePath:p});await cmd('saveAs');}
  async function assertMD(s){await page.waitForFunction(s=>window.inkstone.getMarkdown()===s,s);assert.equal(await md(),s);}
+ async function setAIMode(tab){if(!(await page.locator('#ai-mode-menu').isVisible()))await page.locator('#ai-mode-btn').click();await page.locator(`#ai-mode-menu .ai-tab[data-tab="${tab}"]`).click();await delay(100);}
  async function pasteImages(specs){await page.evaluate((specs)=>{const dt=new DataTransfer();for(const s of specs){let arr;if(s.b64){const bin=atob(s.b64);arr=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)arr[i]=bin.charCodeAt(i);}else arr=new Uint8Array(s.zeros);dt.items.add(new File([arr],'shot.png',{type:'image/png'}));}const ev=new ClipboardEvent('paste',{bubbles:true,cancelable:true});Object.defineProperty(ev,'clipboardData',{value:dt});document.getElementById('editor').dispatchEvent(ev);},specs);}
  try{
   await launch();
@@ -592,7 +593,7 @@ const releaseServer=http.createServer((req,res)=>{
   const aiPanelBox = await page.locator('#ai-panel').boundingBox();
   const mainBox = await page.locator('.main').boundingBox();
   assert.ok(mainBox.x + mainBox.width <= aiPanelBox.x + 1,'编辑区不被 AI 面板覆盖');
-  await page.locator('#ai-panel [data-tab="analysis"]').click();
+  await setAIMode('analysis');
   await page.locator('#ai-analyze-btn').click();
   await page.waitForSelector('#ai-analysis-content .ai-stat');
   assert.ok(!(await page.locator('#ai-analysis-stale').isVisible()),'分析完成后不显示过期提示');
@@ -698,7 +699,7 @@ const releaseServer=http.createServer((req,res)=>{
     ok('R1 真实 Provider：选区→改写→两处提案→勾选→应用→撤销（.env）');
     // R2 任务运行时（17C）：真实 Provider。start → 事件流 → done（建议卡或整段文本）；再 start 后中断 → cancelled。
     // 不断言一定有 step-start：小模型可能不调工具直接作答（计划文档「风险」一节）。
-    await page.locator('#ai-panel .ai-tab[data-tab="task"]').click();
+    await setAIMode('task');
     const r2State=()=>page.evaluate(()=>{const run=[...document.querySelectorAll('#ai-task-messages .ai-task-run')].at(-1);return run?{state:run.dataset.state,status:run.querySelector('#ai-task-status').textContent,text:run.querySelector('#ai-task-text').textContent,trace:run.querySelectorAll('#ai-task-trace > li').length,cards:[...document.querySelectorAll('#ai-panel .ai-proposal-card[data-proposal] .ai-proposal-action')].map((n)=>n.textContent)}:null;});
     await page.locator('#ai-task-goal').fill('把第一段改得更简洁，针对第一段给出一条修改建议');
     await page.locator('#ai-task-start').click();await delay(300);
@@ -744,7 +745,8 @@ const releaseServer=http.createServer((req,res)=>{
      assert.equal(found.status,'done','R3: 已完成任务不被误判为崩溃残留');
      assert.equal(found.title,savedTask.title,'R3: 标题原样恢复');
      await cmd('aiPanel');
-     await page.locator('#ai-panel .ai-tab[data-tab="task"]').click();
+     await setAIMode('task');
+     await page.locator('#ai-history-btn').click();
      await page.waitForFunction(id=>Boolean(document.querySelector(`#ai-task-history [data-task-id="${id}"]`)),savedTask.id,{timeout:10000});
      ok('R3 任务历史：落盘 → 关闭应用 → 重启 → 记录与标题仍在校');
      }

@@ -14,7 +14,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from playwright.sync_api import sync_playwright  # noqa: E402
-from inktest import app_ready, load as ink_load, install_fake_ai  # noqa: E402
+from inktest import app_ready, load as ink_load, install_fake_ai, set_ai_mode  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 URL = os.environ.get("INKSTONE_WEB_URL", "http://127.0.0.1:4173/")
@@ -131,8 +131,7 @@ def open_task_tab(page):
         page.locator("#more-toggle").click()
         page.locator("#ai-panel-toggle").click()
         page.wait_for_timeout(200)
-    page.locator('#ai-panel .ai-tab[data-tab="task"]').click()
-    page.wait_for_timeout(150)
+    set_ai_mode(page, "task", wait=150)
 
 
 def console_state(page):

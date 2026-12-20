@@ -15,7 +15,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from playwright.sync_api import sync_playwright  # noqa: E402
-from inktest import app_ready, load as ink_load, markdown_settled, install_fake_ai  # noqa: E402
+from inktest import app_ready, load as ink_load, markdown_settled, install_fake_ai, set_ai_mode  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 URL = os.environ.get("INKSTONE_WEB_URL", "http://127.0.0.1:4173/")
@@ -60,8 +60,10 @@ def run_state(page):
     steps: run?.querySelector('#ai-task-steps')?.textContent || null,
     trace: Array.from(run?.querySelectorAll('#ai-task-trace > li') || []).map((li) => ({ cls: li.className, text: li.textContent })),
     text: run?.querySelector('#ai-task-text')?.textContent || null,
-    button: document.getElementById('ai-task-start').textContent,
-    sendDisabled: document.getElementById('ai-send').disabled,
+    button: document.getElementById('ai-task-start')?.textContent || '',
+    // D4：发送/中断是同一个主按钮；运行中它保持可点用于中断，其它 AI 入口一并禁用。
+    sendDisabled: document.getElementById('ai-task-start')?.disabled,
+    otherDisabled: document.getElementById('ai-analyze-btn')?.disabled,
     goalDisabled: document.getElementById('ai-task-goal').disabled,
     calls: window.__fakeAI.calls.filter((c) => c.kind.startsWith('task')).map((c) => ({ kind: c.kind, args: c.args })),
     cards: Array.from(document.querySelectorAll('#ai-panel .ai-proposal-card[data-proposal]')).map((c) => c.querySelector('.ai-proposal-action')?.textContent || c.dataset.id),
@@ -96,8 +98,7 @@ def open_task_tab(page):
         page.locator("#more-toggle").click()
         page.locator("#ai-panel-toggle").click()
         page.wait_for_timeout(200)
-    page.locator('#ai-panel .ai-tab[data-tab="task"]').click()
-    page.wait_for_timeout(150)
+    set_ai_mode(page, "task", wait=150)
 
 
 cases = []
@@ -126,7 +127,7 @@ try:
             page.wait_for_timeout(250)
             s = run_state(page)
             assert s["hasRun"] and s["state"] == "running" and s["status"].startswith("已等待"), s
-            assert s["button"] == "中断" and s["sendDisabled"] and s["goalDisabled"], "进行中：开始变中断，其它 AI 入口禁用"
+            assert s["button"] == "中断" and s["otherDisabled"] and s["goalDisabled"] and not s["sendDisabled"], "进行中：开始变中断，主按钮可点用于中断，其它 AI 入口禁用"
             assert s["calls"][-1]["kind"] == "taskStart" and s["calls"][-1]["args"][0].startswith("找出逻辑漏洞"), s["calls"]
             assert s["calls"][-1]["args"][1] == {"document": True, "folders": False}, "默认范围：仅当前文档"
             wait_text(page, "#ai-task-status", "已等待 1 秒", timeout=2.5)
@@ -225,20 +226,36 @@ try:
             assert not s["hasRun"] and s["button"] == "开始" and s["toast"] == "已有一个任务正在进行，请先等待完成或中断", s
             cases.append("V9-7 启动被拒时原样呈现主进程消息，不进入运行态")
 
-            # V9-8 范围开关：取消「当前文档」只勾文件夹 → taskStart 收到 {document:false, folders:true} 且不带文档；两个都不勾 → 提示。
-            page.locator("#ai-task-scope-doc").uncheck()
-            page.locator("#ai-task-scope-folders").check()
+            # V9-8 范围：默认只读当前文档；@ 已导入文件夹 chip 驱动 folders 布尔开关（仍恒带当前文档，不传路径）。
+            page.evaluate("""() => {
+              window.desktop.ai.workspace = async () => ({ ok: true, workspace: {
+                roots: ['D:\\notes'], totalDocs: 1,
+                documents: [{ root: 'D:\\notes', path: 'a.md', title: '甲' }],
+              } });
+              window.inkstoneAI.refreshScope();
+            }""")
+            page.wait_for_timeout(200)
+            page.locator("#ai-task-goal").click()
+            page.keyboard.type("@")
+            page.wait_for_timeout(150)
+            page.locator(".ai-mention-option").filter(has_text="文件夹").first.click()
+            page.wait_for_timeout(150)
             page.evaluate("() => { window.__fakeAI.taskStart = async (...a) => { window.__fakeAI.calls.push({ kind: 'taskStart', args: a }); return { ok: false, message: 'stop' }; }; }")
             start_task(page, "看看文件夹")
             page.wait_for_timeout(120)
             args = run_state(page)["calls"][-1]["args"]
-            assert args[1] == {"document": False, "folders": True} and args[2] is None, args
-            page.locator("#ai-task-scope-folders").uncheck()
-            start_task(page, "空范围")
+            assert args[1] == {"document": True, "folders": True} and isinstance(args[2], dict) and args[2].get("text"), args
+            # 删掉文件夹 chip 后回到默认范围。
+            page.locator("#ai-task-goal").fill("")
+            page.locator("#ai-task-goal").focus()
+            page.keyboard.press("Backspace")
             page.wait_for_timeout(120)
-            assert run_state(page)["toast"] == "请至少选择一个任务范围"
-            page.locator("#ai-task-scope-doc").check()
-            cases.append("V9-8 范围开关透传为布尔开关且不带路径；空范围在面板侧就被拦住")
+            assert page.locator(".ai-mention-chip").count() == 0, "退格应移除文件夹 chip"
+            start_task(page, "只看当前文档")
+            page.wait_for_timeout(120)
+            args = run_state(page)["calls"][-1]["args"]
+            assert args[1] == {"document": True, "folders": False} and isinstance(args[2], dict) and args[2].get("text"), args
+            cases.append("V9-8 范围：默认只读当前文档；@ 文件夹 chip 驱动 folders 布尔开关且恒带当前文档")
 
             # V9-9 启动 IPC 在途时切文档：启动作废、新任务被立刻取消、不在新文档面板里出现运行块。
             page.evaluate("() => { window.__fakeAI.taskStart = (...a) => { window.__fakeAI.calls.push({ kind: 'taskStart', args: a }); return new Promise((r) => { window.__resolveStart = r; }); }; }")
@@ -258,9 +275,9 @@ try:
             # V9-10 另一个 AI 往返在途时，任务入口不并发启动（与问答 / 审阅入口同一互斥）。
             page.evaluate("() => { window.__fakeAI.taskStart = async (...a) => { window.__fakeAI.calls.push({ kind: 'taskStart', args: a }); return { ok: true, taskId: 't_fake10' }; }; }")
             page.evaluate("() => { window.__fakeAI.document = () => new Promise((r) => { window.__resolveDoc = r; }); }")
-            page.locator('#ai-panel .ai-tab[data-tab="chat"]').click()
-            page.locator("#ai-question").fill("这篇讲了什么？")
-            page.locator("#ai-send").click()
+            set_ai_mode(page, "chat", wait=150)
+            page.locator("#ai-task-goal").fill("这篇讲了什么？")
+            page.locator("#ai-task-start").click()
             page.wait_for_timeout(150)
             open_task_tab(page)
             n_before = len(run_state(page)["calls"])
@@ -270,7 +287,7 @@ try:
             assert not s["hasRun"] and len(s["calls"]) == n_before, s
             page.evaluate("() => window.__resolveDoc({ ok: false, message: 'fake: done' })")
             page.wait_for_timeout(150)
-            assert not page.locator("#ai-send").is_disabled()
+            assert not page.locator("#ai-task-start").is_disabled()
             cases.append("V9-10 其它 AI 往返在途时任务入口不并发启动")
 
             # V9-11 任务来源的提案卡没有「重新生成」（重跑语义不成立）；完成文案指到「修改审阅」tab。
@@ -282,10 +299,10 @@ try:
                         "items": [{"original": "又是别的内容。", "suggested": "改过的内容。"}, {"original": "只有原文的评论", "reason": "没建议"}]})
             page.wait_for_timeout(200)
             s = run_state(page)
-            assert "「修改审阅」tab" in s["text"] and "已加入 1 条修改建议" in s["text"] and "1 条无法在当前文档中定位或没有给出建议" in s["text"], s["text"]
+            assert "「待审阅修改」区" in s["text"] and "已加入 1 条修改建议" in s["text"] and "1 条无法在当前文档中定位或没有给出建议" in s["text"], s["text"]
             regen = page.evaluate("() => Array.from(document.querySelectorAll('#ai-panel .ai-proposal-card[data-proposal]')).map((c) => !!c.querySelector('.ai-regenerate'))")
             assert regen and regen[-1] is False, "任务卡不提供重新生成"
-            cases.append("V9-11 完成文案指向「修改审阅」tab；任务卡无「重新生成」；只有原文没有建议的条目不进仓库")
+            cases.append("V9-11 完成文案指向「待审阅修改」区；任务卡无「重新生成」；只有原文没有建议的条目不进仓库")
 
             assert not errors, errors
         finally:

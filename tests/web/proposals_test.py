@@ -18,7 +18,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from playwright.sync_api import sync_playwright  # noqa: E402
-from inktest import app_ready, load as ink_load, markdown_settled, install_fake_ai  # noqa: E402
+from inktest import app_ready, load as ink_load, markdown_settled, install_fake_ai, set_ai_mode  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 URL = os.environ.get("INKSTONE_WEB_URL", "http://127.0.0.1:4173/")
@@ -167,8 +167,10 @@ try:
                   { position: '第二段', reason: '只有评论的条目不进仓库' },
                   { original: '第二段旧文本在这里。', suggested: '第二段新文本。' } ] } }); }"""
             )
-            page.locator("#ai-instruction").fill("精简两段")
-            page.locator("#ai-review-send").click()
+            set_ai_mode(page, "review")
+            page.wait_for_timeout(100)
+            page.locator("#ai-task-goal").fill("精简两段")
+            page.locator("#ai-task-start").click()
             wait_cards(page, 2)
             page.wait_for_timeout(200)
             s = state(page)

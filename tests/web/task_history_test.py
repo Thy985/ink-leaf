@@ -14,7 +14,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from playwright.sync_api import sync_playwright  # noqa: E402
-from inktest import app_ready, load as ink_load, install_fake_ai  # noqa: E402
+from inktest import app_ready, load as ink_load, install_fake_ai, set_ai_mode  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 URL = os.environ.get("INKSTONE_WEB_URL", "http://127.0.0.1:4173/")
@@ -68,8 +68,7 @@ def open_task_tab(page):
         page.locator("#more-toggle").click()
         page.locator("#ai-panel-toggle").click()
         page.wait_for_timeout(200)
-    page.locator('#ai-panel .ai-tab[data-tab="task"]').click()
-    page.wait_for_timeout(150)
+    set_ai_mode(page, "task", wait=150)
 
 
 def seed(page, tasks):
@@ -91,8 +90,15 @@ def history_state(page):
       const d = li.querySelector('.ai-task-history-detail');
       return { hidden: !!d?.hidden, text: d?.textContent || '' };
     }),
-    toggleLabels: items.map((li) => li.querySelector('button[data-task-action="toggle"]')?.textContent || ''),
+    toggleLabels: items.map((li) => {
+      const b = li.querySelector('button[data-task-action="toggle"]');
+      return b?.textContent || b?.dataset.tip || b?.getAttribute('aria-label') || '';
+    }),
+    toggleIcons: items.map((li) => li.querySelector('button[data-task-action="toggle"]')?.dataset.icon || ''),
     deleteLabels: items.map((li) => li.querySelector('button[data-task-action="delete"]')?.textContent || ''),
+    badge: document.getElementById('ai-history-count')?.textContent || '',
+    badgeHidden: !!document.getElementById('ai-history-count')?.hidden,
+    expanded: document.getElementById('ai-history-btn')?.getAttribute('aria-expanded') || '',
     calls: window.__fakeAI.calls.filter((c) => c.kind.startsWith('taskRename') || c.kind.startsWith('taskDelete')).map((c) => ({ kind: c.kind, args: c.args })),
   };
 }""")
@@ -123,12 +129,16 @@ try:
             ink_load(page, DOC)
             open_task_tab(page)
 
-            # H1 空历史不占位；有了记录后列表出现并显示状态、步数、文档名
+            # H1 空历史不占位（抽屉默认隐藏、角标隐藏）；有了记录后头部角标亮起，打开历史抽屉才渲染列表
             s = history_state(page)
-            assert s["hidden"] and s["count"] == 0, s
+            assert s["hidden"] and s["count"] == 0 and s["badgeHidden"], s
             seed(page, TASKS)
             s = history_state(page)
-            assert not s["hidden"] and s["count"] == 2, s
+            assert s["hidden"] and s["badge"] == "2" and not s["badgeHidden"], s
+            page.locator("#ai-history-btn").click()
+            page.wait_for_timeout(150)
+            s = history_state(page)
+            assert not s["hidden"] and s["expanded"] == "true" and s["count"] == 2, s
             assert s["titles"] == ["检查第三章论证", "整理附录引用"], s["titles"]
             assert "已完成" in s["metas"][0] and "1 步" in s["metas"][0] and "2 条建议" in s["metas"][0] and "docs" in s["metas"][0], s["metas"]
             assert "已中断" in s["metas"][1], s["metas"]
@@ -157,7 +167,7 @@ try:
             page.wait_for_timeout(100)
             s = history_state(page)
             assert s["details"][0]["hidden"] is False and "检索当前文档" in s["details"][0]["text"] and "共 2 处建议" in s["details"][0]["text"], s["details"]
-            assert s["toggleLabels"][0] == "收起", s["toggleLabels"]
+            assert s["toggleLabels"][0] == "收起" and s["toggleIcons"][0] == "chevron-up", s
             page.locator('#ai-task-history .ai-task-history-item[data-task-id="t_hist000001"] button[data-task-action="toggle"]').click()
             page.wait_for_timeout(100)
             assert history_state(page)["details"][0]["hidden"] is True
@@ -198,9 +208,12 @@ try:
             assert {"kind": "taskDelete", "args": ["t_hist000002"]} in s["calls"], s["calls"]
             cases.append("H6 删除二次确认：第一次标记、第二次删除并更新列表")
 
-            # H7 任务完成后自动出现：done 到达即刷新历史
+            # H7 任务完成后自动出现：done 到达即刷新历史（抽屉收起时看头部角标，再打开抽屉核对列表）
+            page.locator("#ai-history-close").click()
+            page.wait_for_timeout(100)
             seed(page, [])
-            assert history_state(page)["hidden"] is True
+            s = history_state(page)
+            assert s["hidden"] and s["badgeHidden"], s
             new_task = {
                 "id": "t_hist000003", "title": "找出逻辑漏洞", "goal": "找出逻辑漏洞并给出修改建议",
                 "status": "done", "createdAt": "2026-12-05T03:00:00.000Z", "finishedAt": "2026-12-05T03:00:20.000Z",
@@ -212,10 +225,21 @@ try:
             page.wait_for_timeout(200)
             page.evaluate("(t) => { window.__fakeAI.tasks = [t]; }", new_task)
             page.evaluate("() => window.__fakeAI.emit({ taskId: 't_fake01', type: 'done', text: '[]', trace: [], truncated: false, items: [] })")
-            assert wait_until(lambda: history_state(page)["count"] == 1), history_state(page)
+            assert wait_until(lambda: history_state(page)["badge"] == "1" and not history_state(page)["badgeHidden"]), history_state(page)
+            page.locator("#ai-history-btn").click()
+            page.wait_for_timeout(150)
             s = history_state(page)
-            assert s["titles"] == ["找出逻辑漏洞"] and s["statuses"] == ["done"], s
-            cases.append("H7 任务 done 后历史自动刷新出现")
+            assert not s["hidden"] and s["count"] == 1 and s["titles"] == ["找出逻辑漏洞"] and s["statuses"] == ["done"], s
+            # 抽屉关闭交互：Esc 关闭并把焦点还回历史按钮；再开点击外部关闭。
+            page.keyboard.press("Escape")
+            page.wait_for_timeout(100)
+            assert page.evaluate("() => document.getElementById('ai-task-history-wrap').hidden && document.activeElement?.id === 'ai-history-btn'")
+            page.locator("#ai-history-btn").click()
+            page.wait_for_timeout(100)
+            page.locator("#editor").click(position={"x": 200, "y": 200})
+            page.wait_for_timeout(100)
+            assert page.evaluate("() => document.getElementById('ai-task-history-wrap').hidden")
+            cases.append("H7 任务 done 后头部角标自动刷新，打开抽屉可见新任务；Esc/点击外部关闭")
 
             assert not errors, errors
         finally:

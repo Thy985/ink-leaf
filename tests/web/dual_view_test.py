@@ -105,11 +105,15 @@ def click_switch(page, value, where=None):
     three states live in the panel header, so open the panel first when it is shut.
     `where` is kept for call-site compatibility and no longer changes the target.
     """
-    if not page.locator('#ai-panel .agent-switch [data-agent-value="hidden"]').is_visible():
+    if not page.locator('#ai-layout-btn').is_visible():
         page.locator("#more-toggle").click()
         page.locator("#ai-panel-toggle").click()
         page.wait_for_timeout(150)
-    page.locator(f'#ai-panel .agent-switch [data-agent-value="{value}"]:visible').click()
+    if not page.locator('#ai-layout-menu').is_visible():
+        page.locator('#ai-layout-btn').click()
+        page.wait_for_timeout(60)
+    page.locator(f'#ai-layout-menu [data-agent-value="{value}"]').click()
+    page.wait_for_timeout(120)
 
 
 def resize(page, width, dock):
@@ -154,7 +158,7 @@ with sync_playwright() as playwright:
         assert abs(s["panel"]["right"] - s["viewport"]) <= 1, s
         # The panel carries the only copy of the control now, so it stays reachable
         # whenever the panel is open, whatever the dock form.
-        assert page.locator('#ai-panel .agent-switch [data-agent-value="left"]').is_visible()
+        assert page.locator('#ai-layout-btn').is_visible()
         click_switch(page, "left", where="header")
         s = state(page)
         assert s["agent"] == "left" and s["panelVisible"], s
@@ -350,7 +354,7 @@ with sync_playwright() as playwright:
         resize(page, 600, "drawer")
         assert page.locator('.toolbar .agent-switch').count() == 0
         assert page.locator('#more-toggle').is_visible()
-        assert page.locator('#ai-panel .agent-switch [data-agent-value="hidden"]').is_visible()
+        assert page.locator('#ai-layout-btn').is_visible()
         handled = page.evaluate("() => { const e = new Event('inkleaf-back', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; }")
         assert handled is True and state(page)["panelHidden"] is True, state(page)
         # With the panel closed the same key is not consumed by the panel path.
@@ -388,7 +392,7 @@ with sync_playwright() as playwright:
         assert g["moreToggleHit"] is True, g
         paper_before = g["paper"]
         # 面板变矮后，入口控件仍要在可视区内（否则「关掉面板」这条路就断了）。
-        assert page.locator('#ai-panel .agent-switch [data-agent-value="hidden"]').is_visible()
+        assert page.locator('#ai-layout-btn').is_visible()
         # 查找浮窗打开：正文顶边不动（不再内嵌下推），面板 top 仍贴正文顶边，关闭按钮可命中。
         page.evaluate("() => document.getElementById('find-toggle').click()")
         page.wait_for_timeout(250)

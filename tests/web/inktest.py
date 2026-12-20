@@ -22,7 +22,7 @@ import time
 
 # Re-exported so test files can ``from inktest import load`` without remembering
 # the native file-input step.
-__all__ = ["app_ready", "markdown_settled", "markdown_contains", "load", "install_fake_ai"]
+__all__ = ["app_ready", "markdown_settled", "markdown_contains", "load", "install_fake_ai", "set_ai_mode"]
 
 _READY = "body.ink-app-ready"
 
@@ -106,6 +106,15 @@ def install_fake_ai(page):
     """Install the fake ``desktop.ai`` bridge.  Must run before the page's scripts: call it
     on a fresh context page before ``goto``."""
     page.add_init_script(_FAKE_AI)
+
+
+def set_ai_mode(page, tab, wait=120):
+    """打开意图胶囊菜单并选中模式（WP4.1：6 个模式收进 #ai-mode-menu 下拉）。"""
+    menu_item = page.locator(f'#ai-mode-menu .ai-tab[data-tab="{tab}"]')
+    if not menu_item.is_visible():
+        page.locator("#ai-mode-btn").click()
+    menu_item.click()
+    page.wait_for_timeout(wait)
 
 
 def app_ready(page, timeout=30000):
