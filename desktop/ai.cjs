@@ -606,6 +606,8 @@ module.exports = {
   runTask,
   createTaskRuntime,
   createTaskStore,
+  // D2 变更集：已落入文档的 AI 批次持久化记录（独立于任务历史与提案仓库）。
+  createChangesetStore,
   // H2 工作区：本地索引查询，不经过模型。
   describeWorkspace,
   documentLinks,
@@ -728,6 +730,12 @@ function createTaskRuntime({ send, resolveFolders, store = null }) {
 function createTaskStore({ read, write, hasActiveTask }) {
   const { createTaskStore: make } = require('./ai/task-store.cjs');
   return make({ read, write, hasActiveTask });
+}
+
+// D2 变更集持久化（WP5.1）：同样由 main 注入读写（enqueueRecovery + tmp/rename），工厂只做转接。
+function createChangesetStore({ read, write }) {
+  const { createChangesetStore: make } = require('./ai/changeset-store.cjs');
+  return make({ read, write });
 }
 
 // ---------------------------------------------------------------------------
