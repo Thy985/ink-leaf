@@ -133,6 +133,8 @@ try:
             assert s["button"] == "中断" and s["otherDisabled"] and s["goalDisabled"] and not s["sendDisabled"], "进行中：开始变中断，主按钮可点用于中断，其它 AI 入口禁用"
             assert s["calls"][-1]["kind"] == "taskStart" and s["calls"][-1]["args"][0].startswith("找出逻辑漏洞"), s["calls"]
             assert s["calls"][-1]["args"][1] == {"document": True, "folders": False}, "默认范围：仅当前文档"
+            # WP5.5：IDE 面板发起仍只传三个参数，不夹带控制台的归属文件夹参数。
+            assert len(s["calls"][-1]["args"]) == 3, s["calls"][-1]["args"]
             wait_text(page, "#ai-task-status", "已等待 1 秒", timeout=2.5)
             cases.append("V9-1 任务进行中显示「已等待 n 秒」并逐秒递增；开始变中断、其它 AI 入口禁用")
 

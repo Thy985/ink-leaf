@@ -15,6 +15,7 @@ const { sameDesktopState } = require('./state.cjs');
 const { readJsonFile } = require('./json-store.cjs');
 const ai = require('./ai.cjs');
 const { sanitizeTasks } = require('./ai/task-store.cjs');
+const { validTaskFolder } = require('./ai/task-runtime.cjs');
 // D2 变更集（WP5.1）：入参校验与读盘 sanitize 都以 changeset-store.cjs 为唯一口径，
 // preload 里有一份同口径副本（沙箱 require 不到本地模块），一致性由 tests/changeset-store.test.cjs 锁定。
 const { sanitizeChangesets, validChangeset, validChangesetId, validChangesetPatch, validChangesetDocKey } = require('./ai/changeset-store.cjs');
@@ -1045,10 +1046,33 @@ app.whenReady().then(async () => {
     resolveFolders: () => sessionState?.folders || [],
     store: taskStore,
   });
-  ipcMain.handle('ai:task:start', (event, goal, scope, document) => {
+  // WP5.5：第五参 folder 为可选的「归属哪个已导入文件夹」意图：
+  //   undefined → 旧逻辑，按当前文档路径推导所在文件夹；
+  //   null → 明确不归属任何文件夹（未归档）；
+  //   字符串 → 必须命中 sessionState.folders 白名单，命中才作为任务记录 folderPath。
+  // documentPath 仍如实反映任务实际读取的当前文档，不随归属意图伪造。
+  ipcMain.handle('ai:task:start', async (event, goal, scope, document, requestedFolder) => {
+    if (!isTrusted(event)) return { ok: false, message: '不受信任的任务请求' };
+    let checkedFolder;
+    try { checkedFolder = validTaskFolder(requestedFolder); }
+    catch (error) { return { ok: false, message: error.message || '无效的任务归属文件夹' }; }
+    let folderPath = null;
+    if (checkedFolder === undefined) {
+      const derivedPath = scope?.document === false ? null : (state.filepath || null);
+      const folder = derivedPath && sessionState ? sessionState.folders.find((f) => withinFolder(f.path, derivedPath)) : null;
+      folderPath = folder?.path || null;
+    } else if (checkedFolder !== null) {
+      if (!sessionState) {
+        try { sessionState = await readSession(); }
+        catch (error) { return { ok: false, message: error.message || '文件夹会话无法读取' }; }
+      }
+      if (!sessionState.folders.some((f) => f.path === checkedFolder)) {
+        return { ok: false, message: '文件夹未导入或已被移除' };
+      }
+      folderPath = checkedFolder;
+    }
     const documentPath = scope?.document === false ? null : (state.filepath || null);
-    const folder = documentPath && sessionState ? sessionState.folders.find((f) => withinFolder(f.path, documentPath)) : null;
-    return taskRuntime.start(goal, scope, { trusted: isTrusted(event), document, documentPath, folderPath: folder?.path || null });
+    return taskRuntime.start(goal, scope, { trusted: true, document, documentPath, folderPath });
   });
   ipcMain.handle('ai:task:cancel', (event, taskId) => taskRuntime.cancel(taskId, { trusted: isTrusted(event) }));
   ipcMain.handle('ai:task:list', async (event) => {

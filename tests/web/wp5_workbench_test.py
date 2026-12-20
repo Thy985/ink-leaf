@@ -363,6 +363,8 @@ with sync_playwright() as p:
         assert calls[-1]["args"][0] == "把第一段改短", calls
         assert calls[-1]["args"][1] == {"document": True, "folders": False}, calls
         assert "第一段旧文本在这里。" in calls[-1]["args"][2]["text"] and calls[-1]["args"][2]["filename"] == "工作台.md", calls
+        # WP5.5：控制台发起显式带第 4 参（这里是未归档/无文件夹作用域 → null，明确不归属）。
+        assert len(calls[-1]["args"]) == 4 and calls[-1]["args"][3] is None, calls[-1]["args"]
         assert wait_until(lambda: console_snapshot(page)["sendRunning"] == "true", timeout=3)
         s = console_snapshot(page)
         assert "中断" in s["sendText"] and s["inputDisabled"] is True, s
@@ -632,6 +634,89 @@ with sync_playwright() as p:
         assert ide["display"] == "contents" and ide["docVar"] == "403px" and ide["storedDoc"] is None, ide
         cases.append("K10 右栏分栏：文件面板与文档面板并排各自整高滚动；控制台宽度独立默认 547（clamp 440–760）+ localStorage；拖拽/双击复位/键盘微调；文件列表可收起；中间宽度默认收起文件列表；IDE 侧页不被污染")
         wctx.close()
+
+        # K11 — 作用域强制归属（WP5.5）：控制台文件夹作用域发起时 taskStart 第 4 参带该文件夹路径；
+        # 未归档作用域明确传 null。主进程按该参数落记录后，新会话出现在对应文件夹组 / 未归档组。
+        fctx = browser.new_context(viewport=WIDE)
+        fpage = fctx.new_page()
+        install_fake_ai(fpage)
+        fpage.add_init_script(FAKE_FOLDER)
+        fpage.on("pageerror", lambda error: errors.append("attribution: " + str(error)))
+        boot(fpage)
+        ink_load(fpage, DOC, name="工作台.md")
+        fpage.wait_for_timeout(200)
+        enter_console(fpage)
+        # 只导入 notes 文件夹，且右栏不打开该文件夹任何文档（模拟「左栏选中文件夹、文档不在右栏」）。
+        fpage.locator('#console-rail [data-console-import-folder]').click()
+        assert wait_until(lambda: "notes" in console_snapshot(fpage)["railText"], timeout=4)
+        fpage.wait_for_timeout(150)
+        fpage.locator('#console-rail .console-group-select').nth(0).click()
+        fpage.wait_for_timeout(200)
+        s = console_snapshot(fpage)
+        assert "notes 还没有会话，在下方输入开始新会话" in s["detailText"], s["detailText"]
+        fpage.evaluate(
+            """() => {
+              window.__fakeAI.taskStart = async (...a) => {
+                window.__fakeAI.calls.push({ kind: 'taskStart', args: a });
+                return { ok: true, taskId: 't_attr0001' };
+              };
+            }"""
+        )
+        fpage.locator('#console-task-goal').fill("只归属 notes 的会话")
+        fpage.locator('#console-task-send').click()
+        assert wait_until(
+            lambda: any(c["kind"] == "taskStart" and c["args"][0] == "只归属 notes 的会话" for c in fpage.evaluate("() => window.__fakeAI.calls")),
+            timeout=4,
+        )
+        call = [c for c in fpage.evaluate("() => window.__fakeAI.calls") if c["kind"] == "taskStart" and c["args"][0] == "只归属 notes 的会话"][-1]
+        assert len(call["args"]) == 4 and call["args"][3] == ROOT, call
+        # 收尾释放运行态，再模拟主进程按 folder=ROOT 落了记录：新会话应出现在 notes 组下。
+        fpage.evaluate("() => window.__fakeAI.emit({ taskId: 't_attr0001', type: 'cancelled', text: '', steps: 0 })")
+        fpage.wait_for_timeout(150)
+        attr_done = {**OLD, "id": "t_attr0001", "title": "只归属 notes 的会话", "goal": "只归属 notes 的会话",
+                     "status": "done", "folderPath": ROOT, "createdAt": "2026-12-19T05:00:00.000Z"}
+        unarchived = {**OLD, "id": "t_attr0002", "title": "未归档会话", "goal": "未归档会话",
+                      "status": "done", "folderPath": None, "createdAt": "2026-12-19T04:00:00.000Z"}
+        fpage.evaluate("(ts) => { window.__fakeAI.tasks = ts; window.__fakeAI.emitChanged({}); }", [attr_done, unarchived])
+        assert wait_until(
+            lambda: any(g["key"] == ROOT and "t_attr0001" in g["items"] for g in console_snapshot(fpage)["groups"]),
+            timeout=4,
+        ), console_snapshot(fpage)["groups"]
+        # 选中「未归档」组（有历史会话）→ 再点「新建会话」：作用域仍是 null，发起时第 4 参必须显式传 null。
+        fpage.locator('#console-rail .console-group-select').last.click()
+        fpage.wait_for_timeout(200)
+        s = console_snapshot(fpage)
+        assert s["groups"][-1]["key"] == "" and s["groups"][-1]["current"] is True, s["groups"]
+        fpage.locator('#console-rail [data-console-new-task]').click()
+        fpage.wait_for_timeout(150)
+        assert "新建会话" in console_snapshot(fpage)["detailTitle"]
+        fpage.evaluate(
+            """() => {
+              window.__fakeAI.taskStart = async (...a) => {
+                window.__fakeAI.calls.push({ kind: 'taskStart', args: a });
+                return { ok: true, taskId: 't_attr0003' };
+              };
+            }"""
+        )
+        fpage.locator('#console-task-goal').fill("未归档的新会话")
+        fpage.locator('#console-task-send').click()
+        assert wait_until(
+            lambda: any(c["kind"] == "taskStart" and c["args"][0] == "未归档的新会话" for c in fpage.evaluate("() => window.__fakeAI.calls")),
+            timeout=4,
+        )
+        call = [c for c in fpage.evaluate("() => window.__fakeAI.calls") if c["kind"] == "taskStart" and c["args"][0] == "未归档的新会话"][-1]
+        assert len(call["args"]) == 4 and call["args"][3] is None, call
+        fpage.evaluate("() => window.__fakeAI.emit({ taskId: 't_attr0003', type: 'cancelled', text: '', steps: 0 })")
+        fpage.wait_for_timeout(150)
+        unarchived_new = {**unarchived, "id": "t_attr0003", "title": "未归档的新会话", "goal": "未归档的新会话",
+                          "createdAt": "2026-12-19T06:00:00.000Z"}
+        fpage.evaluate("(ts) => { window.__fakeAI.tasks = ts; window.__fakeAI.emitChanged({}); }", [unarchived_new, attr_done])
+        assert wait_until(
+            lambda: any(g["key"] == "" and "t_attr0003" in g["items"] for g in console_snapshot(fpage)["groups"]),
+            timeout=4,
+        ), console_snapshot(fpage)["groups"]
+        cases.append("K11 作用域强制归属：文件夹作用域发起传该文件夹路径、未归档作用域显式传 null；落记录后新会话分别出现在对应文件夹组与未归档组")
+        fctx.close()
 
         assert not errors, errors
         print("ALL PASS", len(cases), flush=True)

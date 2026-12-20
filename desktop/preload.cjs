@@ -232,6 +232,19 @@ function validTaskId(value) {
   if (typeof value !== 'string' || !TASK_ID_PATTERN.test(value)) throw new Error('无效的任务标识');
   return value;
 }
+// WP5.5：任务归属文件夹（可选）。undefined 放行旧行为；null 明确不归属；
+// 字符串只做类型/长度/NUL 校验，是否已导入由主进程按 sessionState 复核。
+// 与 desktop/ai/task-runtime.cjs 的 validTaskFolder 同口径，由单测一致性用例锁定。
+const TASK_FOLDER_MAX = 4096;
+function validTaskFolder(value) {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value !== 'string') throw new Error('无效的任务归属文件夹');
+  if (!value.trim()) throw new Error('任务归属文件夹不能为空');
+  if (value.length > TASK_FOLDER_MAX) throw new Error('任务归属文件夹超过 4096 字限制');
+  if (value.includes('\0')) throw new Error('任务归属文件夹包含无效字符');
+  return value;
+}
 // 条目 22：标题校验与 desktop/ai/task-store.cjs 的 validTitle 同口径，
 // 由 tests/task-store.test.cjs 的一致性用例锁定两处结论。
 const TASK_TITLE_MAX = 80;
@@ -546,7 +559,8 @@ contextBridge.exposeInMainWorld('desktop', Object.freeze({
     saveProvider(config) { return ipcRenderer.invoke('ai:provider:save', validProviderConfig(config)); },
     clearProvider() { return ipcRenderer.invoke('ai:provider:clear'); },
     // 任务（17C）：goal ≤ 4000 字；scope 只认两个布尔开关；回调只收经 schema 校验的事件。
-    taskStart(goal, scope, document) { return ipcRenderer.invoke('ai:task:start', validTaskGoal(goal), validTaskScope(scope), scope?.document === false ? null : validAiDocument(document)); },
+    // WP5.5：第四参 folder 为可选归属意图（undefined 旧逻辑 / null 不归属 / 非空字符串路径由主进程复核白名单）。
+    taskStart(goal, scope, document, folder) { return ipcRenderer.invoke('ai:task:start', validTaskGoal(goal), validTaskScope(scope), scope?.document === false ? null : validAiDocument(document), validTaskFolder(folder)); },
     taskCancel(taskId) { return ipcRenderer.invoke('ai:task:cancel', validTaskId(taskId)); },
     // 任务历史（条目 22）：只读写元数据，渲染层拿不到路径之外的任何文档内容。
     taskList() { return ipcRenderer.invoke('ai:task:list'); },

@@ -99,6 +99,8 @@ try:
             })""")
             assert state["calls"][-1]["args"][0].startswith("把这段扩写成小节"), state
             assert state["calls"][-1]["args"][1] == {"document": True, "folders": False}, state["calls"]
+            # WP5.5：IDE 侧发起仍只传原有三个参数（不传归属文件夹，主进程照旧按当前文档推导）。
+            assert len(state["calls"][-1]["args"]) == 3, state["calls"][-1]["args"]
             assert state["active"] == "task", state
             # 让这条升级任务以终态收尾，释放同一时间只允许一个往返的 busy 锁，避免阻塞后面的问答。
             page.evaluate("() => window.__fakeAI.emit({ type: 'cancelled', taskId: 't_esc0001', trace: [], reason: '测试收尾' })")

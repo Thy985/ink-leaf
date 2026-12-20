@@ -49,6 +49,20 @@ function validTaskId(value) {
   return value;
 }
 
+// WP5.5：任务归属文件夹（可选）。undefined = 沿用旧逻辑由主进程按当前文档推导；
+// null = 明确不归属任何文件夹；字符串 = 只表示「归到哪个已导入文件夹」的意图，
+// 是否真的已导入由主进程按 sessionState.folders 复核，渲染层不能塞任意路径。
+const TASK_FOLDER_MAX = 4096;
+function validTaskFolder(value) {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value !== 'string') throw new Error('无效的任务归属文件夹');
+  if (!value.trim()) throw new Error('任务归属文件夹不能为空');
+  if (value.length > TASK_FOLDER_MAX) throw new Error('任务归属文件夹超过 4096 字限制');
+  if (value.includes('\0')) throw new Error('任务归属文件夹包含无效字符');
+  return value;
+}
+
 // ---------------------------------------------------------------------------
 // 事件校验：preload 的 onTaskEvent 回调只接收经这里校验的对象。
 // 任一字段不合规 → 整条丢弃（返回 null），不静默修正成另一个值。
@@ -272,4 +286,4 @@ function createTaskRuntime({ run, send, resolveFolders = () => [], store = null 
   return { start, cancel, isActive: () => !!active, activeId: () => active?.id || null };
 }
 
-module.exports = { TASK_GOAL_MAX, TASK_EVENT_TYPES, TASK_MAX_TRACE, validTaskGoal, validTaskScope, validTaskId, validTaskEvent, validStepEntry, createTaskRuntime };
+module.exports = { TASK_GOAL_MAX, TASK_FOLDER_MAX, TASK_EVENT_TYPES, TASK_MAX_TRACE, validTaskGoal, validTaskScope, validTaskFolder, validTaskId, validTaskEvent, validStepEntry, createTaskRuntime };

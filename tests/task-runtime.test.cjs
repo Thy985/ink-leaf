@@ -44,6 +44,17 @@ test('17C V8: goal / scope 校验——非法输入被拒且理由可读', () =>
   }
 });
 
+test('WP5.5 V8: 可选任务归属文件夹校验——undefined/null/合法路径放行，非法输入明确拒绝', () => {
+  assert.equal(runtime.validTaskFolder(undefined), undefined, '不传 = 旧逻辑');
+  assert.equal(runtime.validTaskFolder(null), null, 'null = 明确不归属');
+  assert.equal(runtime.validTaskFolder('C:\\notes'), 'C:\\notes');
+  assert.equal(runtime.validTaskFolder('x'.repeat(runtime.TASK_FOLDER_MAX)), 'x'.repeat(runtime.TASK_FOLDER_MAX));
+  assert.throws(() => runtime.validTaskFolder('x'.repeat(runtime.TASK_FOLDER_MAX + 1)), /任务归属文件夹超过 4096 字限制/);
+  for (const bad of ['', '   ', '\t\n', 'C:\\notes\0x', 42, true, {}, [], ['C:/notes']]) {
+    assert.throws(() => runtime.validTaskFolder(bad), /任务归属文件夹/, `folder ${JSON.stringify(bad)}`);
+  }
+});
+
 test('17C V8: 事件校验——形状不对的事件整条丢弃，不静默修正', () => {
   const base = { taskId: 't_' + 'a'.repeat(10) };
   const step = { ...STEP, label: '检索当前文档' };
@@ -307,6 +318,13 @@ test('17C V8: preload 与主进程的任务校验口径一致（事件/goal/scop
     assert.equal(preloadSide.ok, mainSide.ok, `scope ${JSON.stringify(scope)}`);
     if (!preloadSide.ok) assert.equal(preloadSide.message, mainSide.message);
   }
+  // WP5.5：可选归属文件夹在两处副本必须同结论（undefined / null / 合法 / 非法类型 / 超长 / NUL）。
+  for (const folder of [undefined, null, 'C:\\notes', 'x'.repeat(4096), 'x'.repeat(4097), '', '   ', 'C:\\notes\0x', 42, {}, [], true]) {
+    const preloadSide = outcome(() => ai.taskStart('目标', { document: true }, DOC, folder));
+    const mainSide = outcome(() => runtime.validTaskFolder(folder));
+    assert.equal(preloadSide.ok, mainSide.ok, `folder ${JSON.stringify(folder)?.slice(0, 30)}`);
+    if (!preloadSide.ok) assert.equal(preloadSide.message, mainSide.message);
+  }
   assert.deepEqual(outcome(() => ai.taskCancel('bad')), outcome(() => runtime.validTaskId('bad')));
   assert.equal(outcome(() => ai.taskCancel('t_abcdefgh1')).ok, true);
 });
@@ -347,6 +365,13 @@ test('17C V8: main 侧 IPC——未信任 event 被拒；可信 event 透传到 
     assert.deepEqual(await handlers['ai:task:start'](trusted, 'x'.repeat(4001), null, DOC), { ok: false, message: '任务目标超过 4000 字限制' });
     assert.deepEqual(await handlers['ai:task:start'](trusted, '整理一下', { folders: ['C:/'] }, DOC), { ok: false, message: '无效的任务范围' });
     assert.deepEqual(await handlers['ai:task:start'](trusted, '整理一下', null, null), { ok: false, message: '当前没有可供任务读取的文档' });
+    // WP5.5：主进程自身校验归属文件夹，不依赖「反正 preload 会挡」；非法/未导入的不启动、不落记录。
+    assert.deepEqual(await handlers['ai:task:start'](trusted, '整理一下', { document: true }, DOC, 42), { ok: false, message: '无效的任务归属文件夹' });
+    assert.deepEqual(await handlers['ai:task:start'](trusted, '整理一下', { document: true }, DOC, ''), { ok: false, message: '任务归属文件夹不能为空' });
+    assert.deepEqual(await handlers['ai:task:start'](trusted, '整理一下', { document: true }, DOC, 'x'.repeat(4097)), { ok: false, message: '任务归属文件夹超过 4096 字限制' });
+    assert.deepEqual(await handlers['ai:task:start'](trusted, '整理一下', { document: true }, DOC, 'C:\\x\0y'), { ok: false, message: '任务归属文件夹包含无效字符' });
+    assert.deepEqual(await handlers['ai:task:start'](trusted, '整理一下', { document: true }, DOC, FOLDER_PATH), { ok: false, message: '文件夹未导入或已被移除' });
+    assert.deepEqual(await handlers['ai:task:list'](trusted), { ok: true, tasks: [] }, '被拒请求不得落任何任务记录');
     // 可信 + 合法：接线成立，start 立即返回 taskId（真实 runTask 会在临时 userData 里找不到 provider 配置并走 error 事件，win 未建所以事件出口为空操作）。
     const started = await handlers['ai:task:start'](trusted, '整理一下', { document: true }, DOC);
     assert.equal(started.ok, true);
@@ -487,4 +512,55 @@ test('22 T2: 写盘慢不能拖慢 start 的返回（17C 的「立即返回」�
   await TICK();
   const events = sent.filter((item) => item.channel === 'ai:task:event').map((item) => item.payload);
   assert.equal(events.at(-1).type, 'done', '写盘完成后再开跑，终态照常');
+});
+
+test('WP5.5 main: 归属文件夹参数落到任务记录——null 强制未归档、字符串强制归属、undefined 沿用旧推导', async () => {
+  const temp = await fs.mkdtemp(path.join(os.tmpdir(), 'inkstone-task-folder-'));
+  const folder = await fs.realpath(temp);
+  const docPath = path.join(folder, '归属.md');
+  await fs.writeFile(docPath, '# 归属\n\n正文。\n', 'utf8');
+  const snapshot = { text: '', filename: '未命名.md', dirty: false, savedText: '', composing: false };
+  const waitTask = async (handlers, trusted, taskId) => {
+    for (let i = 0; i < 200; i += 1) {
+      const listed = await handlers['ai:task:list'](trusted);
+      const task = listed.tasks.find((item) => item.id === taskId);
+      if (task && task.status !== 'running') { await new Promise((resolve) => setTimeout(resolve, 30)); return task; }
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    throw new Error('任务未在预期时间内落终态');
+  };
+  try {
+    await withMainIpc(async (handlers, trusted) => {
+      // 打开文件夹内文档并导入该文件夹：此后旧逻辑会按当前文档推导出该文件夹。
+      const opened = await handlers['desktop:perform'](trusted, 'open', snapshot, { path: docPath });
+      assert.equal(opened.filepath, docPath);
+      const added = await handlers['desktop:perform'](trusted, 'folderAdd', snapshot, { path: folder });
+      assert.equal(added.ok, undefined, 'folderAdd 失败时不会带 folders');
+      assert.equal(added.folders.length, 1);
+      assert.equal(added.folders[0].path, folder);
+
+      // null：明确不归属——即便当前打开的文档位于已导入文件夹内，folderPath 仍为 null；documentPath 如实记录。
+      const archivedNull = await handlers['ai:task:start'](trusted, '不归属任务', { document: true }, DOC, null);
+      assert.equal(archivedNull.ok, true);
+      const nullTask = await waitTask(handlers, trusted, archivedNull.taskId);
+      assert.equal(nullTask.folderPath, null);
+      assert.equal(nullTask.documentPath, docPath);
+
+      // 字符串：强制归属该文件夹；scope 不含文档时 documentPath 仍为 null，不伪造。
+      const forced = await handlers['ai:task:start'](trusted, '强制归属任务', { document: false, folders: true }, null, folder);
+      assert.equal(forced.ok, true);
+      const forcedTask = await waitTask(handlers, trusted, forced.taskId);
+      assert.equal(forcedTask.folderPath, folder);
+      assert.equal(forcedTask.documentPath, null);
+
+      // undefined（旧调用）：照旧按当前打开的文档推导所在文件夹。
+      const legacy = await handlers['ai:task:start'](trusted, '旧逻辑任务', { document: true }, DOC);
+      assert.equal(legacy.ok, true);
+      const legacyTask = await waitTask(handlers, trusted, legacy.taskId);
+      assert.equal(legacyTask.folderPath, folder);
+      assert.equal(legacyTask.documentPath, docPath);
+    });
+  } finally {
+    await fs.rm(temp, { recursive: true, force: true });
+  }
 });

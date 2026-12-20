@@ -2844,11 +2844,15 @@ function formatDuration(ms) {
 
 // 任务启动核心：只负责 IPC 与版本校验，不碰面板 DOM。
 // startAITask（面板按钮）与 escalateToTask（升级入口）共用同一条通道与同一道守卫。
-async function runTaskCore(goal, scope, doc) {
+async function runTaskCore(goal, scope, doc, folder) {
   const version = aiContextVersion;
   let started;
   try {
-    started = await window.desktop.ai.taskStart(goal, scope, doc);
+    // IDE 侧仍只传三个参数（文件夹由主进程按当前文档推导）；控制台显式传第四个参数：
+    // 真实文件夹路径 = 强制归属该文件夹，null = 明确不归属（未归档）。
+    started = folder === undefined
+      ? await window.desktop.ai.taskStart(goal, scope, doc)
+      : await window.desktop.ai.taskStart(goal, scope, doc, folder);
   } catch (error) {
     return { ok: false, message: friendlyError(error, '任务启动失败') };
   }
@@ -4069,7 +4073,8 @@ async function startConsoleTask() {
   }
   const scope = taskScopeFromComposer('console-task-goal');
   const doc = scope.document ? { text: getText(), filename: getFilename() } : null;
-  const started = await runTaskCore(goal, scope, doc);
+  // WP5.5：左栏文件夹作用域强制归属任务记录——选中已导入文件夹传其路径，未归档/无作用域传 null。
+  const started = await runTaskCore(goal, scope, doc, consoleFolderScope || null);
   if (started.stale) return;
   if (!started.ok) {
     toast(started.message || '任务启动失败');
