@@ -589,11 +589,12 @@ with sync_playwright() as playwright:
         )
         assert console_btn and console_btn["visible"] and console_btn["svg"] and console_btn["icon"] == "plus", console_btn
         assert console_btn["tip"] and console_btn["tip"] == console_btn["aria"] and console_btn["title"] is False, console_btn
-        assert "新建任务" in console_btn["text"], console_btn
+        # D3 拍板（2026-12-19）：控制台左栏入口语义改为「新建会话」（在中栏就地发起，不再跳回 IDE）。
+        assert "新建会话" in console_btn["text"], console_btn
         audit_console = audit_icon_buttons(cpage, ".console-new-task")
         assert audit_console["count"] == 1 and audit_console["badSvg"] == [] and audit_console["mismatch"] == [], audit_console
         cctx.close()
-        cases.append("W9 控制台新建任务按钮：内联图标 + 保留文字 + data-tip/aria-label 同源，无原生 title")
+        cases.append("W9 控制台新建会话按钮：内联图标 + 保留文字 + data-tip/aria-label 同源，无原生 title")
         print("PASS", cases[-1], flush=True)
 
         assert not errors, errors

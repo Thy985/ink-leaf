@@ -373,8 +373,9 @@ function buildChangesetCard(record) {
   </article>`;
 }
 
-function renderChangesets() {
-  const container = document.getElementById('ai-changesets');
+// 面板对话流与控制台中栏「成果」共用同一份变更集渲染（WG5.3）：DOM 结构一致，
+// 点击统一走 onChangesetClick 代理，避免两套状态口径漂移。
+function renderChangesetsInto(container) {
   if (!container) return;
   if (!changesetAvailable() || !aiChangesets.length) { container.innerHTML = ''; return; }
   const marker = changesetSaveMarker;
@@ -382,8 +383,16 @@ function renderChangesets() {
   const ordered = aiChangesets.slice().sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || (a.id < b.id ? 1 : -1));
   container.innerHTML = `<div class="ai-changesets-head">
       <span class="ai-changesets-title">AI 变更集</span>
-      <button type="button" id="ai-revert-unsaved" class="ai-changeset-batch is-danger" data-changeset-revert-all ${eligible ? '' : 'disabled'} data-tip="回退上次保存之后仍已应用的全部 AI 变更（按时间逆序，冲突条目跳过）" aria-label="回退全部未保存前的 AI 变更">回退全部未保存前的 AI 变更</button>
+      <button type="button" ${container.id === 'ai-changesets' ? 'id="ai-revert-unsaved"' : ''} class="ai-changeset-batch is-danger" data-changeset-revert-all ${eligible ? '' : 'disabled'} data-tip="回退上次保存之后仍已应用的全部 AI 变更（按时间逆序，冲突条目跳过）" aria-label="回退全部未保存前的 AI 变更">回退全部未保存前的 AI 变更</button>
     </div>${ordered.map((record) => buildChangesetCard(record)).join('')}`;
+}
+
+function renderChangesets() {
+  const panel = document.getElementById('ai-changesets');
+  if (panel) renderChangesetsInto(panel);
+  // 中栏卡片容器只在中栏已渲染时存在；变更集变化（切文档、应用、回退）时同步重绘。
+  const consoleHost = document.getElementById('console-changesets');
+  if (consoleHost) renderChangesetsInto(consoleHost);
 }
 
 function onChangesetClick(event) {
@@ -611,6 +620,7 @@ export async function initAI() {
   // 面板创建失败不能影响编辑器主流程：AI 只是可选能力。
   try {
     createAIPanel();
+    setupConsoleComposer();
     createSelectionToolbar();
     createProviderSettingsDialog();
     updateAIUI();
@@ -946,15 +956,15 @@ async function loadContextLimits() {
 // 渲染层不新增字段、不回传任意磁盘路径；真正读哪些、读多少字仍由主进程复核与截断。
 let aiWorkspace = null;
 
-function mentionedChips() {
-  const state = mentionPickers.get('ai-task-goal');
+function mentionedChips(inputId = 'ai-task-goal') {
+  const state = mentionPickers.get(inputId);
   return Array.isArray(state?.chips) ? state.chips : [];
 }
 
-function mentionedFolderRoots() {
+function mentionedFolderRoots(inputId = 'ai-task-goal') {
   const allowed = new Set(folderOptions(aiWorkspace).map((option) => option.root));
   const roots = [];
-  for (const chip of mentionedChips()) {
+  for (const chip of mentionedChips(inputId)) {
     if (!chip || typeof chip.root !== 'string' || !chip.root) continue;
     // 白名单复核：只认 workspace 已导入文件夹的 root；工作区尚未加载时 chips 也只可能来自白名单候选。
     if (allowed.size && !allowed.has(chip.root)) continue;
@@ -967,8 +977,8 @@ function selectedComposerScope() {
   return { document: true, folders: mentionedFolderRoots() };
 }
 
-function taskScopeFromComposer() {
-  return { document: true, folders: mentionedFolderRoots().length > 0 };
+function taskScopeFromComposer(inputId = 'ai-task-goal') {
+  return { document: true, folders: mentionedFolderRoots(inputId).length > 0 };
 }
 
 // WP4.1 极简发送范围告知：
@@ -1004,6 +1014,7 @@ function composerNoticeText() {
 }
 
 function refreshContextNotice() {
+  refreshConsoleNotice();
   const notice = document.querySelector('#ai-context-notice');
   if (!notice) return;
   if (!aiProviderConfigured) {
@@ -1176,8 +1187,8 @@ async function loadChatScopeOptions() {
     aiWorkspace = result?.workspace || null;
   } catch { aiWorkspace = null; }
   // 工作区白名单只用于 @ 候选与 root 复核；若输入框里已有 @ 文本，重新解析成 chip。
-  const state = mentionPickers.get('ai-task-goal');
-  if (state) {
+  // 面板与中栏会话 composer 各自持一个 picker，这里统一回填。
+  for (const state of mentionPickers.values()) {
     for (const picked of parseMentions(state.input.value, aiWorkspace)) {
       const key = `${picked.kind}:${picked.root || ''}:${picked.path || ''}:${picked.name || picked.title}`;
       if (!state.chips.some((c) => `${c.kind}:${c.root || ''}:${c.path || ''}:${c.name}` === key)) {
@@ -2809,6 +2820,7 @@ function setTaskRunning(running) {
   // 发送按钮本身保持可点——运行中它就是「中断」，由 syncComposerSend 统一图标/文案/提示。
   setAIBusy(running);
   syncComposerSend();
+  syncConsoleComposer();
 }
 
 // 窄条圆点状态：状态只从既有任务事件流推导；sync 只写 DOM 属性，不发任何桥接调用。
@@ -2884,6 +2896,7 @@ async function startAITask() {
   aiTask = {
     id: started.taskId,
     goal,
+    origin: 'panel',
     version: aiContextVersion,
     run,
     startedAt,
@@ -2903,13 +2916,15 @@ function finishAITaskUI(task, state, status, text) {
   clearInterval(task.timer);
   setTaskRunning(false);
   const { run } = task;
-  if (!run?.isConnected) return;
-  run.dataset.state = state;
-  const statusEl = run.querySelector('#ai-task-status');
-  if (statusEl) statusEl.textContent = status;
-  const textEl = run.querySelector('#ai-task-text');
-  if (textEl && text) textEl.innerHTML = escapeHtml(text).replace(/\n/g, '<br>');
-  scrollAIToBottom();
+  // 控制台发起的任务没有面板 run 节点（run 为 null），终态仍要刷新历史让中栏/左栏翻面。
+  if (run?.isConnected) {
+    run.dataset.state = state;
+    const statusEl = run.querySelector('#ai-task-status');
+    if (statusEl) statusEl.textContent = status;
+    const textEl = run.querySelector('#ai-task-text');
+    if (textEl && text) textEl.innerHTML = escapeHtml(text).replace(/\n/g, '<br>');
+    scrollAIToBottom();
+  }
   // 主进程在发终态事件前已经落盘，这里刷新拿到的就是终态；用户主动中断的
   // 情况可能还停在 running，随后的 ai:task:changed 会再刷一次。
   refreshTaskHistory();
@@ -2920,6 +2935,7 @@ function cancelAITask(reason) {
   const task = aiTask;
   if (!task) return;
   aiTask = null;
+  if (consoleLive && consoleLive.taskId === task.id) consoleLive = null;
   setRailStatus('none');
   finishAITaskUI(task, 'cancelled', reason || `已中断 · 保留 ${task.steps} 步`);
   try {
@@ -3170,6 +3186,7 @@ function pathBaseName(value) { return String(value || '').split(/[\\/]/).filter(
 // scope 与当前文档的耦合留到后续切片，先验证「以任务为主界面」到底有没有人用。
 
 let consoleTaskId = null;
+let consoleNewSession = false;
 // 运行中任务的实时轨迹：只在控制台正在看这个任务时累积。事件仍按 taskId + 文档版本双重校验，
 // 与面板里的 handleAITaskEvent 同一口径，避免串台。
 let consoleLive = null; // { taskId, version, steps: [] }
@@ -3569,20 +3586,30 @@ function consoleGroupHead(group, collapsed) {
   </button>`;
 }
 
+function consoleRailActions() {
+  return `<div class="console-rail-head"><span class="console-rail-title">会话</span><span class="console-rail-count">${aiTaskHistory.length}</span></div>
+    <div class="console-rail-actions">
+      <button type="button" class="console-new-task" data-icon="plus" data-console-new-task data-tip="新建会话" aria-label="新建会话">${iconSvg('plus')}<span class="btn-label">新建会话</span></button>
+      <button type="button" class="console-import-folder" data-icon="folder" data-console-import-folder data-tip="导入文件夹：把工作区文档列在右栏（只读扫描）" aria-label="导入文件夹">${iconSvg('folder')}<span class="btn-label">导入文件夹</span></button>
+    </div>`;
+}
+
 function renderConsoleRail() {
   const rail = document.getElementById('console-rail');
   if (!rail) return;
   if (!taskHistoryAvailable()) {
-    rail.innerHTML = '<p class="console-empty">任务控制台仅在桌面版可用。桌面版可在 AI 面板选择「任务」快捷动作发起任务。</p>';
+    rail.innerHTML = '<p class="console-empty">会话控制台仅在桌面版可用。桌面版可在中栏新建会话，或在 AI 面板选择「任务」快捷动作发起任务。</p>';
     return;
   }
+  // 控制台发起、历史尚未刷新回来的任务：不能让列表回落选中别的会话。
+  const hasLiveConsoleTask = !!(consoleLive && aiTask && aiTask.id === consoleLive.taskId && aiTask.origin === 'console');
   if (!aiTaskHistory.length) {
-    rail.innerHTML = '<p class="console-empty">还没有任务。在 IDE 形态的 AI 面板选择「任务」快捷动作发起一个任务。</p>';
+    rail.innerHTML = `${consoleRailActions()}<p class="console-empty">还没有会话。点「新建会话」，在中栏直接描述目标开始一个任务。</p>`;
     return;
   }
   // 选中的任务可能已被删除：回落到列表第一条（组顺序已排好，第一条就是最该看的那条）。
   const groups = consoleGroups(aiTaskHistory);
-  if (!aiTaskHistory.some((task) => task.id === consoleTaskId)) {
+  if (!consoleNewSession && !hasLiveConsoleTask && !aiTaskHistory.some((task) => task.id === consoleTaskId)) {
     consoleTaskId = groups[0]?.items[0]?.id ?? null;
   }
   const collapsed = consoleCollapsedGroups();
@@ -3591,7 +3618,7 @@ function renderConsoleRail() {
     const items = folded ? '' : `<ul class="console-task-list">${group.items.map(consoleRailItem).join('')}</ul>`;
     return `<section class="console-group" data-group-key="${escapeAttr(group.key)}">${consoleGroupHead(group, folded)}${items}</section>`;
   }).join('');
-  rail.innerHTML = `<div class="console-rail-head"><span class="console-rail-title">任务</span><button type="button" class="console-new-task" data-icon="plus" data-console-new-task data-tip="新建任务" aria-label="新建任务">${iconSvg('plus')}<span class="btn-label">新建任务</span></button><span class="console-rail-count">${aiTaskHistory.length}</span></div>${body}`;
+  rail.innerHTML = `${consoleRailActions()}${body}`;
 }
 
 function consoleOpenDocumentButton(task) {
@@ -3602,6 +3629,7 @@ function consoleOpenDocumentButton(task) {
 }
 
 function consoleOutcomes(task) {
+  if (task.status === 'running') return '<p class="console-outcome-note">任务运行中，完成后这里列出成果与变更集。</p>';
   const proposals = consoleTaskProposals();
   if (proposals.length) {
     const items = proposals.map((proposal) => `<div class="console-outcome">
@@ -3623,13 +3651,7 @@ function consoleOutcomes(task) {
   return '<p class="console-outcome-note">这个任务没有提出可定位到文档的修改建议。</p>';
 }
 
-function renderConsoleDetail() {
-  const detail = document.getElementById('console-detail');
-  if (!detail) return;
-  if (!taskHistoryAvailable()) { detail.innerHTML = ''; return; }
-  const task = aiTaskHistory.find((item) => item.id === consoleTaskId);
-  if (!task) { detail.innerHTML = '<p class="console-empty">选择一个任务查看详情。</p>'; return; }
-  ensureConsoleLive(task);
+function consoleDetailMarkup(task) {
   const steps = consoleStepsFor(task);
   const stepItems = taskStepItems(steps);
   const chips = [
@@ -3640,9 +3662,12 @@ function renderConsoleDetail() {
   const cancelButton = task.status === 'running'
     ? '<button type="button" class="console-cancel" data-console-cancel="' + escapeAttr(task.id) + '">中断任务</button>'
     : '';
-  detail.innerHTML = `<div class="console-detail-head">
+  // 终态会话只读（R8）：展示目标、轨迹、结论与成果；追问不向已终态任务追加轮次，点「新建会话」发起新任务。
+  const readonlyBadge = task.status === 'running' ? '' : '<span class="console-readonly">历史会话 · 只读</span>';
+  return `<div class="console-detail-head">
       <h2 class="console-detail-title">${escapeHtml(task.title)}</h2>
       <span class="console-status" data-status="${escapeAttr(task.status)}">${escapeHtml(TASK_STATUS_LABELS[task.status] || task.status)}</span>
+      ${readonlyBadge}
       ${cancelButton}
     </div>
     <div class="console-chips">${chips}</div>
@@ -3652,13 +3677,348 @@ function renderConsoleDetail() {
     <div class="console-section-label">结论</div>
     <p class="console-summary">${task.summary ? escapeHtml(task.summary) : '这个任务没有留下结论'}</p>
     <div class="console-section-label">成果</div>
-    ${consoleOutcomes(task)}`;
+    ${consoleOutcomes(task)}
+    <div class="ai-changesets console-changesets" id="console-changesets" aria-label="当前文档的 AI 变更集"></div>`;
+}
+
+function renderConsoleDetail() {
+  const detail = document.getElementById('console-detail');
+  if (!detail) return;
+  if (!taskHistoryAvailable()) { detail.innerHTML = ''; return; }
+  const task = aiTaskHistory.find((item) => item.id === consoleTaskId);
+  if (!task && consoleLive && aiTask && aiTask.id === consoleLive.taskId && aiTask.origin === 'console') {
+    // 控制台刚发起的任务：历史记录尚未刷新回来时先用内存实时态渲染，避免中栏闪回空态。
+    const pseudo = {
+      id: aiTask.id,
+      title: String(consoleLive.goal || '').split('\n')[0].trim().slice(0, 60) || '新会话',
+      goal: consoleLive.goal || '',
+      status: 'running',
+      steps: consoleLive.steps.filter(Boolean),
+      scope: { document: true, folders: false },
+      summary: '',
+      proposalCount: 0,
+      createdAt: '',
+    };
+    detail.dataset.taskId = pseudo.id;
+    detail.innerHTML = consoleDetailMarkup(pseudo);
+    detail.querySelector('.console-goal')?.classList.add('console-goal-pending');
+    renderChangesetsInto(document.getElementById('console-changesets'));
+    return;
+  }
+  if (consoleNewSession || !task) {
+    detail.dataset.taskId = '';
+    detail.innerHTML = `<div class="console-detail-head"><h2 class="console-detail-title">新建会话</h2></div>
+      <p class="console-empty">在下方输入要让 Agent 做的事并发送。默认只读当前文档，修改按当前权限模式写入并记入「AI 变更集」；同一时间只运行一个任务。</p>`;
+    return;
+  }
+  ensureConsoleLive(task);
+  detail.dataset.taskId = task.id;
+  detail.innerHTML = consoleDetailMarkup(task);
+  // D2 变更集卡片（当前文档）：来源/时间/指令/条目数/状态 + diff + 回退，中栏「成果」直接可审阅可回退。
+  renderChangesetsInto(document.getElementById('console-changesets'));
 }
 
 export function renderConsole() {
   if (!consoleAvailable()) return;
   renderConsoleRail();
   renderConsoleDetail();
+  renderConsoleDocs();
+  syncConsoleComposer();
+}
+
+// ── D3 中栏 composer（WP5.3）────────────────────────────────────────────────
+// 沿用 WP4.1 极简口径：意图固定「任务」胶囊 + 输入框（@ 引用）+ 发送/中断；
+// 默认只读当前文档时零常驻文字，仅未配置 / 长文档 / 引用了文件夹时显示一行 11px 提示。
+// 发送走既有 ai:task:start（runTaskCore），不新增通道；单任务串行由 aiTask 闸门保证。
+function consoleNoticeText() {
+  const roots = mentionedFolderRoots('console-task-goal');
+  const length = getText().length;
+  const limit = aiContextLimits.document;
+  const long = length > limit;
+  const direct = applyMode !== 'confirmed';
+  if (roots.length) {
+    return long
+      ? `将只读检索当前文档（较长，仅前 ${limit} 字）与已引用的 ${roots.length} 个文件夹`
+      : `将只读检索当前文档与已引用的 ${roots.length} 个文件夹`;
+  }
+  if (long) {
+    return direct
+      ? `当前文档较长（${length} 字），任务只读前 ${limit} 字；直改模式下修改直接写入并记入变更集`
+      : `当前文档较长（${length} 字），任务只读前 ${limit} 字`;
+  }
+  return '';
+}
+
+function consoleReadOnlyTask() {
+  if (consoleNewSession) return null;
+  const task = aiTaskHistory.find((item) => item.id === consoleTaskId);
+  return task && task.status !== 'running' ? task : null;
+}
+
+function refreshConsoleNotice() {
+  const notice = document.getElementById('console-notice');
+  if (!notice) return;
+  const readonly = !aiTask && !!consoleReadOnlyTask();
+  let text = '';
+  let warning = false;
+  if (readonly) {
+    text = '历史会话只读：这里展示目标、轨迹与结论；点「新建会话」发起新任务';
+  } else if (!aiProviderConfigured) {
+    text = '⚠ 尚未配置 AI 服务，请先在「AI → AI 服务设置」中配置。';
+    warning = true;
+  } else {
+    text = consoleNoticeText();
+  }
+  notice.classList.toggle('ai-notice-warning', warning);
+  notice.classList.toggle('is-readonly', readonly);
+  notice.textContent = text;
+  notice.hidden = !text;
+  if (text) {
+    notice.dataset.tip = text;
+    notice.setAttribute('aria-label', text);
+  } else {
+    delete notice.dataset.tip;
+    notice.removeAttribute('aria-label');
+  }
+}
+
+function syncConsoleComposer() {
+  const input = document.getElementById('console-task-goal');
+  const button = document.getElementById('console-task-send');
+  if (!input || !button) return;
+  if (aiTask) {
+    input.disabled = true;
+    button.disabled = false;
+    button.dataset.running = 'true';
+    button.dataset.icon = 'stop';
+    button.dataset.tip = '中断任务';
+    button.setAttribute('aria-label', '中断任务');
+    button.removeAttribute('title');
+    button.innerHTML = `${iconSvg('stop')}<span class="btn-label">中断</span>`;
+  } else {
+    const readonly = !!consoleReadOnlyTask();
+    input.disabled = readonly;
+    button.disabled = readonly;
+    button.dataset.running = 'false';
+    button.dataset.icon = 'send';
+    button.dataset.tip = '开始任务';
+    button.setAttribute('aria-label', '开始任务');
+    button.removeAttribute('title');
+    button.innerHTML = `${iconSvg('send')}<span class="btn-label">发送</span>`;
+  }
+  refreshConsoleNotice();
+}
+
+function onConsoleSendClick() {
+  if (aiTask) { consoleCancelTask(aiTask.id); return; }
+  startConsoleTask();
+}
+
+function setupConsoleComposer() {
+  const input = document.getElementById('console-task-goal');
+  const button = document.getElementById('console-task-send');
+  if (!input || !button) return;
+  attachMentionPicker(input);
+  button.addEventListener('click', onConsoleSendClick);
+  input.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229) return;
+    if (mentionPickers.get('console-task-goal')?.open) return;
+    event.preventDefault();
+    onConsoleSendClick();
+  });
+  syncConsoleComposer();
+  // 启动时已经处于控制台形态（restoreViewMode 早于 initAI）：补一次渲染与只读扫描。
+  if (consoleAvailable()) {
+    renderConsole();
+    refreshConsoleWorkspace(false);
+  }
+}
+
+async function startConsoleTask() {
+  const input = document.getElementById('console-task-goal');
+  const raw = input?.value.trim() || '';
+  const suffix = mentionSuffixFor(input);
+  const goal = [raw, suffix].filter(Boolean).join(' ');
+  if (!raw || aiTask || aiBusy) return;
+  if (!aiProviderConfigured) {
+    toast('请先配置 AI 服务');
+    return;
+  }
+  const scope = taskScopeFromComposer('console-task-goal');
+  const doc = scope.document ? { text: getText(), filename: getFilename() } : null;
+  const started = await runTaskCore(goal, scope, doc);
+  if (started.stale) return;
+  if (!started.ok) {
+    toast(started.message || '任务启动失败');
+    return;
+  }
+  input.value = '';
+  clearMentionsFor(input);
+  consoleNewSession = false;
+  consoleTaskId = started.taskId;
+  consoleLive = { taskId: started.taskId, version: aiContextVersion, steps: [], goal };
+  const startedAt = Date.now();
+  aiTask = {
+    id: started.taskId,
+    goal,
+    origin: 'console',
+    version: aiContextVersion,
+    run: null,
+    startedAt,
+    waiting: true,
+    steps: 0,
+    stepEls: new Map(),
+    timer: null,
+  };
+  setRailStatus('running');
+  setTaskRunning(true);
+  renderConsole();
+  // 主进程在 ai:task:start 内已落 running 记录；刷新后左栏出现本次会话并保持选中。
+  refreshTaskHistory();
+}
+
+// ── D3 右栏工作区文档树（WP5.3）─────────────────────────────────────────────
+// 数据只来自既有 folderScan（只读扫描）与已导入文件夹白名单；打开走 folderOpen，
+// 由主进程 resolveSafeInFolder 复核路径仍在已导入文件夹内，渲染层不构造绝对路径、不新增写盘通道。
+const consoleDocs = {
+  initialized: false,
+  loading: false,
+  token: 0,
+  folders: [],
+  scans: new Map(),
+  collapsed: new Set(),
+};
+
+function consoleSamePath(a, b) {
+  const norm = (value) => String(value || '').replace(/\\/g, '/').replace(/\/+/g, '/').replace(/\/+$/, '').toLowerCase();
+  return !!norm(a) && norm(a) === norm(b);
+}
+
+function consoleDocFullPath(folder, relPath) {
+  return `${String(folder || '').replace(/[\\/]+$/, '')}/${String(relPath || '').replace(/^[\\/]+/, '')}`;
+}
+
+function consoleTreeMarkup(node, folder, depth) {
+  if (!node) return '';
+  const docs = Array.isArray(node.docs) ? node.docs : [];
+  const dirs = Array.isArray(node.dirs) ? node.dirs : [];
+  let html = '';
+  for (const dir of dirs) {
+    if (!dir || typeof dir.path !== 'string') continue;
+    const key = `${folder}\u0000${dir.path}`;
+    const collapsed = consoleDocs.collapsed.has(key);
+    html += `<div class="console-doc-dir" style="padding-left:${depth * 10}px">
+      <button type="button" class="console-doc-dir-btn" data-console-doc-dir data-folder="${escapeAttr(folder)}" data-dir-path="${escapeAttr(dir.path)}" aria-expanded="${collapsed ? 'false' : 'true'}" data-tip="${collapsed ? '展开' : '折叠'}目录 ${escapeAttr(dir.name || dir.path)}"><span aria-hidden="true">${collapsed ? '›' : '⌄'}</span>${escapeHtml(dir.name || dir.path)}</button>
+      ${collapsed ? '' : consoleTreeMarkup(dir, folder, depth + 1)}
+    </div>`;
+  }
+  for (const doc of docs) {
+    if (!doc || typeof doc.path !== 'string') continue;
+    const full = consoleDocFullPath(folder, doc.path);
+    const active = consoleSamePath(currentDocumentPath(), full);
+    html += `<button type="button" class="console-doc-item${active ? ' is-active' : ''}" data-console-doc-open data-folder="${escapeAttr(folder)}" data-doc-path="${escapeAttr(doc.path)}" aria-current="${active ? 'true' : 'false'}" data-tip="打开 ${escapeAttr(doc.name || doc.path)}" aria-label="打开 ${escapeAttr(doc.name || doc.path)}" style="padding-left:${depth * 10 + 4}px">${escapeHtml(doc.name || doc.path)}</button>`;
+  }
+  return html;
+}
+
+function renderConsoleDocs() {
+  const host = document.getElementById('console-docs');
+  if (!host) return;
+  if (!isAIAvailable() || !consoleAvailable()) { host.innerHTML = ''; return; }
+  const head = `<div class="console-docs-head">
+    <span class="console-docs-title">工作区文档</span>
+    <button type="button" class="console-docs-icon" data-console-docs-refresh data-icon="refresh" data-tip="刷新工作区文档" aria-label="刷新工作区文档">${iconSvg('refresh')}</button>
+    <button type="button" class="console-docs-icon" data-console-import-folder data-icon="folder" data-tip="导入文件夹" aria-label="导入文件夹">${iconSvg('folder')}</button>
+  </div>`;
+  if (!consoleDocs.folders.length) {
+    host.innerHTML = `${head}<p class="console-empty">还没有导入文件夹。导入后这里列出工作区文档（只读扫描）；打开走「文件 → 文件夹」同一通道。</p>`;
+    return;
+  }
+  const body = consoleDocs.folders.map((folder) => {
+    const name = pathBaseName(folder) || folder;
+    const scan = consoleDocs.scans.get(folder);
+    const rootKey = `folder:${folder}`;
+    const collapsed = consoleDocs.collapsed.has(rootKey);
+    const headBtn = `<button type="button" class="console-docs-folder" data-console-doc-folder data-folder="${escapeAttr(folder)}" aria-expanded="${collapsed ? 'false' : 'true'}" data-tip="${collapsed ? '展开' : '折叠'}文件夹 ${escapeAttr(name)}"><span aria-hidden="true">${collapsed ? '›' : '⌄'}</span><b>${escapeHtml(name)}</b><span class="console-docs-count">${scan && !scan.error ? `${Number.isInteger(scan.entryCount) ? scan.entryCount : ''}` : ''}</span></button>`;
+    let inner = '';
+    if (!collapsed) {
+      if (!scan) inner = '<p class="console-docs-note">正在读取工作区文档…</p>';
+      else if (scan.error) inner = `<p class="console-docs-note">扫描失败：${escapeHtml(scan.error)}</p>`;
+      else {
+        const tree = scan.tree ? consoleTreeMarkup(scan.tree, folder, 0) : '';
+        inner = tree || '<p class="console-docs-note">这个文件夹里还没有 Markdown 文档</p>';
+        if (scan.truncated) inner += '<p class="console-docs-note">扫描结果已截断，仅显示前面部分文档。</p>';
+        if (Array.isArray(scan.excluded) && scan.excluded.length) inner += `<p class="console-docs-note">另有 ${scan.excluded.length} 项未纳入（仅显示 .md / .markdown / .txt）。</p>`;
+      }
+    }
+    return `<section class="console-docs-folder-group">${headBtn}${inner}</section>`;
+  }).join('');
+  host.innerHTML = `${head}${body}`;
+}
+
+async function refreshConsoleWorkspace(force = false) {
+  if (!isAIAvailable() || !consoleAvailable()) return;
+  const api = window.inkstoneConsoleFolders;
+  if (!api || typeof api.list !== 'function' || typeof api.scan !== 'function') {
+    consoleDocs.initialized = true;
+    consoleDocs.folders = [];
+    renderConsoleDocs();
+    return;
+  }
+  const info = api.list();
+  const folders = Array.isArray(info?.folders) ? info.folders.filter((item) => typeof item === 'string' && item) : [];
+  const prev = new Set(consoleDocs.folders);
+  if (force) consoleDocs.scans.clear();
+  // 已移除的文件夹不再保留陈旧扫描；新增文件夹会第一次扫描。
+  for (const key of [...consoleDocs.scans.keys()]) {
+    if (!folders.includes(key)) consoleDocs.scans.delete(key);
+  }
+  consoleDocs.folders = folders;
+  consoleDocs.initialized = true;
+  if (!folders.length) { renderConsoleDocs(); return; }
+  const pending = folders.filter((folder) => !consoleDocs.scans.has(folder));
+  if (!pending.length && prev.size === folders.length) { renderConsoleDocs(); return; }
+  const token = ++consoleDocs.token;
+  consoleDocs.loading = true;
+  renderConsoleDocs();
+  for (const folder of pending) {
+    try {
+      const result = await api.scan(folder);
+      if (token !== consoleDocs.token) return;
+      if (result && result.tree) consoleDocs.scans.set(folder, result);
+      else consoleDocs.scans.set(folder, { error: '未返回文档树' });
+    } catch (error) {
+      if (token !== consoleDocs.token) return;
+      consoleDocs.scans.set(folder, { error: friendlyError(error, '扫描失败') });
+    }
+  }
+  consoleDocs.loading = false;
+  if (token === consoleDocs.token) renderConsoleDocs();
+}
+
+async function importConsoleFolder() {
+  const api = window.inkstoneConsoleFolders;
+  if (!api || typeof api.add !== 'function') { toast('当前环境无法导入文件夹'); return; }
+  try {
+    const result = await api.add();
+    if (result && result.canceled) return;
+    await refreshConsoleWorkspace(true);
+    renderConsole();
+  } catch (error) {
+    toast(friendlyError(error, '导入文件夹失败'));
+  }
+}
+
+async function openConsoleWorkspaceDoc(folder, relPath) {
+  const api = window.inkstoneConsoleFolders;
+  if (!api || typeof api.open !== 'function') { toast('当前环境无法打开文档'); return; }
+  try {
+    await api.open(folder, relPath);
+    renderConsoleDocs();
+    syncConsoleComposer();
+  } catch (error) {
+    toast(friendlyError(error, '打开文档失败'));
+  }
 }
 
 // 点成果：侧页能看到正文时就地定位（滚动到提案所在块 + 短暂高亮），
@@ -3683,9 +4043,11 @@ async function openConsoleTaskDocument(taskId) {
   const task = aiTaskHistory.find((item) => item.id === taskId);
   if (!task || !task.folderPath || !task.documentPath) return;
   if (typeof window.inkstoneRunDesktop !== 'function') { toast('当前环境无法打开文档'); return; }
-  setViewMode('ide');
+  // D3：右栏就是工作区文档预览/编辑，打开任务成果文档留在控制台，不跳回 IDE；
+  // 路径来自主进程任务记录，folderOpen 侧仍由 resolveSafeInFolder 复核已在导入文件夹内。
   try {
     await window.inkstoneRunDesktop('folderOpen', { folder: task.folderPath, path: task.documentPath });
+    renderConsoleDocs();
   } catch (error) {
     toast(friendlyError(error, '打开文档失败'));
   }
@@ -3699,14 +4061,39 @@ function consoleCancelTask(taskId) {
   refreshTaskHistory();
 }
 
-// 控制台新建任务：切回 IDE 形态的任务面板并聚焦目标输入，复用既有启动流程。
+// 控制台新建会话（D3）：不再跳回 IDE，直接在中栏进入输入态；中栏 composer 已有输入框，
+// 按钮只负责切到「新会话」状态并把焦点交给输入框。
 function newTaskFromConsole() {
-  setViewMode('ide');
-  switchAITab('task');
-  document.getElementById('ai-task-goal')?.focus();
+  consoleNewSession = true;
+  consoleTaskId = null;
+  renderConsole();
+  const input = document.getElementById('console-task-goal');
+  input?.focus();
 }
 
 function onConsoleClick(event) {
+  // 中栏成果里的 D2 变更集卡片与面板共用一套点击代理（查看 diff / 展开 / 回退 / 批量回退）。
+  if (event.target.closest('.console-changesets')) { onChangesetClick(event); return; }
+  const importBtn = event.target.closest('[data-console-import-folder]');
+  if (importBtn) { importConsoleFolder(); return; }
+  const refreshDocs = event.target.closest('[data-console-docs-refresh]');
+  if (refreshDocs) { refreshConsoleWorkspace(true); return; }
+  const folderToggle = event.target.closest('[data-console-doc-folder]');
+  if (folderToggle) {
+    const key = `folder:${folderToggle.dataset.folder}`;
+    if (consoleDocs.collapsed.has(key)) consoleDocs.collapsed.delete(key); else consoleDocs.collapsed.add(key);
+    renderConsoleDocs();
+    return;
+  }
+  const docDir = event.target.closest('[data-console-doc-dir]');
+  if (docDir) {
+    const key = `${docDir.dataset.folder}\u0000${docDir.dataset.dirPath}`;
+    if (consoleDocs.collapsed.has(key)) consoleDocs.collapsed.delete(key); else consoleDocs.collapsed.add(key);
+    renderConsoleDocs();
+    return;
+  }
+  const docOpen = event.target.closest('[data-console-doc-open]');
+  if (docOpen) { openConsoleWorkspaceDoc(docOpen.dataset.folder, docOpen.dataset.docPath); return; }
   const locate = event.target.closest('[data-console-locate]');
   if (locate) { locateConsoleProposal(locate.dataset.consoleLocate); return; }
   const open = event.target.closest('[data-console-open]');
@@ -3726,6 +4113,7 @@ function onConsoleClick(event) {
   const item = event.target.closest('[data-console-task]');
   if (!item) return;
   consoleTaskId = item.dataset.consoleTask;
+  consoleNewSession = false;
   renderConsole();
 }
 
@@ -3757,7 +4145,21 @@ function handleConsoleTaskEvent(event) {
 
 document.addEventListener('click', onConsoleClick);
 // 形态切换要重刷侧页：标题取自当前文档，收起态与宽度按记忆重算（抽屉态由 CSS 覆盖，不写记忆）。
-document.addEventListener('inkleaf:view-mode', () => { applyDocDrawer(); renderConsole(); });
+// 切入控制台时按已导入文件夹只读扫描右栏文档树（folderScan），不新增通道。
+document.addEventListener('inkleaf:view-mode', () => {
+  applyDocDrawer();
+  renderConsole();
+  if (consoleAvailable()) refreshConsoleWorkspace(false);
+});
+// 切换 / 打开文档后：高亮右栏当前文档，并刷新中栏 composer 的只读态与范围提示。
+document.addEventListener('inkleaf:document-changed', () => {
+  if (!consoleAvailable()) return;
+  renderConsoleDocs();
+  syncConsoleComposer();
+});
+document.addEventListener('inkleaf:folders-changed', () => {
+  if (consoleAvailable()) refreshConsoleWorkspace(true);
+});
 
 function handleAITaskEvent(event) {
   // 桥接层已过滤非对象；这里兜底是为了 fake / 未来桥接变化不让一条坏载荷变成未捕获 pageerror。
@@ -3766,24 +4168,28 @@ function handleAITaskEvent(event) {
   if (!task || event.taskId !== task.id || task.version !== aiContextVersion) return;
   if (task.waiting) {
     task.waiting = false;
-    const statusEl = task.run.querySelector('#ai-task-status');
+    const statusEl = task.run?.querySelector('#ai-task-status');
     if (statusEl) statusEl.textContent = '进行中';
   }
-  const traceEl = task.run.querySelector('#ai-task-trace');
+  const traceEl = task.run?.querySelector('#ai-task-trace');
   switch (event.type) {
     case 'step-start': {
       task.steps = event.stepIndex + 1;
-      const stepsEl = task.run.querySelector('#ai-task-steps');
-      if (stepsEl) stepsEl.textContent = `第 ${task.steps} 步`;
-      const li = document.createElement('li');
-      li.className = 'ai-trace-step ai-trace-step-running';
-      li.textContent = '…';
-      traceEl.appendChild(li);
-      task.stepEls.set(event.stepIndex, li);
+      if (task.run) {
+        const stepsEl = task.run.querySelector('#ai-task-steps');
+        if (stepsEl) stepsEl.textContent = `第 ${task.steps} 步`;
+        const li = document.createElement('li');
+        li.className = 'ai-trace-step ai-trace-step-running';
+        li.textContent = '…';
+        traceEl.appendChild(li);
+        task.stepEls.set(event.stepIndex, li);
+      }
       break;
     }
     case 'step-end': {
       // 面板里的轨迹不等结束：每步完成就填上动作 / 目标 / 单步耗时 / 结果条数 / 结果。
+      // 控制台发起的任务没有面板 run（run 为 null），轨迹只由中栏的 consoleLive 呈现。
+      if (!task.run) break;
       let li = task.stepEls.get(event.stepIndex);
       if (!li) {
         li = document.createElement('li');
@@ -3820,7 +4226,7 @@ function handleAITaskEvent(event) {
           : '任务没有提出可定位到当前文档的修改建议');
       } else if (event.text) {
         // 没有结构化条目：按回答展示；要保留为文档由用户自己另存为，Agent 不替他写盘。
-        addAIMessage(task.run.closest('.ai-messages'), 'assistant', event.text);
+        addAIMessage(task.run?.closest('.ai-messages'), 'assistant', event.text);
         text += (text ? '\n' : '') + '未返回结构化修改建议；如需保留这段内容为文档，请复制后「另存为」';
       } else {
         text += (text ? '\n' : '') + '任务已结束，没有产出';

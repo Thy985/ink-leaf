@@ -3132,6 +3132,7 @@ function installNativeDocument(result, action) {
     updateUI(); persist();
     // D2（R5）：保存成功即重置「未保存前」起点，批量回退只覆盖此后产生的 AI 变更集。
     document.dispatchEvent(new CustomEvent('inkleaf:document-saved'));
+    document.dispatchEvent(new CustomEvent('inkleaf:document-changed'));
     toast('已保存到本地文件');
     return;
   }
@@ -3142,6 +3143,7 @@ function installNativeDocument(result, action) {
     beforeSelection = { a: 0, f: 0 };
     apply(result.text, { a: 0, f: 0 }, 'native', false);
     toast(action === 'restore' ? '本地文档已就绪' : action === 'new' ? '新的一页，开始落笔吧' : '已打开 ' + filename);
+    document.dispatchEvent(new CustomEvent('inkleaf:document-changed'));
   }
 }
 function friendlyError(error, fallback) {
@@ -3421,6 +3423,27 @@ window.inkstoneReplaceRanges = (edits) => replaceRanges(edits);
 // 控制台「打开任务文档」用：只暴露 runDesktop 这一个入口，动作与参数仍由主进程白名单与
 // resolveSafeInFolder 复核（folderOpen 强制文件位于已导入文件夹内），渲染层不新增写通道。
 window.inkstoneRunDesktop = (action, params) => runDesktop(action, params);
+// WP5.3（D3）右栏工作区文档：只暴露既有 folderAdd/folderScan/folderOpen 的受控包装。
+// folder 必须来自已导入白名单，path 必须是工作区内相对路径；绝对路径/穿越一律在渲染层先挡，
+// 主进程仍有 resolveSafeInFolder 复核，不新增任何写盘通道。
+window.inkstoneConsoleFolders = {
+  list: () => ({
+    folders: folderState.folders.map((folder) => folder.path).filter(Boolean),
+    activeFolder: folderState.activeFolder || null,
+  }),
+  scan: async (folder) => {
+    if (typeof folder !== 'string' || !folderState.folders.some((item) => item.path === folder)) throw new Error('该文件夹尚未导入');
+    return runDesktop('folderScan', { folder });
+  },
+  open: async (folder, relPath) => {
+    if (typeof folder !== 'string' || !folderState.folders.some((item) => item.path === folder)) throw new Error('该文件夹尚未导入');
+    if (typeof relPath !== 'string' || !relPath || relPath.includes('..') || relPath.startsWith('/') || relPath.startsWith('\\') || /^[a-zA-Z]:/.test(relPath)) {
+      throw new Error('无效的工作区文档');
+    }
+    return runDesktop('folderOpen', { folder, path: relPath });
+  },
+  add: () => addFolderFromDesktop(),
+};
 
 // 基础功能模块（k2）：代码块复制 / 设置面板 / 阅读模式 / 拼写检查 / Ctrl+P 快速切换。
 initEditorExtras();
@@ -3744,6 +3767,7 @@ async function removeFolder(folderPath) {
     folderState.lastScan = null;
     renderChips();
     renderTree();
+    document.dispatchEvent(new CustomEvent('inkleaf:folders-changed'));
     if (folderState.activeFolder) rescanFolder();
     toast('已移除文件夹视图，磁盘内容未改动');
   }
@@ -3756,6 +3780,7 @@ function applySession(session) {
   folderState.lastScan = null;
   renderChips();
   renderTree();
+  document.dispatchEvent(new CustomEvent('inkleaf:folders-changed'));
   // Deferred so the initial restore's desktopBusy window has closed.
   if (folderState.activeFolder) setTimeout(rescanFolder, 0);
 }
@@ -3783,7 +3808,7 @@ $('folder-name-dialog').addEventListener('close', async () => {
     if (result && result.tree && result.folder === folderState.activeFolder) { folderState.lastScan = result; renderTree(); toast('已重命名'); }
   }
 });
-$('folder-add').onclick = async () => {
+async function addFolderFromDesktop() {
   const result = await runDesktop('folderAdd');
   if (result && result.folders) {
     folderState.folders = result.folders;
@@ -3791,8 +3816,11 @@ $('folder-add').onclick = async () => {
     folderState.lastScan = result.tree ? result : null;
     renderChips();
     renderTree();
+    document.dispatchEvent(new CustomEvent('inkleaf:folders-changed'));
   }
-};
+  return result;
+}
+$('folder-add').onclick = addFolderFromDesktop;
 $('folder-refresh').onclick = () => rescanFolder();
 $('folder-new').onclick = () => promptFolderName('create', null, '未命名.md');
 $('folder-filter').oninput = () => renderTree();
