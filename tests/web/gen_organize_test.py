@@ -17,7 +17,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from playwright.sync_api import sync_playwright  # noqa: E402
-from inktest import app_ready, load as ink_load, install_fake_ai, _ink_md  # noqa: E402
+from inktest import app_ready, load as ink_load, install_fake_ai, set_ai_mode, _ink_md  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 URL = os.environ.get("INKSTONE_WEB_URL", "http://127.0.0.1:4173/")
@@ -57,8 +57,7 @@ def open_panel(page, tab):
         page.locator("#more-toggle").click()
         page.locator("#ai-panel-toggle").click()
         page.wait_for_timeout(200)
-    page.locator(f'#ai-panel .ai-tab[data-tab="{tab}"]').click()
-    page.wait_for_timeout(150)
+    set_ai_mode(page, tab, wait=150)
 
 
 def state(page):
@@ -101,8 +100,8 @@ try:
             context, page, errors = boot(browser)
             page.evaluate(r"""() => { window.__fakeAI.generate = { ok: true, draft: { title: '读书笔记', body: '# 读书笔记\n## 第一章\n草稿正文，待审阅。' }, references: [] }; }""")
             open_panel(page, "generate")
-            page.locator("#ai-gen-prompt").fill("写一份读书笔记")
-            page.locator("#ai-gen-send").click()
+            page.locator("#ai-task-goal").fill("写一份读书笔记")
+            page.locator("#ai-task-start").click()
             for _ in range(100):
                 s = state(page)
                 if not s["genDraftHidden"]:
@@ -132,8 +131,8 @@ try:
             context, page, errors = boot(browser)
             page.evaluate(r"""() => { window.__fakeAI.generate = { ok: true, draft: { title: '读书笔记', body: '# 读书笔记\n## 第一章\n草稿正文，待审阅。' }, references: [] }; }""")
             open_panel(page, "generate")
-            page.locator("#ai-gen-prompt").fill("写读书笔记")
-            page.locator("#ai-gen-send").click()
+            page.locator("#ai-task-goal").fill("写读书笔记")
+            page.locator("#ai-task-start").click()
             for _ in range(100):
                 if state(page)["genDraftBody"]:
                     break
@@ -153,8 +152,8 @@ try:
             context, page, errors = boot(browser)
             page.evaluate(r"""() => { window.__fakeAI.generate = { ok: true, draft: { title: '读书笔记', body: '# 读书笔记\n## 第一章\n草稿正文，待审阅。' }, references: [] }; }""")
             open_panel(page, "generate")
-            page.locator("#ai-gen-prompt").fill("写读书笔记")
-            page.locator("#ai-gen-send").click()
+            page.locator("#ai-task-goal").fill("写读书笔记")
+            page.locator("#ai-task-start").click()
             for _ in range(100):
                 if state(page)["genDraftBody"]:
                     break
@@ -175,8 +174,8 @@ try:
             context, page, errors = boot(browser)
             page.evaluate(r"""() => { window.__fakeAI.generate = { ok: true, draft: { title: '读书笔记', body: '# 读书笔记\n## 第一章\n草稿正文，待审阅。' }, references: [] }; }""")
             open_panel(page, "generate")
-            page.locator("#ai-gen-prompt").fill("写读书笔记")
-            page.locator("#ai-gen-send").click()
+            page.locator("#ai-task-goal").fill("写读书笔记")
+            page.locator("#ai-task-start").click()
             for _ in range(100):
                 if state(page)["genDraftBody"]:
                     break
@@ -200,8 +199,8 @@ try:
             context, page, errors = boot(browser)
             page.evaluate(r"""() => { window.__fakeAI.generate = { ok: true, draft: { title: '读书笔记', body: '# 读书笔记\n## 第一章\n草稿正文，待审阅。' }, references: [] }; }""")
             open_panel(page, "generate")
-            page.locator("#ai-gen-prompt").fill("写读书笔记")
-            page.locator("#ai-gen-send").click()
+            page.locator("#ai-task-goal").fill("写读书笔记")
+            page.locator("#ai-task-start").click()
             for _ in range(100):
                 if state(page)["genDraftBody"]:
                     break
@@ -226,7 +225,7 @@ try:
             ] }; }""")
             open_panel(page, "organize")
             page.locator('input[name="ai-org-mode"][value="outline"]').check()
-            page.locator("#ai-org-send").click()
+            page.locator("#ai-task-start").click()
             for _ in range(100):
                 if state(page)["cards"]:
                     break
@@ -243,7 +242,7 @@ try:
             page.evaluate(r"""() => { window.__fakeAI.organize = { ok: true, draft: { title: '知识卡片', body: '# 知识卡片\n- 要点一\n- 要点二' } }; }""")
             open_panel(page, "organize")
             page.locator('input[name="ai-org-mode"][value="card"]').check()
-            page.locator("#ai-org-send").click()
+            page.locator("#ai-task-start").click()
             for _ in range(100):
                 if not state(page)["orgDraftHidden"]:
                     break

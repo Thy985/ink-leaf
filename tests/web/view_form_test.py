@@ -190,7 +190,8 @@ with sync_playwright() as playwright:
     left = [p for p in s["pressed"] if p[0] == "left"][0]
     assert left[1] == "靠左", left
     assert right[1] == ("抽屉" if s["dock"] == "drawer" else "并排"), (s["dock"], right)
-    page.locator('.agent-switch [data-agent-value="left"]').click()
+    page.locator('#ai-layout-btn').click()
+    page.locator('#ai-layout-menu [data-agent-value="left"]').click()
     page.wait_for_timeout(200)
     s = page.evaluate(PROBE)
     left = [p for p in s["pressed"] if p[0] == "left"][0]
@@ -218,11 +219,12 @@ with sync_playwright() as playwright:
     assert round(s["panel"]["width"]) == 44, s["panel"]
     assert s["expandHidden"] is False, s
     collapsed_parts = page.evaluate(
-        """() => ({ tabs: getComputedStyle(document.querySelector('.ai-panel-tabs')).display,
-           body: getComputedStyle(document.querySelector('.ai-panel-body')).display,
-           sw: getComputedStyle(document.querySelector('.agent-switch')).display })"""
+        """() => ({ body: getComputedStyle(document.querySelector('.ai-panel-body')).display,
+           sw: getComputedStyle(document.querySelector('.agent-switch')).display,
+           modesVisible: !!document.querySelector('.ai-composer-modes')?.getClientRects().length,
+           composerVisible: !!document.querySelector('.ai-composer')?.getClientRects().length })"""
     )
-    assert collapsed_parts == {"tabs": "none", "body": "none", "sw": "none"}, collapsed_parts
+    assert collapsed_parts == {"body": "none", "sw": "none", "modesVisible": False, "composerVisible": False}, collapsed_parts
     page.locator(".agent-expand").click()
     page.wait_for_timeout(200)
     s = page.evaluate(PROBE)

@@ -4,6 +4,7 @@
 // 定位算法要能被单独走查（三种落位、夹取、缩放重算），掺进 ai.js 就只能靠整体点一遍。
 //
 // 不改变 data-mode / data-agent / data-dock：L2 是瞬时浮层，不是第三种布局状态。
+import { iconSvg } from './icons.js';
 
 // 候选上限：最多留三条可回看（含一次批量生成的候选与之后「换一版」追加的历史）。
 export const INLINE_MAX_CANDIDATES = 3;
@@ -50,11 +51,13 @@ export function createInlineSuggestion({ scroller, onPrev, onNext, onAccept, onI
   function render(view) {
     const readonly = Boolean(view.readonly);
     const total = view.total || 1;
+    // D7：切换与关闭用统一图标 + data-tip / aria-label 同源提示（不写原生 title）；
+    // 操作按钮是表单/破坏性动作（采纳 / 忽略 / 关闭），保留文字。
     const switcher = !readonly && total > 1
       ? `<span class="is-switch">
-          <button type="button" class="is-prev" data-inline="prev" aria-label="上一版"${view.index <= 1 ? ' disabled' : ''}>‹</button>
+          <button type="button" class="is-prev" data-icon="chevron-left" data-inline="prev" aria-label="上一版" data-tip="上一版"${view.index <= 1 ? ' disabled' : ''}>${iconSvg('chevron-left')}</button>
           <span class="is-count" aria-label="第 ${view.index} 条，共 ${total} 条">${view.index}/${total}</span>
-          <button type="button" class="is-next" data-inline="next" aria-label="下一版"${view.index >= total ? ' disabled' : ''}>›</button>
+          <button type="button" class="is-next" data-icon="chevron-right" data-inline="next" aria-label="下一版" data-tip="下一版"${view.index >= total ? ' disabled' : ''}>${iconSvg('chevron-right')}</button>
         </span>`
       : '';
     const body = readonly
@@ -73,7 +76,7 @@ export function createInlineSuggestion({ scroller, onPrev, onNext, onAccept, onI
       <div class="is-head">
         <span class="is-action">${escapeHtml(view.actionLabel || '建议')}</span>
         ${switcher}
-        <button type="button" class="is-close" data-inline="dismiss" aria-label="关闭建议">×</button>
+        <button type="button" class="is-close" data-icon="close" data-inline="dismiss" aria-label="关闭建议" data-tip="关闭建议">${iconSvg('close')}</button>
       </div>
       ${notice}
       ${body}

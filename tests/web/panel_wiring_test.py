@@ -22,7 +22,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from playwright.sync_api import sync_playwright  # noqa: E402
-from inktest import app_ready, load as ink_load, install_fake_ai  # noqa: E402
+from inktest import app_ready, load as ink_load, install_fake_ai, set_ai_mode  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 URL = os.environ.get("INKSTONE_WEB_URL", "http://127.0.0.1:4173/")
@@ -144,9 +144,8 @@ try:
             # ---- P1 @ 提及浮层 -------------------------------------------------
             seed_workspace(page)
             open_panel(page)
-            page.locator('#ai-panel .ai-tab[data-tab="chat"]').click()
-            page.wait_for_timeout(100)
-            page.locator("#ai-question").click()
+            set_ai_mode(page, "chat", wait=100)
+            page.locator("#ai-task-goal").click()
             page.keyboard.type("@")
             page.wait_for_timeout(150)
             s = state(page)
@@ -163,15 +162,15 @@ try:
             s = state(page)
             assert len(s["chips"]) == 1, s["chips"]
             assert s["popHidden"] is True, s
-            assert page.locator("#ai-question").input_value() == "", "落 chip 后未完成的 @token 应撤掉"
+            assert page.locator("#ai-task-goal").input_value() == "", "落 chip 后未完成的 @token 应撤掉"
             # 退格删 chip：输入框为空时 Backspace 移除最后一个 chip。
-            page.locator("#ai-question").focus()
+            page.locator("#ai-task-goal").focus()
             page.keyboard.press("Backspace")
             page.wait_for_timeout(100)
             s = state(page)
             assert s["chips"] == [], s["chips"]
             # 重新打开后 Esc 关闭。
-            page.locator("#ai-question").type("@甲")
+            page.locator("#ai-task-goal").type("@甲")
             page.wait_for_timeout(100)
             s = state(page)
             assert s["popHidden"] is False, s
@@ -180,7 +179,7 @@ try:
             s = state(page)
             assert s["popHidden"] is True, s
             # 外部点击关闭。
-            page.locator("#ai-question").type("@")
+            page.locator("#ai-task-goal").type("@")
             page.wait_for_timeout(100)
             page.mouse.click(6, 6)
             page.wait_for_timeout(100)
@@ -192,8 +191,8 @@ try:
             page.evaluate("""() => {
               window.__fakeAI.document = () => ({ ok: true, answer: `结论如下。\\n引用：${'实验数据表明效果很好。'}`, trace: [], history: [] });
             }""")
-            page.locator("#ai-question").fill("第一段说了什么？")
-            page.locator("#ai-send").click()
+            page.locator("#ai-task-goal").fill("第一段说了什么？")
+            page.locator("#ai-task-start").click()
             page.wait_for_timeout(300)
             page.locator(".ai-cite").click()
             page.wait_for_timeout(200)
