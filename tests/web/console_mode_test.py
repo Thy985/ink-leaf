@@ -156,7 +156,7 @@ def console_state(page):
           key: g.dataset.groupKey,
           name: g.querySelector('.console-group-name')?.textContent || '',
           count: g.querySelector('.console-group-count')?.textContent || '',
-          expanded: g.querySelector('.console-group-head')?.getAttribute('aria-expanded') === 'true',
+          expanded: g.querySelector('.console-group-toggle')?.getAttribute('aria-expanded') === 'true',
           items: Array.from(g.querySelectorAll('[data-console-task]')).map((n) => n.dataset.consoleTask),
         })),
         collapsedRaw: sessionStorage.getItem('inkstone.consoleCollapsedGroups'),
@@ -244,7 +244,8 @@ try:
             # C2 控制台布局与列表：任务壳占满主区，文档区退为侧页；列表字段齐全（分组顺序见 C9）
             s = console_state(page)
             assert s["shellVisible"] and s["paperVisible"], s
-            assert s["drawer"]["boxDisplay"] == "flex" and s["drawer"]["width"] > 0, s["drawer"]
+            # WP5.4 返工：控制台右栏改为文件列表 + 文档面板的水平分栏（grid），不再是 IDE 的上下叠 flex 侧页。
+            assert s["drawer"]["boxDisplay"] == "grid" and s["drawer"]["width"] > 0, s["drawer"]
             assert s["titles"] == ["整理实验记录", "整理附录引用", "检查论证", "跨文件夹链接检查", "只读问答"], s["titles"]
             assert "进行中" in s["metas"][0], s["metas"][0]
             assert "已完成" in s["metas"][1] and "1 条建议" in s["metas"][1], s["metas"][1]
@@ -259,7 +260,8 @@ try:
             assert s["groups"][1]["count"] == "3", s["groups"][1]
             assert s["groups"][0]["items"] == ["t_con000001", "t_con000004"], s["groups"][0]
             assert s["groups"][1]["items"] == ["t_con000002", "t_con000003", "t_con000005"], s["groups"][1]
-            page.locator("#console-rail .console-group").nth(0).locator(".console-group-head").click()
+            # WP5.4 返工：组头拆成折叠钮（.console-group-toggle）与选择钮（.console-group-select），折叠点折叠钮。
+            page.locator("#console-rail .console-group").nth(0).locator(".console-group-toggle").click()
             page.wait_for_timeout(150)
             s = console_state(page)
             assert s["groups"][0]["expanded"] is False and s["groups"][0]["items"] == [], s["groups"][0]
@@ -276,7 +278,7 @@ try:
             seed(page, TASKS)
             s = console_state(page)
             assert s["mode"] == "console" and s["groups"][0]["expanded"] is False, s
-            page.locator("#console-rail .console-group").nth(0).locator(".console-group-head").click()
+            page.locator("#console-rail .console-group").nth(0).locator(".console-group-toggle").click()
             page.wait_for_timeout(150)
             s = console_state(page)
             assert s["groups"][0]["expanded"] is True and len(s["groups"][0]["items"]) == 2, s["groups"][0]
@@ -291,8 +293,10 @@ try:
             # C10 侧页结构与宽度范围：console 下是定宽列、IDE 下 display:contents 不改变布局
             s = console_state(page)
             d = s["drawer"]
-            # 1440 宽：max(240, 0.28*1440=403) 到 min(560, 0.55*1440=792) → 403–560
-            assert 403 <= d["width"] <= 560, d
+            # WP5.4 返工：控制台右栏宽度独立于 IDE 侧页（默认 clamp(440, 38vw, 760) 并在中栏留足空间，
+            # 1440 宽下为 547）；IDE 的 --doc-drawer-w 仍按既有范围独立计算（1440 宽下 403）。
+            assert 440 <= d["width"] <= 760 and d["width"] == 547, d
+            assert d["varWidth"] == "403px", d
             assert d["headVisible"] and d["gutterVisible"] and not d["collapsed"], d
             assert d["title"].endswith(".md") or d["title"] == "当前文档", d
             assert d["paperWidth"] > 0 and d["paperWidth"] < d["width"], d
@@ -303,13 +307,15 @@ try:
             switch_mode(page, "console")
             cases.append("C10 侧页结构：console 下为定宽列（宽度落在 240–560 与视口 28%–55% 的交集），IDE 下 display:contents 不改变布局")
 
-            # C11 拖拽调宽：落在范围内、写进记忆、reload 后保持
-            page.evaluate("() => sessionStorage.removeItem('inkstone.docDrawer')")
+            # C11 拖拽调宽（WP5.4 返工）：落在控制台独立范围内、写进 localStorage 的 inkstone.consoleWorkspace，
+            # 不写 IDE 的 sessionStorage inkstone.docDrawer；reload 后保持。
+            page.evaluate("() => localStorage.removeItem('inkstone.consoleWorkspace')")
             page.reload()
             app_ready(page)
             ink_load(page, DOC)
             seed(page, TASKS)
             before = console_state(page)["drawer"]["width"]
+            assert before == 547, before
             gbox = page.locator("#doc-drawer-gutter").bounding_box()
             gx = gbox["x"] + gbox["width"] / 2
             gy = gbox["y"] + 80
@@ -321,23 +327,30 @@ try:
             page.wait_for_timeout(150)
             after = console_state(page)
             assert resizing is True, "拖拽期间应有 doc-drawer-resizing"
-            assert after["drawer"]["width"] > before + 40, (before, after["drawer"])
-            assert after["drawer"]["stored"] and str(after["drawer"]["width"]) in after["drawer"]["stored"], after["drawer"]
+            assert after["drawer"]["width"] == before + 70, (before, after["drawer"])
+            stored_console = json.loads(page.evaluate("() => localStorage.getItem('inkstone.consoleWorkspace')") or "{}")
+            assert stored_console.get("width") == after["drawer"]["width"], stored_console
+            assert after["drawer"]["stored"] is None, "控制台拖拽不应写入 IDE 的 inkstone.docDrawer"
             # 两端都要有能证伪的数据：只拖一小段证明不了 clamp 存在（变异 M10 曾整条漏过）。
             drawer_drag(page, -500)
-            assert console_state(page)["drawer"]["width"] == 560, console_state(page)["drawer"]
+            assert console_state(page)["drawer"]["width"] == 760, console_state(page)["drawer"]
             drawer_drag(page, 400)
-            assert console_state(page)["drawer"]["width"] == 403, console_state(page)["drawer"]
+            assert console_state(page)["drawer"]["width"] == 360, console_state(page)["drawer"]
             kept = console_state(page)["drawer"]["width"]
             page.reload()
             app_ready(page)
             ink_load(page, DOC)
             seed(page, TASKS)
             assert console_state(page)["drawer"]["width"] == kept, console_state(page)["drawer"]
-            cases.append("C11 拖拽调宽：指针左移变宽、拖拽中有 resizing 标记、两端都被 clamp 到 403–560、宽度写进记忆且 reload 后保持")
+            cases.append("C11 拖拽调宽：指针左移变宽、拖拽中有 resizing 标记、两端都被 clamp 到 360–760、宽度写进控制台独立记忆且 reload 后保持")
 
-            # C12 收起态：双击 gutter 收成 28px 窄条，reload 后仍收起，展开回到原宽；抽屉态自动收起且禁拖
+            # C12 收起态（WP5.4 返工）：控制台 gutter 双击改为「复位默认宽」；收起走文档头折叠钮，
+            # 收起态记在 localStorage inkstone.consoleWorkspace，reload 后仍收起，展开回到原宽；抽屉态自动收起且禁拖。
             page.locator("#doc-drawer-gutter").dblclick()
+            page.wait_for_timeout(150)
+            d = console_state(page)["drawer"]
+            assert not d["collapsed"] and d["width"] == 547, d
+            page.locator("#doc-drawer-collapse").click()
             page.wait_for_timeout(150)
             d = console_state(page)["drawer"]
             assert d["collapsed"] and d["width"] <= 30, d
@@ -385,7 +398,7 @@ try:
             page.locator("#doc-drawer-collapse").click()
             page.wait_for_timeout(150)
             d = console_state(page)["drawer"]
-            assert not d["collapsed"] and d["width"] == kept, (kept, d)
+            assert not d["collapsed"] and d["width"] == 547, (kept, d)
             # 抽屉态：系统替你收起，且 gutter 不参与拖拽；记忆里的「展开」不被改写
             page.set_viewport_size({"width": 880, "height": 900})
             page.wait_for_timeout(250)
@@ -396,13 +409,13 @@ try:
             page.set_viewport_size(WIDE)
             page.wait_for_timeout(250)
             d = console_state(page)["drawer"]
-            assert d["width"] == kept, (kept, d)
-            page.evaluate("() => sessionStorage.removeItem('inkstone.docDrawer')")
+            assert d["width"] == 547, (kept, d)
+            page.evaluate("() => localStorage.removeItem('inkstone.consoleWorkspace')")
             page.reload()
             app_ready(page)
             ink_load(page, DOC)
             seed(page, TASKS)
-            cases.append("C12 收起态：双击收起为 28px 窄条并记忆、展开回到原宽；抽屉态自动收起且不改写记忆")
+            cases.append("C12 收起态：gutter 双击复位默认宽、折叠钮收起为 28px 窄条并记入控制台独立记忆、展开回到默认宽；抽屉态自动收起且不改写记忆")
 
 
             # C3 详情：目标、范围、步骤轨迹、结论
@@ -512,8 +525,8 @@ try:
             assert hit["has"] and hit["hit"] and hit["inView"], hit
             cases.append("C5 成果就地定位：侧页可见时点条目留在控制台、正文标记滚动进视野并高亮")
 
-            # C13 侧页收起后点成果：没有显示正文的空间，才切回 IDE 并定位到面板里的提案卡
-            page.locator("#doc-drawer-gutter").dblclick()
+            # C13 侧页收起后点成果（WP5.4 返工：gutter 双击已改为复位宽度，收起改走文档头折叠钮）
+            page.locator("#doc-drawer-collapse").click()
             page.wait_for_timeout(150)
             page.locator(f'#console-detail [data-console-locate="{proposal_id}"]').click()
             page.wait_for_timeout(250)

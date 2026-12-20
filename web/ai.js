@@ -3187,6 +3187,10 @@ function pathBaseName(value) { return String(value || '').split(/[\\/]/).filter(
 
 let consoleTaskId = null;
 let consoleNewSession = false;
+// WP5.4：左栏当前选中的文件夹作用域（folderPath；null = 未归档/未选，右栏列全部已导入文件夹）。
+// consoleScopeTaskId 记录最近一次跟随任务同步作用域的 taskId，避免用户点文件夹后又被历史刷新改回。
+let consoleFolderScope = null;
+let consoleScopeTaskId = null;
 // 运行中任务的实时轨迹：只在控制台正在看这个任务时累积。事件仍按 taskId + 文档版本双重校验，
 // 与面板里的 handleAITaskEvent 同一口径，避免串台。
 let consoleLive = null; // { taskId, version, steps: [] }
@@ -3340,6 +3344,81 @@ const DOC_DRAWER_STEP = 24;
 // 收起再展开必须回到用户拖出来的宽度，否则每次收起都在丢信息。
 let docDrawer = readDocDrawer();
 
+// WP5.4：控制台右栏（文件列表 + 文档）是独立于 IDE 文档侧页的工作区，宽度、收起、文件列表收起
+// 都记在 localStorage 的独立键里；IDE 侧页仍用上面的 sessionStorage inkstone.docDrawer（默认 320）。
+const CONSOLE_WORKSPACE_KEY = 'inkstone.consoleWorkspace';
+const CONSOLE_WORKSPACE_MIN = 360;
+const CONSOLE_WORKSPACE_MAX = 760;
+const CONSOLE_WORKSPACE_MIN_MAIN = 280;
+const CONSOLE_WORKSPACE_RATIO = 0.38;
+const CONSOLE_WORKSPACE_DEFAULT_MIN = 440;
+// 宽屏控制台留给左栏与中栏对话的最小宽度；窄于此上限时宁可让右栏收窄，也不把中栏挤没。
+const CONSOLE_WORKSPACE_RESERVE_RAIL = 280;
+
+function consoleWorkspaceRange() {
+  const vw = window.innerWidth || 0;
+  const max = Math.max(CONSOLE_WORKSPACE_MIN, Math.min(CONSOLE_WORKSPACE_MAX, Math.round(vw - CONSOLE_WORKSPACE_RESERVE_RAIL - CONSOLE_WORKSPACE_MIN_MAIN)));
+  return { min: CONSOLE_WORKSPACE_MIN, max };
+}
+
+function consoleWorkspaceDefaultWidth() {
+  const vw = window.innerWidth || 0;
+  const { min, max } = consoleWorkspaceRange();
+  const raw = Math.min(CONSOLE_WORKSPACE_MAX, Math.max(CONSOLE_WORKSPACE_DEFAULT_MIN, Math.round(vw * CONSOLE_WORKSPACE_RATIO)));
+  return Math.min(max, Math.max(min, raw));
+}
+
+function clampConsoleWorkspaceWidth(value) {
+  if (!Number.isFinite(value)) return null;
+  const { min, max } = consoleWorkspaceRange();
+  return Math.min(max, Math.max(min, Math.round(value)));
+}
+
+function readConsoleWorkspace() {
+  try {
+    const raw = localStorage.getItem(CONSOLE_WORKSPACE_KEY);
+    const data = raw ? JSON.parse(raw) : null;
+    if (!data || typeof data !== 'object') return { width: null, collapsed: false, filesCollapsed: null };
+    return {
+      width: Number.isFinite(data.width) && data.width > 0 ? data.width : null,
+      collapsed: data.collapsed === true,
+      filesCollapsed: typeof data.filesCollapsed === 'boolean' ? data.filesCollapsed : null,
+    };
+  } catch { return { width: null, collapsed: false, filesCollapsed: null }; }
+}
+
+let consoleWorkspace = readConsoleWorkspace();
+
+function persistConsoleWorkspace() {
+  try {
+    localStorage.setItem(CONSOLE_WORKSPACE_KEY, JSON.stringify({
+      width: consoleWorkspace.width,
+      collapsed: consoleWorkspace.collapsed,
+      filesCollapsed: consoleWorkspace.filesCollapsed,
+    }));
+  } catch { /* 隐私模式不记忆 */ }
+}
+
+function consoleWorkspaceWidth() {
+  if (consoleWorkspace.width !== null) {
+    const clamped = clampConsoleWorkspaceWidth(consoleWorkspace.width);
+    if (clamped !== null) return clamped;
+  }
+  return consoleWorkspaceDefaultWidth();
+}
+
+// 中间宽度（900–1199）未显式选择时默认收起文件列表，把空间留给文档预览；宽屏默认展开。
+// 窄于 900 走既有 drawer 档 28px 窄条（CSS 强制收起并保留用户记忆）。
+function consoleFilesAutoCollapsed() {
+  const vw = window.innerWidth || 0;
+  return vw >= 900 && vw < 1200;
+}
+
+function consoleFilesCollapsed() {
+  if (typeof consoleWorkspace.filesCollapsed === 'boolean') return consoleWorkspace.filesCollapsed;
+  return consoleFilesAutoCollapsed();
+}
+
 function docDrawerRange() {
   const vw = window.innerWidth || 0;
   const min = Math.max(DOC_DRAWER_MIN, Math.round(vw * DOC_DRAWER_MIN_RATIO));
@@ -3381,35 +3460,71 @@ function syncDocDrawerTitle() {
 function applyDocDrawer() {
   const box = document.getElementById('doc-drawer');
   if (!box) return;
+  const consoleMode = consoleAvailable();
+  // IDE 侧页宽度始终由 docDrawer 独立计算，控制台不改写它（反之亦然）。
   box.style.setProperty('--doc-drawer-w', `${docDrawerWidth()}px`);
-  if (docDrawer.collapsed) box.dataset.collapsed = '';
-  else delete box.dataset.collapsed;
+  if (consoleMode) {
+    box.style.setProperty('--console-workspace-w', `${consoleWorkspaceWidth()}px`);
+    if (consoleWorkspace.collapsed) box.dataset.collapsed = '';
+    else delete box.dataset.collapsed;
+    if (consoleFilesCollapsed()) box.dataset.filesCollapsed = '';
+    else delete box.dataset.filesCollapsed;
+  } else {
+    box.style.removeProperty('--console-workspace-w');
+    if (docDrawer.collapsed) box.dataset.collapsed = '';
+    else delete box.dataset.collapsed;
+    delete box.dataset.filesCollapsed;
+  }
+  const collapsed = consoleMode ? consoleWorkspace.collapsed : docDrawer.collapsed;
   const button = document.getElementById('doc-drawer-collapse');
   if (button) {
-    const label = docDrawer.collapsed ? '展开文档侧页' : '收起文档侧页';
-    const icon = docDrawer.collapsed ? 'chevron-left' : 'chevron-right';
+    const label = collapsed ? '展开文档侧页' : '收起文档侧页';
+    const icon = collapsed ? 'chevron-left' : 'chevron-right';
     // D7：图标按钮 + 统一浮层提示（data-tip 与 aria-label 同源），不写原生 title，也不再塞文字箭头。
     button.innerHTML = iconSvg(icon);
     button.dataset.icon = icon;
     button.dataset.tip = label;
     button.setAttribute('aria-label', label);
     button.removeAttribute('title');
-    button.setAttribute('aria-expanded', String(!docDrawer.collapsed));
+    button.setAttribute('aria-expanded', String(!collapsed));
+  }
+  const filesButton = document.getElementById('console-files-toggle');
+  if (filesButton) {
+    const filesCollapsed = consoleMode && consoleFilesCollapsed();
+    const label = filesCollapsed ? '展开文件列表' : '收起文件列表';
+    filesButton.innerHTML = iconSvg('panel-left');
+    filesButton.dataset.icon = 'panel-left';
+    filesButton.dataset.tip = label;
+    filesButton.setAttribute('aria-label', label);
+    filesButton.removeAttribute('title');
+    filesButton.setAttribute('aria-expanded', String(!filesCollapsed));
   }
   syncDocDrawerTitle();
 }
 
 function toggleDocDrawerCollapsed(force) {
+  if (consoleAvailable()) {
+    consoleWorkspace.collapsed = typeof force === 'boolean' ? force : !consoleWorkspace.collapsed;
+    applyDocDrawer();
+    persistConsoleWorkspace();
+    return;
+  }
   docDrawer.collapsed = typeof force === 'boolean' ? force : !docDrawer.collapsed;
   applyDocDrawer();
   writeSession(DOC_DRAWER_KEY, JSON.stringify({ width: docDrawer.width, collapsed: docDrawer.collapsed }));
+}
+
+function toggleConsoleFilesCollapsed() {
+  consoleWorkspace.filesCollapsed = !consoleFilesCollapsed();
+  applyDocDrawer();
+  persistConsoleWorkspace();
 }
 
 // 侧页能不能看见正文：形态 + 用户收起态 + 抽屉态三者都满足才算。
 // 抽屉态由 CSS 强制收起，但记忆里可能仍是展开——所以这里必须按 dock 判断，不能只看 collapsed。
 function docDrawerVisible() {
   if (!consoleAvailable()) return false;
-  if (docDrawer.collapsed) return false;
+  if (consoleWorkspace.collapsed) return false;
   if (document.body.dataset.dock === 'drawer') return false;
   const paper = document.getElementById('paper-scroll');
   return Boolean(paper && paper.getBoundingClientRect().width > 0);
@@ -3423,11 +3538,15 @@ function onDrawerPointerDown(event) {
   if (document.body.dataset.dock === 'drawer') return;
   // 用户手动收起的 28px 窄条：gutter 命中区压在折叠钮左上角上，收起态再启动拖拽会抢走
   // 折叠钮的命中（pointer capture 先把拐角按压当成拖拽开始）。收起态 gutter 不参与拖拽。
-  if (docDrawer.collapsed) return;
+  if (consoleWorkspace.collapsed) return;
   const paper = document.getElementById('paper-scroll');
   if (!paper) return;
   event.preventDefault();
-  drawerDrag = { startX: event.clientX, startWidth: paper.getBoundingClientRect().width, pointerId: event.pointerId };
+  drawerDrag = {
+    startX: event.clientX,
+    startWidth: consoleAvailable() ? consoleWorkspaceWidth() : docDrawerWidth(),
+    pointerId: event.pointerId,
+  };
   event.currentTarget.setPointerCapture?.(event.pointerId);
   document.body.classList.add('doc-drawer-resizing');
 }
@@ -3435,9 +3554,16 @@ function onDrawerPointerDown(event) {
 function onDrawerPointerMove(event) {
   if (!drawerDrag || event.pointerId !== drawerDrag.pointerId) return;
   // 侧页在右：指针左移变宽，所以减号是「指针位移」而不是「宽度增量」。
-  const next = clampDocDrawerWidth(drawerDrag.startWidth - (event.clientX - drawerDrag.startX));
-  if (next === null || next === docDrawer.width) return;
-  docDrawer.width = next;
+  const raw = drawerDrag.startWidth - (event.clientX - drawerDrag.startX);
+  if (consoleAvailable()) {
+    const next = clampConsoleWorkspaceWidth(raw);
+    if (next === null || next === consoleWorkspace.width) return;
+    consoleWorkspace.width = next;
+  } else {
+    const next = clampDocDrawerWidth(raw);
+    if (next === null || next === docDrawer.width) return;
+    docDrawer.width = next;
+  }
   applyDocDrawer();
 }
 
@@ -3445,17 +3571,32 @@ function onDrawerPointerUp(event) {
   if (!drawerDrag || event.pointerId !== drawerDrag.pointerId) return;
   drawerDrag = null;
   document.body.classList.remove('doc-drawer-resizing');
-  writeSession(DOC_DRAWER_KEY, JSON.stringify({ width: docDrawer.width, collapsed: docDrawer.collapsed }));
+  if (consoleAvailable()) persistConsoleWorkspace();
+  else writeSession(DOC_DRAWER_KEY, JSON.stringify({ width: docDrawer.width, collapsed: docDrawer.collapsed }));
   // 拖拽中 app.js 跳过了提案标记重算（每帧 getBoundingClientRect 会强制同步布局），收手后补一次。
   document.dispatchEvent(new CustomEvent('inkleaf:doc-drawer-resized'));
 }
 
 function nudgeDocDrawer(delta) {
+  if (consoleAvailable()) {
+    const next = clampConsoleWorkspaceWidth(consoleWorkspaceWidth() + delta);
+    if (next === null || next === consoleWorkspace.width) return;
+    consoleWorkspace.width = next;
+    applyDocDrawer();
+    persistConsoleWorkspace();
+    return;
+  }
   const next = clampDocDrawerWidth(docDrawerWidth() + delta);
   if (next === null || next === docDrawer.width) return;
   docDrawer.width = next;
   applyDocDrawer();
   writeSession(DOC_DRAWER_KEY, JSON.stringify({ width: docDrawer.width, collapsed: docDrawer.collapsed }));
+}
+
+function resetConsoleWorkspaceWidth() {
+  consoleWorkspace.width = null;
+  applyDocDrawer();
+  persistConsoleWorkspace();
 }
 
 {
@@ -3465,14 +3606,22 @@ function nudgeDocDrawer(delta) {
     gutter.addEventListener('pointermove', onDrawerPointerMove);
     gutter.addEventListener('pointerup', onDrawerPointerUp);
     gutter.addEventListener('pointercancel', onDrawerPointerUp);
-    gutter.addEventListener('dblclick', () => toggleDocDrawerCollapsed(true));
+    gutter.addEventListener('dblclick', () => {
+      // 控制台：双击复位默认宽度；IDE 侧页维持既有「双击收起」语义。
+      if (consoleAvailable()) resetConsoleWorkspaceWidth();
+      else toggleDocDrawerCollapsed(true);
+    });
     gutter.addEventListener('keydown', (event) => {
       if (event.key === 'ArrowLeft') { event.preventDefault(); nudgeDocDrawer(DOC_DRAWER_STEP); }
       else if (event.key === 'ArrowRight') { event.preventDefault(); nudgeDocDrawer(-DOC_DRAWER_STEP); }
       else if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggleDocDrawerCollapsed(); }
+      else if (event.key === 'Home' && consoleAvailable()) { event.preventDefault(); resetConsoleWorkspaceWidth(); }
     });
   }
   document.getElementById('doc-drawer-collapse')?.addEventListener('click', () => toggleDocDrawerCollapsed());
+  document.getElementById('console-files-toggle')?.addEventListener('click', () => {
+    if (consoleAvailable()) toggleConsoleFilesCollapsed();
+  });
   // 文件名会随切文档、重命名变化，侧页标题跟着走；直接观察那个节点，不新增第二个写入点。
   const filename = document.getElementById('filename');
   if (filename && typeof MutationObserver === 'function') {
@@ -3480,9 +3629,16 @@ function nudgeDocDrawer(delta) {
   }
   // 视口变窄会把记忆宽度挤出范围：只在真的越界时写，避免每次 resize 都动 DOM。
   window.addEventListener('resize', () => {
-    if (docDrawer.width === null) { applyDocDrawer(); return; }
-    const next = clampDocDrawerWidth(docDrawer.width);
-    if (next !== docDrawer.width) { docDrawer.width = next; applyDocDrawer(); }
+    if (docDrawer.width === null) { applyDocDrawer(); } else {
+      const next = clampDocDrawerWidth(docDrawer.width);
+      if (next !== docDrawer.width) docDrawer.width = next;
+      applyDocDrawer();
+    }
+    if (consoleWorkspace.width !== null) {
+      const nextConsole = clampConsoleWorkspaceWidth(consoleWorkspace.width);
+      if (nextConsole !== null) consoleWorkspace.width = nextConsole;
+    }
+    applyDocDrawer();
   });
   applyDocDrawer();
 }
@@ -3546,10 +3702,27 @@ function setConsoleGroupCollapsed(key, collapsed) {
   writeSession(CONSOLE_COLLAPSE_KEY, JSON.stringify([...set].slice(0, CONSOLE_COLLAPSE_MAX)));
 }
 
+// 已导入文件夹（保留导入顺序）：既用于左栏顶层「项目/文件夹」，也用于右栏范围。
+function consoleImportedFolders() {
+  const api = window.inkstoneConsoleFolders;
+  if (!api || typeof api.list !== 'function') return consoleDocs.folders.slice();
+  try {
+    const info = api.list();
+    const folders = Array.isArray(info?.folders) ? info.folders.filter((item) => typeof item === 'string' && item) : [];
+    return folders.length ? folders : consoleDocs.folders.slice();
+  } catch { return consoleDocs.folders.slice(); }
+}
+
 // 分组键就是 folderPath（tasks.json 已有，不需要 schema 迁移）；为空归「未归档」。
-// 状态不参与分组，只做每组内的计数——两种维度混用会让列表顺序不可预测。
-function consoleGroups(tasks) {
+// WP5.4：分组集合 = 已导入文件夹 ∪ 任务历史里的 folderPath —— 没跑过任务的已导入文件夹也要在左栏出现。
+function consoleGroups(tasks, importedFolders = consoleImportedFolders()) {
   const map = new Map();
+  const order = new Map();
+  for (const folder of importedFolders) {
+    if (typeof folder !== 'string' || !folder || map.has(folder)) continue;
+    order.set(folder, order.size);
+    map.set(folder, []);
+  }
   for (const task of tasks) {
     const key = typeof task.folderPath === 'string' ? task.folderPath : '';
     if (!map.has(key)) map.set(key, []);
@@ -3558,17 +3731,28 @@ function consoleGroups(tasks) {
   const groups = [...map.entries()].map(([key, items]) => ({
     key,
     name: pathBaseName(key) || '未归档',
+    imported: key ? order.has(key) : false,
+    order: order.has(key) ? order.get(key) : Number.MAX_SAFE_INTEGER,
     items,
     latest: items.reduce((max, task) => Math.max(max, Date.parse(task.createdAt) || 0), 0),
     running: items.some((task) => task.status === 'running'),
   }));
-  // 组顺序：有运行中任务的组置顶（用户要知道现在在跑什么），其余按组内最近活动倒序。
-  // 「未归档」固定最后：它不是一个文件夹，跟着活动时间上下浮动会让人找不到自己的归档任务。
+  // 组顺序：运行中置顶；有会话的组按最近活动倒序；无会话的已导入文件夹排在有会话的后面，
+  // 按导入顺序/名称稳定排序；「未归档」固定最后。
   groups.sort((a, b) => {
     if (a.key === '' && b.key !== '') return 1;
     if (b.key === '' && a.key !== '') return -1;
     if (a.running !== b.running) return a.running ? -1 : 1;
-    return b.latest - a.latest;
+    const aHas = a.items.length > 0;
+    const bHas = b.items.length > 0;
+    if (aHas !== bHas) return aHas ? -1 : 1;
+    if (aHas && bHas && b.latest !== a.latest) return b.latest - a.latest;
+    if (!aHas && !bHas) {
+      if (a.order !== b.order) return a.order - b.order;
+      return a.name.localeCompare(b.name, 'zh-Hans-CN');
+    }
+    if (a.order !== b.order) return a.order - b.order;
+    return a.name.localeCompare(b.name, 'zh-Hans-CN');
   });
   for (const group of groups) {
     group.items.sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
@@ -3576,21 +3760,34 @@ function consoleGroups(tasks) {
   return groups;
 }
 
+function consoleGroupCurrent(group) {
+  if (group.key === '') {
+    if (consoleNewSession || !consoleTaskId) return false;
+    const selected = aiTaskHistory.find((task) => task.id === consoleTaskId);
+    return consoleFolderScope === null && !!selected && !selected.folderPath;
+  }
+  return consoleFolderScope === group.key;
+}
+
 function consoleGroupHead(group, collapsed) {
   const running = group.items.filter((task) => task.status === 'running').length;
   const count = [group.items.length, running ? `运行中 ${running}` : ''].filter(Boolean).join(' · ');
-  return `<button type="button" class="console-group-head" data-console-group="${escapeAttr(group.key)}" aria-expanded="${collapsed ? 'false' : 'true'}">
-    <span class="console-group-caret" aria-hidden="true">${collapsed ? '›' : '⌄'}</span>
-    <b class="console-group-name">${escapeHtml(group.name)}</b>
-    <span class="console-group-count">${count}</span>
-  </button>`;
+  const current = consoleGroupCurrent(group);
+  const label = `折叠或展开 ${group.name} 会话`;
+  return `<div class="console-group-head">
+    <button type="button" class="console-group-toggle" data-console-group-toggle="${escapeAttr(group.key)}" aria-expanded="${collapsed ? 'false' : 'true'}" data-tip="${collapsed ? '展开' : '折叠'} ${escapeAttr(group.name)} 会话" aria-label="${escapeAttr(label)}"><span class="console-group-caret" aria-hidden="true">${collapsed ? '›' : '⌄'}</span></button>
+    <button type="button" class="console-group-select" data-console-group="${escapeAttr(group.key)}" aria-current="${current ? 'true' : 'false'}" data-tip="${group.key ? '查看该文件夹的会话与文档' : '查看未归档会话'}">
+      <b class="console-group-name">${escapeHtml(group.name)}</b>
+      <span class="console-group-count">${count}</span>
+    </button>
+  </div>`;
 }
 
-function consoleRailActions() {
-  return `<div class="console-rail-head"><span class="console-rail-title">会话</span><span class="console-rail-count">${aiTaskHistory.length}</span></div>
+function consoleRailActions(groupCount) {
+  return `<div class="console-rail-head"><span class="console-rail-title">项目</span><span class="console-rail-count">${groupCount}</span></div>
     <div class="console-rail-actions">
       <button type="button" class="console-new-task" data-icon="plus" data-console-new-task data-tip="新建会话" aria-label="新建会话">${iconSvg('plus')}<span class="btn-label">新建会话</span></button>
-      <button type="button" class="console-import-folder" data-icon="folder" data-console-import-folder data-tip="导入文件夹：把工作区文档列在右栏（只读扫描）" aria-label="导入文件夹">${iconSvg('folder')}<span class="btn-label">导入文件夹</span></button>
+      <button type="button" class="console-import-folder" data-icon="folder" data-console-import-folder data-tip="导入本地文件夹到工作区" aria-label="导入文件夹">${iconSvg('folder')}<span class="btn-label">导入文件夹</span></button>
     </div>`;
 }
 
@@ -3603,22 +3800,39 @@ function renderConsoleRail() {
   }
   // 控制台发起、历史尚未刷新回来的任务：不能让列表回落选中别的会话。
   const hasLiveConsoleTask = !!(consoleLive && aiTask && aiTask.id === consoleLive.taskId && aiTask.origin === 'console');
-  if (!aiTaskHistory.length) {
-    rail.innerHTML = `${consoleRailActions()}<p class="console-empty">还没有会话。点「新建会话」，在中栏直接描述目标开始一个任务。</p>`;
+  const imported = consoleImportedFolders();
+  const groups = consoleGroups(aiTaskHistory, imported);
+  if (!aiTaskHistory.length && !imported.length) {
+    rail.innerHTML = `${consoleRailActions(0)}<p class="console-empty">还没有会话，也还没有导入文件夹。点「新建会话」直接描述目标，或点「导入文件夹」把本地项目加入工作区。</p>`;
     return;
   }
-  // 选中的任务可能已被删除：回落到列表第一条（组顺序已排好，第一条就是最该看的那条）。
-  const groups = consoleGroups(aiTaskHistory);
+  // 选中的任务可能已被删除：回落到第一个有会话的组（组顺序已排好）。
   if (!consoleNewSession && !hasLiveConsoleTask && !aiTaskHistory.some((task) => task.id === consoleTaskId)) {
-    consoleTaskId = groups[0]?.items[0]?.id ?? null;
+    const firstWithTask = groups.find((group) => group.items.length);
+    const fallback = firstWithTask?.items[0] ?? null;
+    consoleTaskId = fallback?.id ?? null;
+    if (fallback) consoleFolderScope = fallback.folderPath || null;
+  }
+  // 选中某个会话时作用域跟随该会话的 folderPath（未归档 → null）。
+  const selectedTask = aiTaskHistory.find((task) => task.id === consoleTaskId);
+  if (selectedTask && selectedTask.id !== consoleScopeTaskId) {
+    consoleScopeTaskId = selectedTask.id;
+    consoleFolderScope = selectedTask.folderPath || null;
+  } else if (!selectedTask && !consoleNewSession && !hasLiveConsoleTask) {
+    consoleScopeTaskId = null;
   }
   const collapsed = consoleCollapsedGroups();
   const body = groups.map((group) => {
     const folded = collapsed.has(group.key);
-    const items = folded ? '' : `<ul class="console-task-list">${group.items.map(consoleRailItem).join('')}</ul>`;
-    return `<section class="console-group" data-group-key="${escapeAttr(group.key)}">${consoleGroupHead(group, folded)}${items}</section>`;
+    let content = '';
+    if (!folded) {
+      content = group.items.length
+        ? `<ul class="console-task-list">${group.items.map(consoleRailItem).join('')}</ul>`
+        : '<p class="console-group-empty">暂无会话</p>';
+    }
+    return `<section class="console-group" data-group-key="${escapeAttr(group.key)}">${consoleGroupHead(group, folded)}${content}</section>`;
   }).join('');
-  rail.innerHTML = `${consoleRailActions()}${body}`;
+  rail.innerHTML = `${consoleRailActions(groups.length)}${body}`;
 }
 
 function consoleOpenDocumentButton(task) {
@@ -3707,8 +3921,16 @@ function renderConsoleDetail() {
   }
   if (consoleNewSession || !task) {
     detail.dataset.taskId = '';
+    let emptyText = '在下方输入要让 Agent 做的事并发送。默认只读当前文档，修改按当前权限模式写入并记入「AI 变更集」；同一时间只运行一个任务。';
+    if (consoleFolderScope) {
+      const folderName = pathBaseName(consoleFolderScope) || consoleFolderScope;
+      const folderTasks = aiTaskHistory.filter((item) => item.folderPath === consoleFolderScope);
+      emptyText = folderTasks.length
+        ? `在 ${folderName} 中新建会话：在下方输入目标并发送。默认只读当前文档，修改按当前权限模式写入并记入「AI 变更集」。`
+        : `${folderName} 还没有会话，在下方输入开始新会话。`;
+    }
     detail.innerHTML = `<div class="console-detail-head"><h2 class="console-detail-title">新建会话</h2></div>
-      <p class="console-empty">在下方输入要让 Agent 做的事并发送。默认只读当前文档，修改按当前权限模式写入并记入「AI 变更集」；同一时间只运行一个任务。</p>`;
+      <p class="console-empty">${escapeHtml(emptyText)}</p>`;
     return;
   }
   ensureConsoleLive(task);
@@ -3829,6 +4051,7 @@ function setupConsoleComposer() {
   syncConsoleComposer();
   // 启动时已经处于控制台形态（restoreViewMode 早于 initAI）：补一次渲染与只读扫描。
   if (consoleAvailable()) {
+    applyDocDrawer();
     renderConsole();
     refreshConsoleWorkspace(false);
   }
@@ -3880,13 +4103,79 @@ async function startConsoleTask() {
 // ── D3 右栏工作区文档树（WP5.3）─────────────────────────────────────────────
 // 数据只来自既有 folderScan（只读扫描）与已导入文件夹白名单；打开走 folderOpen，
 // 由主进程 resolveSafeInFolder 复核路径仍在已导入文件夹内，渲染层不构造绝对路径、不新增写盘通道。
+// WP5.4：文件树折叠状态持久化。默认只展开文件夹根，子目录默认折叠；与 WP3 的
+// inkstone.folderCollapsed（只记折叠、默认展开）语义相反，不能同源，改用带上限的新键。
+// 结构：{ expanded: { [folder]: [已展开的相对目录路径...] }, collapsedRoots: [已折叠的文件夹根...] }
+const CONSOLE_FOLD_KEY = 'inkstone.consoleDocsFold';
+const CONSOLE_FOLD_MAX_FOLDERS = 100;
+const CONSOLE_FOLD_MAX_DIRS = 500;
+
+function readConsoleFold() {
+  const empty = { expanded: {}, collapsedRoots: [] };
+  try {
+    const raw = localStorage.getItem(CONSOLE_FOLD_KEY);
+    const data = raw ? JSON.parse(raw) : null;
+    if (!data || typeof data !== 'object') return empty;
+    const expanded = {};
+    if (data.expanded && typeof data.expanded === 'object') {
+      let total = 0;
+      for (const [folder, list] of Object.entries(data.expanded)) {
+        if (typeof folder !== 'string' || !folder || !Array.isArray(list)) continue;
+        if (Object.keys(expanded).length >= CONSOLE_FOLD_MAX_FOLDERS) break;
+        const dirs = [];
+        for (const dir of list) {
+          if (typeof dir !== 'string' || !dir || dirs.includes(dir)) continue;
+          if (total >= CONSOLE_FOLD_MAX_DIRS) break;
+          dirs.push(dir);
+          total += 1;
+        }
+        expanded[folder] = dirs;
+      }
+    }
+    const collapsedRoots = Array.isArray(data.collapsedRoots)
+      ? [...new Set(data.collapsedRoots.filter((item) => typeof item === 'string' && item))].slice(0, CONSOLE_FOLD_MAX_FOLDERS)
+      : [];
+    return { expanded, collapsedRoots };
+  } catch { return empty; }
+}
+
+let consoleFold = readConsoleFold();
+
+function persistConsoleFold() {
+  try { localStorage.setItem(CONSOLE_FOLD_KEY, JSON.stringify(consoleFold)); } catch { /* 隐私模式不记忆 */ }
+}
+
+function isConsoleRootCollapsed(folder) {
+  return consoleFold.collapsedRoots.includes(folder);
+}
+
+function setConsoleRootCollapsed(folder, collapsed) {
+  const next = new Set(consoleFold.collapsedRoots);
+  if (collapsed) next.add(folder); else next.delete(folder);
+  consoleFold.collapsedRoots = [...next].slice(0, CONSOLE_FOLD_MAX_FOLDERS);
+  persistConsoleFold();
+}
+
+function isConsoleDirCollapsed(folder, dirPath) {
+  const list = consoleFold.expanded[folder];
+  return !(Array.isArray(list) && list.includes(dirPath));
+}
+
+function setConsoleDirCollapsed(folder, dirPath, collapsed) {
+  const current = Array.isArray(consoleFold.expanded[folder]) ? consoleFold.expanded[folder] : [];
+  const next = new Set(collapsed ? current.filter((item) => item !== dirPath) : [...current, dirPath]);
+  const folders = Object.keys(consoleFold.expanded);
+  if (!folders.includes(folder) && folders.length >= CONSOLE_FOLD_MAX_FOLDERS) return;
+  consoleFold.expanded[folder] = [...next].slice(0, CONSOLE_FOLD_MAX_DIRS);
+  persistConsoleFold();
+}
+
 const consoleDocs = {
   initialized: false,
   loading: false,
   token: 0,
   folders: [],
   scans: new Map(),
-  collapsed: new Set(),
 };
 
 function consoleSamePath(a, b) {
@@ -3905,8 +4194,7 @@ function consoleTreeMarkup(node, folder, depth) {
   let html = '';
   for (const dir of dirs) {
     if (!dir || typeof dir.path !== 'string') continue;
-    const key = `${folder}\u0000${dir.path}`;
-    const collapsed = consoleDocs.collapsed.has(key);
+    const collapsed = isConsoleDirCollapsed(folder, dir.path);
     html += `<div class="console-doc-dir" style="padding-left:${depth * 10}px">
       <button type="button" class="console-doc-dir-btn" data-console-doc-dir data-folder="${escapeAttr(folder)}" data-dir-path="${escapeAttr(dir.path)}" aria-expanded="${collapsed ? 'false' : 'true'}" data-tip="${collapsed ? '展开' : '折叠'}目录 ${escapeAttr(dir.name || dir.path)}"><span aria-hidden="true">${collapsed ? '›' : '⌄'}</span>${escapeHtml(dir.name || dir.path)}</button>
       ${collapsed ? '' : consoleTreeMarkup(dir, folder, depth + 1)}
@@ -3921,24 +4209,35 @@ function consoleTreeMarkup(node, folder, depth) {
   return html;
 }
 
+function consoleScopedFolders() {
+  const folders = consoleDocs.folders;
+  if (!consoleFolderScope) return folders;
+  return folders.includes(consoleFolderScope) ? [consoleFolderScope] : [];
+}
+
 function renderConsoleDocs() {
   const host = document.getElementById('console-docs');
   if (!host) return;
   if (!isAIAvailable() || !consoleAvailable()) { host.innerHTML = ''; return; }
+  // 文件列表头部只留一个头（「文件」+ 刷新）；导入入口只在左栏，文档标题与折叠钮在右侧文档头。
   const head = `<div class="console-docs-head">
-    <span class="console-docs-title">工作区文档</span>
-    <button type="button" class="console-docs-icon" data-console-docs-refresh data-icon="refresh" data-tip="刷新工作区文档" aria-label="刷新工作区文档">${iconSvg('refresh')}</button>
-    <button type="button" class="console-docs-icon" data-console-import-folder data-icon="folder" data-tip="导入文件夹" aria-label="导入文件夹">${iconSvg('folder')}</button>
+    <span class="console-docs-title">文件</span>
+    <button type="button" class="console-docs-icon" data-console-docs-refresh data-icon="refresh" data-tip="刷新文件列表" aria-label="刷新文件列表">${iconSvg('refresh')}</button>
   </div>`;
   if (!consoleDocs.folders.length) {
-    host.innerHTML = `${head}<p class="console-empty">还没有导入文件夹。导入后这里列出工作区文档（只读扫描）；打开走「文件 → 文件夹」同一通道。</p>`;
+    host.innerHTML = `${head}<p class="console-empty">还没有导入文件夹。点左栏「导入文件夹」把本地项目加入工作区，这里只读列出其中的文档。</p>`;
     return;
   }
-  const body = consoleDocs.folders.map((folder) => {
+  const scoped = consoleScopedFolders();
+  if (!scoped.length) {
+    const name = pathBaseName(consoleFolderScope) || consoleFolderScope;
+    host.innerHTML = `${head}<p class="console-docs-note">${escapeHtml(name)} 不在当前已导入文件夹中，无法列出文档。</p>`;
+    return;
+  }
+  const body = scoped.map((folder) => {
     const name = pathBaseName(folder) || folder;
     const scan = consoleDocs.scans.get(folder);
-    const rootKey = `folder:${folder}`;
-    const collapsed = consoleDocs.collapsed.has(rootKey);
+    const collapsed = isConsoleRootCollapsed(folder);
     const headBtn = `<button type="button" class="console-docs-folder" data-console-doc-folder data-folder="${escapeAttr(folder)}" aria-expanded="${collapsed ? 'false' : 'true'}" data-tip="${collapsed ? '展开' : '折叠'}文件夹 ${escapeAttr(name)}"><span aria-hidden="true">${collapsed ? '›' : '⌄'}</span><b>${escapeHtml(name)}</b><span class="console-docs-count">${scan && !scan.error ? `${Number.isInteger(scan.entryCount) ? scan.entryCount : ''}` : ''}</span></button>`;
     let inner = '';
     if (!collapsed) {
@@ -3962,6 +4261,7 @@ async function refreshConsoleWorkspace(force = false) {
   if (!api || typeof api.list !== 'function' || typeof api.scan !== 'function') {
     consoleDocs.initialized = true;
     consoleDocs.folders = [];
+    renderConsoleRail();
     renderConsoleDocs();
     return;
   }
@@ -3975,11 +4275,12 @@ async function refreshConsoleWorkspace(force = false) {
   }
   consoleDocs.folders = folders;
   consoleDocs.initialized = true;
-  if (!folders.length) { renderConsoleDocs(); return; }
+  if (!folders.length) { renderConsoleRail(); renderConsoleDocs(); return; }
   const pending = folders.filter((folder) => !consoleDocs.scans.has(folder));
-  if (!pending.length && prev.size === folders.length) { renderConsoleDocs(); return; }
+  if (!pending.length && prev.size === folders.length) { renderConsoleRail(); renderConsoleDocs(); return; }
   const token = ++consoleDocs.token;
   consoleDocs.loading = true;
+  renderConsoleRail();
   renderConsoleDocs();
   for (const folder of pending) {
     try {
@@ -3993,7 +4294,7 @@ async function refreshConsoleWorkspace(force = false) {
     }
   }
   consoleDocs.loading = false;
-  if (token === consoleDocs.token) renderConsoleDocs();
+  if (token === consoleDocs.token) { renderConsoleRail(); renderConsoleDocs(); }
 }
 
 async function importConsoleFolder() {
@@ -4066,6 +4367,7 @@ function consoleCancelTask(taskId) {
 function newTaskFromConsole() {
   consoleNewSession = true;
   consoleTaskId = null;
+  consoleScopeTaskId = null;
   renderConsole();
   const input = document.getElementById('console-task-goal');
   input?.focus();
@@ -4078,17 +4380,26 @@ function onConsoleClick(event) {
   if (importBtn) { importConsoleFolder(); return; }
   const refreshDocs = event.target.closest('[data-console-docs-refresh]');
   if (refreshDocs) { refreshConsoleWorkspace(true); return; }
+  const groupToggle = event.target.closest('[data-console-group-toggle]');
+  if (groupToggle) {
+    // 只折叠/展开，不改变当前文件夹作用域；键盘可达（原生 button + aria-expanded）。
+    const key = groupToggle.dataset.consoleGroupToggle || '';
+    setConsoleGroupCollapsed(key, groupToggle.getAttribute('aria-expanded') === 'true');
+    renderConsoleRail();
+    return;
+  }
   const folderToggle = event.target.closest('[data-console-doc-folder]');
   if (folderToggle) {
-    const key = `folder:${folderToggle.dataset.folder}`;
-    if (consoleDocs.collapsed.has(key)) consoleDocs.collapsed.delete(key); else consoleDocs.collapsed.add(key);
+    const folder = folderToggle.dataset.folder;
+    setConsoleRootCollapsed(folder, !isConsoleRootCollapsed(folder));
     renderConsoleDocs();
     return;
   }
   const docDir = event.target.closest('[data-console-doc-dir]');
   if (docDir) {
-    const key = `${docDir.dataset.folder}\u0000${docDir.dataset.dirPath}`;
-    if (consoleDocs.collapsed.has(key)) consoleDocs.collapsed.delete(key); else consoleDocs.collapsed.add(key);
+    const folder = docDir.dataset.folder;
+    const dirPath = docDir.dataset.dirPath;
+    setConsoleDirCollapsed(folder, dirPath, !isConsoleDirCollapsed(folder, dirPath));
     renderConsoleDocs();
     return;
   }
@@ -4102,18 +4413,32 @@ function onConsoleClick(event) {
   if (cancel) { consoleCancelTask(cancel.dataset.consoleCancel); return; }
   const newTask = event.target.closest('[data-console-new-task]');
   if (newTask) { newTaskFromConsole(); return; }
-  // 组头的 key 可能是空串（未归档），所以按属性存在判断，不能按真值判断。
+  // 文件夹组头（选择按钮）的 key 可能是空串（未归档），所以按属性存在判断，不能按真值判断。
   const head = event.target.closest('[data-console-group]');
   if (head) {
-    // 先把折叠状态写进存储，再照 aria-expanded 的现值翻转：展开 → 折叠。
-    setConsoleGroupCollapsed(head.dataset.consoleGroup, head.getAttribute('aria-expanded') === 'true');
-    renderConsoleRail();
+    const key = head.dataset.consoleGroup || '';
+    consoleFolderScope = key || null;
+    const group = consoleGroups(aiTaskHistory).find((item) => item.key === key);
+    const first = group?.items?.[0] ?? null;
+    if (first) {
+      consoleTaskId = first.id;
+      consoleNewSession = false;
+      consoleScopeTaskId = first.id;
+    } else {
+      consoleTaskId = null;
+      consoleNewSession = true;
+      consoleScopeTaskId = null;
+    }
+    renderConsole();
     return;
   }
   const item = event.target.closest('[data-console-task]');
   if (!item) return;
   consoleTaskId = item.dataset.consoleTask;
   consoleNewSession = false;
+  consoleScopeTaskId = consoleTaskId;
+  const selected = aiTaskHistory.find((task) => task.id === consoleTaskId);
+  consoleFolderScope = selected?.folderPath || null;
   renderConsole();
 }
 
