@@ -181,35 +181,64 @@ def run():
         assert_no_body_overflow(page)
         passed("移动工具栏双行布局、格式行动作全程可见（不再横向拖动）、触控目标 ≥44px、窄屏/键盘/横屏无 body 溢出")
 
-        # Focus mode keeps the document byte-for-byte unchanged and has all
-        # exits available: button, Escape, and the Android back event.
+        # 沉浸写作（2026-12-19 D5）：focusMode 与严格沉浸合并为单一模式——进入后保留工具栏，
+        # 「隐藏工具栏」后只剩正文与「展开」；Esc / 返回键逐级：隐藏 → 展开 → 退出沉浸。
+        # 文档逐字节不变，所有退出路径可用。
         source_set(page, "# 原文\n\n正文 unchanged")
         original = markdown(page)
         assert page.locator("#focus-toggle").inner_text() == "沉浸写作"
+        assert page.locator("#focus-toggle").get_attribute("aria-label") == "沉浸写作"
         page.locator("#focus-toggle").click()
         settle_layout(page)
-        assert page.locator("body").evaluate("e => e.classList.contains('focus-mode')")
+        assert page.locator("body").evaluate("e => e.classList.contains('focus-mode') && !e.classList.contains('toolbar-hidden')")
         assert page.locator("#focus-toggle").get_attribute("aria-pressed") == "true"
         assert markdown(page) == original
-        assert page.locator("#exit-focus").is_visible()
-        exit_box = page.locator("#exit-focus").bounding_box()
-        assert page.locator("#exit-focus").inner_text().startswith("退出沉浸")
-        assert exit_box and exit_box["width"] >= 44 and exit_box["height"] >= 44
-        assert 0 <= exit_box["x"] <= 393 - exit_box["width"]
-        assert 0 <= exit_box["y"] <= 844 - exit_box["height"]
-        for selector in (".topbar", ".toolbar", ".sidebar", ".page-end", "footer"):
+        assert page.locator(".toolbar").is_visible()
+        for selector in (".topbar", ".sidebar", "footer"):
             if page.locator(selector).count():
                 assert not page.locator(selector).is_visible(), selector
+        assert page.locator("#hide-toolbar").is_visible()
+        hide_box = page.locator("#hide-toolbar").bounding_box()
+        assert hide_box and hide_box["width"] >= 44 and hide_box["height"] >= 44, hide_box
+        assert not page.locator("#exit-focus").is_visible()
+        page.locator("#hide-toolbar").click()
+        settle_layout(page)
+        assert page.locator("body").evaluate("e => e.classList.contains('toolbar-hidden')")
+        assert not page.locator(".toolbar").is_visible()
+        assert page.locator("#exit-focus").is_visible()
+        assert page.locator("#exit-focus").inner_text() == "展开"
+        assert page.locator("#exit-focus").get_attribute("aria-label") == "展开工具栏"
+        exit_box = page.locator("#exit-focus").bounding_box()
+        assert exit_box and exit_box["width"] >= 44 and exit_box["height"] >= 44, exit_box
+        assert 0 <= exit_box["x"] <= 393 - exit_box["width"]
+        assert 0 <= exit_box["y"] <= 844 - exit_box["height"]
         page.locator("#exit-focus").click()
-        assert not page.locator("body").evaluate("e => e.classList.contains('focus-mode')")
-        page.locator("#focus-toggle").click()
+        settle_layout(page)
+        assert page.locator("body").evaluate("e => e.classList.contains('focus-mode') && !e.classList.contains('toolbar-hidden')")
+        assert page.locator(".toolbar").is_visible()
+        assert not page.locator("#exit-focus").is_visible()
+        # Esc 逐级：隐藏态 → 展开工具栏（仍是沉浸写作）→ 再按 Esc 退出。
+        page.locator("#hide-toolbar").click()
+        page.keyboard.press("Escape")
+        assert page.locator("body").evaluate("e => e.classList.contains('focus-mode') && !e.classList.contains('toolbar-hidden')")
         page.keyboard.press("Escape")
         assert not page.locator("body").evaluate("e => e.classList.contains('focus-mode')")
+        # 退出按钮路径。
+        page.locator("#focus-toggle").click()
+        page.locator("#focus-toggle").click()
+        assert not page.locator("body").evaluate("e => e.classList.contains('focus-mode')")
+        # Android 返回键路径；隐藏态先展开工具栏，第二次才退出沉浸写作（与 Esc 同序）。
         page.locator("#focus-toggle").click()
         page.evaluate("() => window.dispatchEvent(new Event('inkleaf-back'))")
         assert not page.locator("body").evaluate("e => e.classList.contains('focus-mode')")
+        page.locator("#focus-toggle").click()
+        page.locator("#hide-toolbar").click()
+        page.evaluate("() => window.dispatchEvent(new Event('inkleaf-back'))")
+        assert page.locator("body").evaluate("e => e.classList.contains('focus-mode') && !e.classList.contains('toolbar-hidden')")
+        page.evaluate("() => window.dispatchEvent(new Event('inkleaf-back'))")
+        assert not page.locator("body").evaluate("e => e.classList.contains('focus-mode')")
         assert markdown(page) == original
-        passed("沉浸写作/退出沉浸与按钮、Escape、inkleaf-back 退出且原文不变")
+        passed("沉浸写作单一模式（保留工具栏/隐藏/展开）、Esc 与返回键逐级退出且原文不变")
 
         source_set(page, "# 第一章\n\n## 第二章\n\n正文")
         page.locator("#sidebar-toggle").click()
@@ -286,10 +315,16 @@ def run():
         page.set_viewport_size({"width": 393, "height": 360})
         settle_layout(page)
         assert_no_body_overflow(page)
+        # D5：沉浸写作保留工具栏——隐藏后只剩「展开」，点「展开」回到工具栏且焦点仍在源码区。
+        assert page.locator(".toolbar").is_visible()
+        page.locator("#hide-toolbar").click()
+        settle_layout(page)
         assert page.locator("#exit-focus").is_visible()
         page.locator("#exit-focus").click()
         assert page.locator("#source").evaluate("el => el === document.activeElement")
         assert page.locator("#source").input_value() == "源码中"
+        page.locator("#focus-toggle").click()
+        assert not page.locator("body").evaluate("e => e.classList.contains('focus-mode')")
         page.set_viewport_size({"width": 393, "height": 844})
         page.evaluate("""() => {
           const s = document.getElementById('source');
@@ -336,7 +371,10 @@ def run():
         page.wait_for_timeout(800)
         page.keyboard.insert_text("，沉浸续写")
         assert markdown(page) == "富文本中，沉浸续写"
-        page.locator("#exit-focus").click()
+        # D5：沉浸写作期间工具栏常驻，退出用工具栏的「沉浸写作」开关（或 Esc）；焦点回到编辑区。
+        assert page.locator("#exit-focus").is_hidden()
+        page.locator("#focus-toggle").click()
+        assert not page.locator("body").evaluate("e => e.classList.contains('focus-mode')")
         assert page.locator("#editor").evaluate("el => el === document.activeElement")
         page.keyboard.press("Control+z")
         assert markdown(page) == "富文本中", repr(markdown(page))

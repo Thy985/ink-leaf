@@ -28,21 +28,16 @@ INFORMATIONAL = [
     "footer",
     "#outline button",
     ".help small",
-    ".local-label",
-    ".edition",
     ".workspace-summary",
     ".case-label",
     ".find-row small",
     ".ai-unavailable-text",
-    ".sidebar-note strong",
 ]
-# 纯装饰：英文小标签 / 标语，不承载功能信息，按装饰 3:1。
+# 纯装饰：品牌字标，不承载功能信息，按装饰 3:1。
+# （2026-12-19 D5：.brand small / .sidebar-heading span / .panel-tab span / .paper-label / .page-end i
+#  已随装饰文案一起删除，不再取样。）
 DECORATIVE = [
-    ".brand small",
-    ".sidebar-heading span",
-    ".panel-tab span",
-    ".paper-label",
-    ".page-end i",
+    ".brand-mark",
 ]
 
 CONTRAST = r"""(sels) => {
@@ -132,10 +127,11 @@ SHELL = """() => ({
   md: window.inkstone.getMarkdown(),
   folderHidden: document.getElementById('panel-folders').hidden,
   workspaceHidden: document.getElementById('panel-workspace').hidden,
-  noteParagraphs: document.querySelectorAll('.sidebar-note p').length,
+  decorations: document.querySelectorAll('.sidebar-note, .paper-label, .page-end, .edition, .local-label').length,
   unavailable: document.querySelector('.ai-unavailable-text')?.textContent || null,
   kbd: [...document.querySelectorAll('kbd')].map((k) => k.textContent.trim()),
   titles: [...document.querySelectorAll('[title]')].map((e) => e.title).filter(Boolean),
+  tips: [...document.querySelectorAll('[data-tip]')].map((e) => e.dataset.tip).filter(Boolean),
   tables: document.querySelectorAll('#editor .block-preview table').length,
   katex: document.querySelectorAll('#editor .katex').length,
 })"""
@@ -243,11 +239,12 @@ def main():
             assert sizes == sorted(sizes, reverse=True), f"字号未逐级递减: {sizes}"
             cases.append(f"H1–H6 字号锁定为 {expected}，两两可辨且递减")
             print("PASS", cases[-1], flush=True)
-            # Web（Linux  Chromium）：键帽应为 Ctrl，不得残留原始 ⌘；title 不得留 Ctrl/⌘。
+            # Web（Linux  Chromium）：键帽应为 Ctrl，不得残留原始 ⌘；提示（data-tip / title）不得留 Ctrl/⌘。
             assert not any("⌘" in k for k in shell["kbd"]), f"键帽仍显示 ⌘: {shell['kbd']}"
             modifiers = [k for k in shell["kbd"] if k.split()[0] in ("Ctrl", "⌘")]
             assert all(k.startswith("Ctrl") for k in modifiers), f"键帽未按平台渲染: {shell['kbd']}"
-            assert not any("Ctrl/⌘" in t for t in shell["titles"]), f"提示残留双修饰键: {shell['titles']}"
+            assert shell["tips"], "壳层未采集到 data-tip 提示"
+            assert not any("Ctrl/⌘" in t for t in shell["titles"] + shell["tips"]), f"提示残留双修饰键: {shell['titles'] + shell['tips']}"
             cases.append("Web 端快捷键键帽与提示按平台渲染为 Ctrl")
             print("PASS", cases[-1], flush=True)
 
@@ -257,10 +254,10 @@ def main():
             cases.append("Web 端隐藏无桥接能力的文件夹/工作区入口")
             print("PASS", cases[-1], flush=True)
 
-            # 侧栏营销块收敛：不再保留段落。
-            assert shell["noteParagraphs"] == 0, "侧栏营销块仍保留大段文案"
+            # 2026-12-19 D5：三处装饰文案（sidebar-note / paper-label / page-end）与旧版本块已删除。
+            assert shell["decorations"] == 0, "装饰文案 / 旧版本块仍留在 DOM"
             assert shell["unavailable"] and "仅在 Windows 桌面版可用" in shell["unavailable"]
-            cases.append("侧栏营销块收敛为一行；AI 空态文案直说平台限制")
+            cases.append("装饰文案已删除；AI 空态文案直说平台限制")
             print("PASS", cases[-1], flush=True)
 
             # 首屏：不再是「已支持」发版表；既有启动期锁定保留一张表、两条公式。

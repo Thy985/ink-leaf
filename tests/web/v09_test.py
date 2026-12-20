@@ -71,12 +71,13 @@ with sync_playwright() as playwright:
         cases.append("「⋯」→「语法速查」打开速查面板，Esc 关闭且不影响其他状态")
         print("PASS", cases[-1], flush=True)
 
-        # --- format button tooltips carry the syntax they insert ---
-        assert "**文字**" in page.locator("button[data-command=bold]").get_attribute("title")
-        assert "- [ ]" in page.locator("button[data-command=task]").get_attribute("title")
-        assert "| 左 | 右 |" in page.locator("button[data-command=table]").get_attribute("title")
-        assert "[文字](https://…)" in page.locator("button[data-command=link]").get_attribute("title")
-        cases.append("格式按钮悬停提示包含对应 Markdown 语法")
+        # --- format button tooltips carry the syntax they insert (D7: data-tip, no native title) ---
+        assert "**文字**" in page.locator("button[data-command=bold]").get_attribute("data-tip")
+        assert "- [ ]" in page.locator("button[data-command=task]").get_attribute("data-tip")
+        assert "| 左 | 右 |" in page.locator("button[data-command=table]").get_attribute("data-tip")
+        assert "[文字](https://…)" in page.locator("button[data-command=link]").get_attribute("data-tip")
+        assert page.locator("button[data-command=bold]").get_attribute("title") is None
+        cases.append("格式按钮悬停提示（data-tip）包含对应 Markdown 语法，不依赖原生 title")
         print("PASS", cases[-1], flush=True)
 
         # --- focus mode keeps the toolbar and its quick actions usable ---
@@ -131,19 +132,29 @@ with sync_playwright() as playwright:
         print("PASS", cases[-1], flush=True)
         page.close()
 
-        # --- touch devices keep the original minimal focus mode ---
+        # --- touch devices: D5 单一沉浸写作，工具栏保留，隐藏后只剩「展开」 ---
         context = browser.new_context(viewport={"width": 393, "height": 852}, is_mobile=True, has_touch=True)
         mobile = context.new_page()
         mobile.on("pageerror", lambda error: errors.append(str(error)))
         boot(mobile)
         mobile.locator("#focus-toggle").click()
         assert mobile.evaluate("() => document.body.classList.contains('focus-mode')")
-        assert not mobile.locator(".toolbar").is_visible(), "touch focus mode must keep the toolbar hidden"
+        assert mobile.locator(".toolbar").is_visible(), "touch 沉浸写作同样保留工具栏"
+        assert not mobile.locator(".topbar").is_visible()
         assert not mobile.locator(".sidebar").is_visible()
         assert not mobile.locator("#outline-peek").is_visible(), "touch mode has no outline handle"
+        assert mobile.locator("#hide-toolbar").is_visible()
+        mobile.locator("#hide-toolbar").click()
+        assert mobile.evaluate("() => document.body.classList.contains('toolbar-hidden')")
+        assert not mobile.locator(".toolbar").is_visible()
+        assert mobile.locator("#exit-focus").is_visible()
         mobile.locator("#exit-focus").click()
+        assert mobile.evaluate("() => document.body.classList.contains('focus-mode') && !document.body.classList.contains('toolbar-hidden')")
+        assert mobile.locator(".toolbar").is_visible()
+        mobile.locator("#focus-toggle").click()
+        assert not mobile.evaluate("() => document.body.classList.contains('focus-mode')")
         context.close()
-        cases.append("触屏端沉浸模式维持隐藏工具栏的原有行为")
+        cases.append("触屏端沉浸写作：工具栏保留，可隐藏再展开，退出走同一入口")
         print("PASS", cases[-1], flush=True)
     finally:
         server and server.terminate()

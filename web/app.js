@@ -10,6 +10,7 @@ import { initSearch, isSearchAvailable, toggleSearchPanel } from './search.js';
 import { initEditorExtras } from './editor-extras.js';
 import { createImageViewer } from './image-viewer.js';
 import { APP_VERSION } from './version.js';
+import { iconSvg } from './icons.js';
 
 const $ = (id) => document.getElementById(id);
 const editor = $('editor');
@@ -18,6 +19,57 @@ const desktop = window.desktop;
 // 平台化快捷键文案：桌面端与 Windows/Linux 网页显 Ctrl，macOS 网页显 ⌘，Android 无物理键盘则不显示键帽。
 const accelKey = desktop ? 'Ctrl' : isAndroid ? '' : /mac|iphone|ipad|darwin/i.test(`${navigator.platform} ${navigator.userAgent}`) ? '⌘' : 'Ctrl';
 const STORAGE = desktop ? 'inkstone.desktop.draft.v03' : 'inkstone.draft.v03';
+// 2026-12-19（D7）：图标按钮与悬停/聚焦释义。
+// 图标来自 icons.js 的内联 SVG；提示统一走 data-tip（aria-label 与提示同源），不依赖原生 title。
+// 工具栏是 overflow-x:auto; overflow-y:hidden，按钮内 ::after 气泡会被裁掉，所以只用一个全局
+// fixed 的 #tooltip：鼠标悬停与键盘 :focus-visible 都能看到，且不改变按钮盒子尺寸。
+function setTip(el, tip, accessibleName = tip) {
+  el.dataset.tip = tip;
+  if (accessibleName !== null) el.setAttribute('aria-label', accessibleName);
+}
+function mountIcons(root = document) {
+  root.querySelectorAll('[data-icon]').forEach((el) => {
+    if (el.querySelector(':scope > .btn-icon')) return;
+    const markup = iconSvg(el.dataset.icon);
+    if (markup) el.insertAdjacentHTML('afterbegin', markup);
+  });
+}
+const tipEl = $('tooltip');
+let tipTarget = null;
+function showTip(el) {
+  const text = el?.dataset.tip;
+  if (!text) return;
+  tipTarget = el;
+  tipEl.textContent = text;
+  tipEl.hidden = false;
+  const rect = el.getBoundingClientRect();
+  const margin = 8;
+  const x = Math.max(margin, Math.min(rect.left + rect.width / 2 - tipEl.offsetWidth / 2, innerWidth - tipEl.offsetWidth - margin));
+  let y = rect.bottom + 6;
+  if (y + tipEl.offsetHeight > innerHeight - margin) y = Math.max(margin, rect.top - tipEl.offsetHeight - 6);
+  tipEl.style.left = `${Math.round(x)}px`;
+  tipEl.style.top = `${Math.round(y)}px`;
+}
+function hideTip() { tipTarget = null; tipEl.hidden = true; }
+mountIcons();
+document.addEventListener('pointerover', (event) => {
+  if (event.pointerType === 'touch') return;
+  const el = event.target.closest?.('[data-tip]');
+  if (el === tipTarget) return;
+  if (el) showTip(el); else hideTip();
+});
+document.addEventListener('pointerout', (event) => {
+  const from = event.target.closest?.('[data-tip]');
+  if (from && !from.contains(event.relatedTarget)) hideTip();
+});
+document.addEventListener('focusin', (event) => {
+  const el = event.target.closest?.('[data-tip]');
+  if (el && el.matches(':focus-visible')) showTip(el);
+});
+document.addEventListener('focusout', () => hideTip());
+document.addEventListener('pointerdown', hideTip, true);
+window.addEventListener('scroll', hideTip, true);
+window.addEventListener('resize', hideTip);
 let desktopReady = false;
 let desktopBusy = false;
 let desktopPath = null;
@@ -890,7 +942,7 @@ function updateUI() {
   $('dirty').textContent = value === savedText ? '' : '•';
   document.title = `${value === savedText ? '' : '● '}${filename} · 墨页`;
   if (desktop && desktopReady) desktop.syncState(desktopSnapshot());
-  if (desktop) $('rename').title = desktopPath || '另存为新名称';
+  if (desktop) setTip($('rename'), desktopPath || '另存为新名称', null);
   $('undo').disabled = !history.length;
   $('redo').disabled = !future.length;
   $('readtime').textContent = `约 ${Math.max(1, Math.ceil(value.replace(/\s/g, '').length / 400))} 分钟`;
@@ -1010,7 +1062,7 @@ function syncProposalDecorations() {
     else delete node.dataset.proposal;
   }
   const layer = ensureProposalLayer();
-  const hidden = sourceMode || document.body.classList.contains('immersive') || !anchors.length;
+  const hidden = sourceMode || document.body.classList.contains('toolbar-hidden') || !anchors.length;
   if (hidden) { layer.hidden = true; layer.replaceChildren(); return; }
   layer.hidden = false;
   const scroller = $('paper-scroll');
@@ -1894,13 +1946,37 @@ $('sidebar-toggle').onclick = () => {
     $('sidebar-toggle').setAttribute('aria-expanded', String(!hidden));
   }
 };
-$('help-toggle').onclick = () => { $('help').hidden = !$('help').hidden; $('help-toggle').setAttribute('aria-expanded', String(!$('help').hidden)); };
+// 2026-12-19（D5）：使用说明改为独立小窗（非模态），不再内嵌把正文下推。
+function closeHelp() {
+  if ($('help').hidden) return;
+  const hadFocus = $('help').contains(document.activeElement);
+  $('help').hidden = true;
+  $('help-toggle').setAttribute('aria-expanded', 'false');
+  if (hadFocus) moreToggle.focus({ preventScroll: true });
+}
+$('help-toggle').onclick = () => {
+  const open = $('help').hidden;
+  $('help').hidden = !open;
+  $('help-toggle').setAttribute('aria-expanded', String(open));
+  if (open) $('help-close').focus({ preventScroll: true });
+};
+$('help-close').onclick = closeHelp;
+// 安卓返回键：说明窗打开时先关它（Esc 同序）。放在 installMobileUI 之前注册，先于返回键分发器执行，
+// 关窗后截断事件，避免同一次返回又去退出沉浸写作。
+window.addEventListener('inkleaf-back', (event) => {
+  if ($('help').hidden) return;
+  event.preventDefault();
+  closeHelp();
+  event.stopImmediatePropagation();
+});
 $('source-toggle').onclick = () => {
   if (composing) return;
   const sel = selection() || beforeSelection || { a: 0, f: 0 };
   sourceMode = !sourceMode;
   source.hidden = !sourceMode; editor.hidden = sourceMode;
-  $('source-toggle').textContent = sourceMode ? '返回编辑' : '源文';
+  const sourceLabel = $('source-toggle').querySelector('.btn-label');
+  if (sourceLabel) sourceLabel.textContent = sourceMode ? '返回编辑' : '源文';
+  setTip($('source-toggle'), sourceMode ? '返回编辑视图' : '切换源码视图', sourceMode ? '返回编辑视图' : '切换源码视图');
   $('source-toggle').setAttribute('aria-pressed', String(sourceMode));
   if (sourceMode) { source.value = text(); resizeSource(); restore(sel); }
   else { activeId = null; sourceEditId = null; richSelect = null; render(sel); }
@@ -2416,54 +2492,59 @@ try { const theme = localStorage.getItem('inkstone.theme'); setTheme(theme ? the
 let outlinePinned = false;
 const sidebarEl = document.querySelector('.sidebar');
 const outlinePeek = $('outline-peek');
-// 沉浸态 = focus-mode 的严格子态（条目 18）：桌面专注模式保留工具栏与左缘大纲把手，
-// 沉浸态按需收起侧栏/工具栏、Esc 退出。与 focus-mode 合并而不是新增第二套模式——
-// 原型壳（.superpowers/prototypes/dual-view/shell.html）此前靠 !important 覆写
-// styles.css 才能分栏，接口化后它应改为消费这些入口。
+// 2026-12-19（D5）：focusMode 与 immersive 合并为单一「沉浸写作」。
+// 进入后保留工具栏与查找/说明小窗；工具栏末尾有「隐藏工具栏」按钮，收起后只剩正文与「展开」按钮。
+// toolbar-hidden 是 focus-mode 的子态；Esc 逐级退出：工具栏隐藏 → 展开工具栏 → 退出沉浸写作。
+function syncFocusControls() {
+  const focus = document.body.classList.contains('focus-mode');
+  const toolbarHidden = focus && document.body.classList.contains('toolbar-hidden');
+  $('focus-toggle').setAttribute('aria-pressed', String(focus));
+  $('hide-toolbar').hidden = !focus || toolbarHidden;
+  $('exit-focus').hidden = !toolbarHidden;
+  if (focus) {
+    $('sidebar-toggle').setAttribute('aria-expanded', 'false');
+  } else {
+    $('sidebar-toggle').setAttribute('aria-expanded', String(!matchMedia(compactViewport).matches && !document.body.classList.contains('no-sidebar')));
+  }
+}
 function focusMode(on) {
   document.body.classList.toggle('focus-mode', on);
-  // 退出 focus-mode 时清理 immersive 子态：桌面 F8/「视图→专注」等只切 focus-mode 的
-  // 入口不能让 immersive 类残留（按钮 aria-pressed 与可见状态不一致，复审 M3）。
-  if (!on) document.body.classList.remove('immersive');
-  $('immersive-toggle').setAttribute('aria-pressed', String(document.body.classList.contains('immersive')));
-  $('exit-focus').hidden = !on && !document.body.classList.contains('immersive');
-  $('focus-toggle').setAttribute('aria-pressed', String(on));
+  if (!on) document.body.classList.remove('toolbar-hidden');
   outlinePinned = false;
   document.body.classList.remove('outline-peek', 'outline-pinned');
   outlinePeek.setAttribute('aria-pressed', 'false');
   if (on) {
     document.body.classList.remove('mobile-outline');
-    $('sidebar-toggle').setAttribute('aria-expanded', 'false');
-    $('find-panel').hidden = true; $('help').hidden = true;
-    $('find-toggle').setAttribute('aria-expanded', 'false'); $('help-toggle').setAttribute('aria-expanded', 'false');
-  } else {
-    $('sidebar-toggle').setAttribute('aria-expanded', String(!matchMedia(compactViewport).matches && !document.body.classList.contains('no-sidebar')));
+    closeFind();
+    closeHelp();
   }
+  syncFocusControls();
   // Keyboard activation must not leave focus on a now-hidden control.
   // Pointer activation retains the live editing selection and IME untouched.
-  if (document.activeElement === $(on ? 'focus-toggle' : 'exit-focus')) {
+  const active = document.activeElement;
+  if (active === $('focus-toggle') || active === $('exit-focus') || active === $('hide-toolbar')) {
     (sourceMode ? source : editor).focus({ preventScroll: true });
   }
 }
-// 严格沉浸态：sidebars/toolbar 收起，Esc 退出；只在 focus-mode 之上叠加，不改焦点态语义。
-function immersive(on) {
+// 沉浸写作的子态：隐藏工具栏（只剩正文）。
+function hideToolbar(on) {
   if (on && !document.body.classList.contains('focus-mode')) focusMode(true);
-  document.body.classList.toggle('immersive', on);
-  $('immersive-toggle').setAttribute('aria-pressed', String(on));
-  $('exit-focus').hidden = !on;
-  if (on) {
-    $('sidebar-toggle').setAttribute('aria-expanded', 'false');
-    $('find-panel').hidden = true; $('help').hidden = true;
-  } else if (document.body.classList.contains('focus-mode')) {
-    $('sidebar-toggle').setAttribute('aria-expanded', String(!matchMedia(compactViewport).matches && !document.body.classList.contains('no-sidebar')));
-  }
-  if (document.activeElement === $('immersive-toggle') && on) {
-    (sourceMode ? source : editor).focus({ preventScroll: true });
-  }
+  // 先记下当前焦点：一旦加上 toolbar-hidden，被隐藏的 #hide-toolbar 会立即失焦，
+  // 之后再读 activeElement 已经掉到 body，焦点就还不回编辑区了。
+  const active = document.activeElement;
+  document.body.classList.toggle('toolbar-hidden', on);
+  if (on) { closeFind(); closeHelp(); }
+  syncFocusControls();
+  if (active === $('hide-toolbar') || active === $('exit-focus')) (sourceMode ? source : editor).focus({ preventScroll: true });
 }
 $('focus-toggle').onclick = () => focusMode(!document.body.classList.contains('focus-mode'));
-$('immersive-toggle').onclick = () => immersive(!document.body.classList.contains('immersive'));
-$('exit-focus').onclick = () => { immersive(false); focusMode(false); };
+$('hide-toolbar').onclick = () => hideToolbar(true);
+// 安卓返回键在 focus-mode 里会点 #exit-focus（mobile.js）：按 Esc 同序逐级退——
+// 工具栏隐藏时先展开工具栏，工具栏已展开时才退出沉浸写作。
+$('exit-focus').onclick = () => {
+  if (document.body.classList.contains('toolbar-hidden')) hideToolbar(false);
+  else focusMode(false);
+};
 $('syntax-toggle').onclick = () => { if (!composing) $('syntax-dialog').showModal(); };
 // 工具栏「⋯」：视图 / 导出 / 帮助 / Agent 收进菜单。规则是「工具栏只放改文字的动作，
 // 改视图和改环境的动作进菜单」（评审 2026-12-03）——否则 19 个格式按钮之外还要再挂
@@ -2643,8 +2724,9 @@ const applyFormatTier = (tier) => {
       button.setAttribute('role', 'menuitem');
       const label = document.createElement('span');
       label.className = 'format-menu-label';
-      label.textContent = FORMAT_LABELS[button.dataset.command] || button.title || button.dataset.command;
-      // 「表格」「公式」「HTML」这类按钮本身就是词，别再拼一遍读成「表格 表格」。
+      // 2026-12-19（D7）：图标按钮自带 .btn-label（与 FORMAT_LABELS 同文案），进菜单后由 CSS 显示文字标签；
+      // 这里只在缺少同名标签时补一个 .format-menu-label，避免菜单里出现「图标无字」。
+      label.textContent = FORMAT_LABELS[button.dataset.command] || button.dataset.tip || button.dataset.command;
       if (button.textContent.trim() !== label.textContent) button.append(label);
       formatMenu.append(button);
     }
@@ -2889,8 +2971,11 @@ function openFind() {
   $('find-input').focus(); $('find-input').select();
 }
 function closeFind() {
+  if ($('find-panel').hidden) return;
+  const hadFocus = $('find-panel').contains(document.activeElement);
   $('find-panel').hidden = true;
   $('find-toggle').setAttribute('aria-expanded', 'false');
+  if (hadFocus) (sourceMode ? source : editor).focus({ preventScroll: true });
 }
 $('find-toggle').onclick = () => $('find-panel').hidden ? openFind() : closeFind();
 $('find-close').onclick = closeFind;
@@ -2931,14 +3016,15 @@ $('replace-all').onclick = () => {
 document.addEventListener('keydown', (event) => {
   if (event.key !== 'Escape' || event.isComposing) return;
   if (document.querySelector('dialog[open]')) return; // the dialog closes itself
-  if (!$('find-panel').hidden) { closeFind(); event.preventDefault(); }
+  if (!$('find-panel').hidden) { closeFind(); event.preventDefault(); return; }
+  if (!$('help').hidden) { closeHelp(); event.preventDefault(); return; }
   // 抽屉全屏面板：Esc 走面板自己的关闭键返回文档（与安卓返回键同一条路径，不另写开关）。
   const agentPanel = document.getElementById('ai-panel');
   const agentDrawerOpen = !!agentPanel && !agentPanel.hidden && agentPanel.getClientRects().length > 0 && document.body.dataset.dock === 'drawer';
   if (agentDrawerOpen) { document.querySelector('#ai-panel .ai-panel-close')?.click(); event.preventDefault(); return; }
-  // 沉浸态 Esc 退出（条目 18）：子态退父态——只退 immersive，focus-mode 保留。
-  if (document.body.classList.contains('immersive')) { immersive(false); event.preventDefault(); return; }
-  focusMode(false);
+  // 沉浸写作 Esc 逐级退出（2026-12-19 D5）：工具栏隐藏 → 先展开工具栏；工具栏展开 → 退出沉浸写作。
+  if (document.body.classList.contains('toolbar-hidden')) { hideToolbar(false); event.preventDefault(); return; }
+  if (document.body.classList.contains('focus-mode')) { focusMode(false); event.preventDefault(); return; }
   document.body.classList.remove('mobile-outline');
   // 窄桌面大纲抽屉：Esc 先关抽屉，再退到父态。
   if (document.body.classList.contains('outline-drawer')) {
@@ -3257,19 +3343,25 @@ window.inkstone.getPath = () => desktopPath || '';
 window.inkstone.getFolderRoot = () => folderState.activeFolder || '';
 // 版本号只读 APP_VERSION（package.json 的镜像，tests/version.test.cjs 锁住一致性）。
 // 界面文案里不再各处写死 v0.10——评审时同一屏出现过四个互相矛盾的版本号。
-document.querySelector('.edition').innerHTML = `${desktop ? 'WINDOWS DESKTOP' : 'WEB PREVIEW'} <span>${APP_VERSION}</span>`;
 document.querySelector('.mvp').textContent = desktop ? `Windows v${APP_VERSION}` : `预览 v${APP_VERSION}`;
 // 按平台渲染快捷键键帽与按钮提示：mac 用 ⌘，其余用 Ctrl；Android 无键盘，去掉键帽与提示里的修饰键。
+// D7 后提示走 data-tip（aria-label 同源），原生 title 仅剩编辑器内等非壳层控件，两者一并替换。
+const swapAccel = (text) => (accelKey
+  ? text.replace(/Ctrl\/⌘/g, accelKey)
+  : text.replace(/（Ctrl\/⌘[^）]*）/g, '').replace(/Ctrl\/⌘\s*/g, ''));
 if (accelKey) {
   document.querySelectorAll('kbd').forEach((k) => {
     const m = /^(?:⌘|Ctrl)\s+(.+)$/.exec(k.textContent.trim());
     if (m) k.textContent = `${accelKey} ${m[1]}`;
   });
-  document.querySelectorAll('[title]').forEach((el) => { el.title = el.title.replace(/Ctrl\/⌘/g, accelKey); });
 } else {
   document.querySelectorAll('kbd').forEach((k) => k.remove());
-  document.querySelectorAll('[title]').forEach((el) => { el.title = el.title.replace(/Ctrl\/⌘\s*/g, '').trim(); });
 }
+document.querySelectorAll('[title]').forEach((el) => { el.title = swapAccel(el.title).trim(); });
+document.querySelectorAll('[data-tip]').forEach((el) => {
+  el.dataset.tip = swapAccel(el.dataset.tip);
+  if (el.hasAttribute('aria-label')) el.setAttribute('aria-label', swapAccel(el.getAttribute('aria-label')));
+});
 // 文件夹 / 工作区页签只在桌面版有桥接能力；Web 与 Android 不展示只剩 toast 的空入口（评审 P2-3）。
 if (!desktop) {
   $('panel-folders').hidden = true;
@@ -3282,12 +3374,10 @@ if (desktop) {
   // 头部去重：新建 / 打开 / 保存在原生「文件」菜单已有一份，顶栏不再重复摆放（评审 P1-3）。
   // 仍可达：文件菜单 新建 / 打开 / 保存 / 另存为，快捷键 Ctrl+N / Ctrl+O / Ctrl+S / Ctrl+Shift+S。
   document.querySelector('.file-actions').hidden = true;
-  $('open').innerHTML = '打开 <kbd>Ctrl O</kbd>';
-  $('save').innerHTML = '保存 <kbd>Ctrl S</kbd>';
-  $('save').title = '保存到原文件 Ctrl+S；另存为 Ctrl+Shift+S';
-  $('rename').title = '另存为新名称';
+  setTip($('save'), '保存到原文件（Ctrl+S）；另存为（Ctrl+Shift+S）');
+  setTip($('rename'), '另存为新名称', null);
   $('dirty').setAttribute('aria-label', '尚未保存的修改');
-  $('help').innerHTML = '<strong>墨页 Windows · 文字留在你的电脑。</strong> Ctrl+N 新建，Ctrl+O 打开，Ctrl+S 保存到原文件，Ctrl+Shift+S 另存为；Ctrl+F 查找，Ctrl+H 替换，Ctrl+B / I 格式，Ctrl+K 链接，Ctrl+Z 撤销，Ctrl+Y / Ctrl+Shift+Z 重做；Ctrl+/ 源码视图，F8 专注，F11 全屏，Esc 退出专注。<br><small>支持表格与对齐、分割线、多级列表、任务、安全 HTML、转义字符与本地 KaTeX 数学排版。代码块支持离线语法高亮；Setext 标题、缩进代码块与裸 URL 也可用。脚注 [^标签] 与链接引用 [文字][标签] 可用，定义写在顶层行；点击角标跳到定义。点击复杂块编辑原文，离开后预览；Tab / Shift+Tab 缩进列表或移动表格单元格。Ctrl+点击链接在系统浏览器打开。截图可直接粘贴或拖入编辑器，一次可粘贴多张，自动保存为文档目录内的图片文件并插入相对路径（png / jpg / gif / webp 等常见格式，单张不超过 5 MB）。图片 ![说明](相对路径) 显示为占位卡片，保存文档后可读取同目录图片；网络图片（仅 https）点击后加载。「文件」菜单的「导出 HTML」生成离线单文件，内嵌公式与图片（未加载的本地图片在导出时自动读取嵌入）；「导出 PDF」用同一离线管线生成打印版式 PDF，导出中状态栏提示进度，完成后提示完整保存路径。纯离线，无云端上传；恢复草稿不代替保存文件。打开 UTF-8 / UTF-8 BOM 的 .md / .markdown / .txt（不超过 10 MB）；保留原换行方式。GBK 等编码请先转为 UTF-8。支持 Windows 10/11 64 位；真实中文输入法仍需设备验证。非完整 CommonMark。<span>开源组件许可见安装目录 THIRD-PARTY-NOTICES.txt。</span></small>';
+  $('help-body').innerHTML = '<p>Ctrl+N 新建，Ctrl+O 打开，Ctrl+S 保存到原文件，Ctrl+Shift+S 另存为；Ctrl+F 定位查找，Ctrl+H 定位替换，Ctrl+B / I 设置格式，Ctrl+K 插入链接，Ctrl+Z 撤销，Ctrl+Y / Ctrl+Shift+Z 重做；Ctrl+/ 源码视图，F8 进入或退出沉浸写作，F11 全屏，Esc 逐级退出工具栏隐藏与沉浸写作。</p><p>表格与对齐、分割线、多级列表、任务清单、安全 HTML、转义字符与本地 KaTeX 数学排版；代码块支持离线语法高亮，Setext 标题、缩进代码块与裸 URL 可用。脚注 [^标签] 与链接引用 [文字][标签] 可用，定义写在顶层行；点击角标跳到定义。表格、代码块、公式与 HTML 点击保持预览，双击块体或点「编辑原文」按钮进入原文编辑，Esc 或点击块外返回预览；Tab / Shift+Tab 缩进列表或移动表格单元格。Ctrl+点击链接在系统浏览器打开。</p><p class="help-small"><small>截图可直接粘贴或拖入编辑器，一次可粘贴多张，自动保存为文档目录内的图片文件并插入相对路径（png / jpg / gif / webp 等常见格式，单张不超过 5 MB）。图片 ![说明](相对路径) 显示为占位卡片，保存文档后可读取同目录图片；网络图片（仅 https）点击后加载。「文件」菜单的「导出 HTML」生成离线单文件，内嵌公式与图片（未加载的本地图片在导出时自动读取嵌入）；「导出 PDF」用同一离线管线生成打印版式 PDF，导出中状态栏提示进度，完成后提示完整保存路径。纯离线，无云端上传；恢复草稿不代替保存文件。打开 UTF-8 / UTF-8 BOM 的 .md / .markdown / .txt（不超过 10 MB）；保留原换行方式。GBK 等编码请先转为 UTF-8。支持 Windows 10/11 64 位；真实中文输入法仍需设备验证。非完整 CommonMark。开源组件许可见安装目录 THIRD-PARTY-NOTICES.txt。</small></p>';
   desktop.onCommand(nativeCommand);
   await runDesktop('restore');
   desktopReady = true;
@@ -3324,6 +3414,13 @@ window.inkstoneRunDesktop = (action, params) => runDesktop(action, params);
 
 // 基础功能模块（k2）：代码块复制 / 设置面板 / 阅读模式 / 拼写检查 / Ctrl+P 快速切换。
 initEditorExtras();
+// D7：editor-extras.js 动态挂到顶栏的「设置 / 阅读」仍带原生 title。该模块不在本 WP 文件面内，
+// 这里就地迁移成 data-tip + aria-label，纳入同一套悬停/聚焦提示，不再依赖原生 title。
+document.querySelectorAll('.topbar [title]').forEach((el) => {
+  const tip = el.title;
+  el.removeAttribute('title');
+  setTip(el, tip, el.getAttribute('aria-label') || el.textContent.trim() || tip);
+});
 
 // --- Folder panel: read-only import of a local folder (desktop only). ---
 // Every filesystem operation goes through desktop.perform's allowlist; the renderer
@@ -3403,7 +3500,7 @@ function renderWorkspace(workspace, token = workspaceRenderToken) {
   // 明确说明索引只在本机内存里，让用户知道文档内容没有被上传。
   if (summary) {
     summary.textContent = `${workspace.totalDocs} 篇文档 · ${workspace.linkCount} 条链接 · ${workspace.brokenCount} 条死链`;
-    summary.title = `索引只在内存中，不写入磁盘。文件夹：${(workspace.roots || []).join('、')}`;
+    summary.dataset.tip = `索引只在内存中，不写入磁盘。文件夹：${(workspace.roots || []).join('、')}`;
   }
 
   // 当前文档的反向链接：异步取，不阻塞面板其它部分。
@@ -3486,13 +3583,14 @@ function renderChips() {
     name.type = 'button';
     name.className = `chip-name${folder.path === folderState.activeFolder ? ' active' : ''}`;
     name.textContent = folderLabel(folder.path);
-    name.title = folder.path;
+    setTip(name, folder.path, null);
     name.onclick = () => setActiveFolder(folder.path);
     const remove = document.createElement('button');
     remove.type = 'button';
     remove.className = 'chip-remove';
-    remove.textContent = '×';
-    remove.title = '移除文件夹视图（不删除磁盘内容）';
+    // 破坏性操作保留文字（D7）：图标不足以区分「移除这个视图」与「删掉这个文件夹」。
+    remove.textContent = '移除';
+    setTip(remove, '移除文件夹视图（不删除磁盘内容）');
     remove.onclick = () => removeFolder(folder.path);
     chip.append(name, remove);
     wrap.append(chip);
@@ -3502,6 +3600,23 @@ function renderChips() {
   $('folder-new').disabled = !has;
   $('folder-filter').hidden = !has;
   $('folder-empty').hidden = !!folderState.folders.length;
+}
+// 2026-12-19（D5）：文件夹面板改为可折叠树。折叠状态记在本机 localStorage（界面偏好，
+// 不是持久化 schema）：按「文件夹绝对路径 → 已折叠的相对目录路径」存；过滤搜索时临时强制展开命中路径。
+const FOLDER_COLLAPSED_KEY = 'inkstone.folderCollapsed';
+function loadFolderCollapsed() {
+  try {
+    const parsed = JSON.parse(localStorage.getItem(FOLDER_COLLAPSED_KEY) || '{}');
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {};
+  } catch { return {}; }
+}
+const folderCollapsed = loadFolderCollapsed();
+const isDirCollapsed = (folder, relPath) => Array.isArray(folderCollapsed[folder]) && folderCollapsed[folder].includes(relPath);
+function setDirCollapsed(folder, relPath, collapsed) {
+  const next = new Set(Array.isArray(folderCollapsed[folder]) ? folderCollapsed[folder] : []);
+  if (collapsed) next.add(relPath); else next.delete(relPath);
+  folderCollapsed[folder] = [...next];
+  try { localStorage.setItem(FOLDER_COLLAPSED_KEY, JSON.stringify(folderCollapsed)); } catch { /* 隐私模式写不进就只在本次会话内记住 */ }
 }
 function treeHint(message) { const p = document.createElement('p'); p.className = 'folder-hint'; p.textContent = message; return p; }
 function renderTree() {
@@ -3518,38 +3633,72 @@ function renderTree() {
   const activeRel = activeFolderRel();
   const matches = (doc) => !query || doc.name.toLowerCase().includes(query);
   const subtreeHasMatch = (node) => node.docs.some(matches) || node.dirs.some(subtreeHasMatch);
-  const renderDir = (node, depth) => {
+  const renderDoc = (d, depth, parent) => {
+    const row = document.createElement('div');
+    row.className = 'folder-doc';
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `doc-name${d.path === activeRel ? ' active' : ''}`;
+    btn.textContent = d.name;
+    setTip(btn, d.path, null);
+    btn.style.paddingLeft = `${8 + depth * 12}px`;
+    btn.onclick = () => runDesktop('folderOpen', { folder: folderState.activeFolder, path: d.path });
+    const ren = document.createElement('button');
+    ren.type = 'button';
+    ren.className = 'doc-rename';
+    ren.innerHTML = iconSvg('pencil');
+    setTip(ren, '重命名', `重命名 ${d.name}`);
+    ren.onclick = () => promptFolderName('rename', d.path, d.name);
+    row.append(btn, ren);
+    parent.append(row);
+  };
+  const renderDir = (node, depth, parent) => {
     const docs = node.docs.filter(matches);
-    if (docs.length && node.path) {
+    const isRoot = !node.path;
+    const childDirs = node.dirs.filter((child) => !query || subtreeHasMatch(child));
+    // 空目录不占行（与旧行为一致）；过滤时只保留命中路径上的目录。
+    if (!isRoot && !docs.length && !childDirs.length) return;
+    if (!isRoot) {
+      const collapsed = !query && isDirCollapsed(folderState.activeFolder, node.path);
+      const group = document.createElement('div');
+      group.className = 'folder-dir-group';
       const dir = document.createElement('div');
       dir.className = 'folder-dir';
-      dir.textContent = node.name;
-      dir.style.paddingLeft = `${8 + depth * 12}px`;
-      treeEl.append(dir);
+      dir.dataset.path = node.path;
+      dir.style.paddingLeft = `${4 + depth * 12}px`;
+      const toggle = document.createElement('button');
+      toggle.type = 'button';
+      toggle.className = 'folder-dir-toggle';
+      toggle.innerHTML = iconSvg(collapsed ? 'chevron-right' : 'chevron-down');
+      toggle.setAttribute('aria-expanded', String(!collapsed));
+      setTip(toggle, `${collapsed ? '展开' : '折叠'}目录 ${node.name}`);
+      const label = document.createElement('span');
+      label.className = 'folder-dir-name';
+      label.textContent = node.name;
+      toggle.onclick = () => {
+        setDirCollapsed(folderState.activeFolder, node.path, !isDirCollapsed(folderState.activeFolder, node.path));
+        renderTree();
+        // 重绘后把焦点还给同一目录的折叠按钮，键盘可以连续展开/折叠。
+        const again = [...treeEl.querySelectorAll('.folder-dir')]
+          .find((row) => row.dataset.path === node.path)
+          ?.querySelector('.folder-dir-toggle');
+        again?.focus({ preventScroll: true });
+      };
+      dir.append(toggle, label);
+      // 子项始终在 DOM 里（折叠只隐藏容器）：aria-expanded 与可见性一致，读屏/测试按结构可查。
+      const children = document.createElement('div');
+      children.className = 'folder-children';
+      children.hidden = collapsed;
+      group.append(dir, children);
+      parent.append(group);
+      for (const d of docs) renderDoc(d, depth + 1, children);
+      for (const child of childDirs) renderDir(child, depth + 1, children);
+      return;
     }
-    for (const d of docs) {
-      const row = document.createElement('div');
-      row.className = 'folder-doc';
-      const btn = document.createElement('button');
-      btn.type = 'button';
-      btn.className = `doc-name${d.path === activeRel ? ' active' : ''}`;
-      btn.textContent = d.name;
-      btn.title = d.path;
-      btn.style.paddingLeft = `${8 + depth * 12}px`;
-      btn.onclick = () => runDesktop('folderOpen', { folder: folderState.activeFolder, path: d.path });
-      const ren = document.createElement('button');
-      ren.type = 'button';
-      ren.className = 'doc-rename';
-      ren.textContent = '✎';
-      ren.title = '重命名';
-      ren.setAttribute('aria-label', `重命名 ${d.name}`);
-      ren.onclick = () => promptFolderName('rename', d.path, d.name);
-      row.append(btn, ren);
-      treeEl.append(row);
-    }
-    for (const child of node.dirs) if (!query || subtreeHasMatch(child)) renderDir(child, node.path ? depth + 1 : 0);
+    for (const d of docs) renderDoc(d, 0, parent);
+    for (const child of childDirs) renderDir(child, 0, parent);
   };
-  renderDir(scan.tree, 0);
+  renderDir(scan.tree, 0, treeEl);
   if (!treeEl.children.length) treeEl.append(treeHint(query ? '没有匹配的文档。' : '文件夹里没有可查看的 Markdown 文档。'));
   if (scan.excluded.length) {
     excludedWrap.hidden = false;
@@ -3718,5 +3867,8 @@ document.addEventListener('click', (event) => {
 syncModeSwitch(getViewMode());
 if (isAndroid) {
   document.querySelector('#name-dialog p').textContent = '名称用于导出新文件，不会覆盖导入的原文件。';
-  $('help').innerHTML = '<strong>墨页 Android · 文字留在此设备。</strong> 点按段落编辑，横向滑动工具栏使用格式；点左上角「墨」打开大纲。导入 UTF-8 的 .md / .markdown / .txt（不超过 2 MB），导出通过系统文件选择器保存新文件，不覆盖导入原件；工具栏「导出 HTML」生成离线单文件。<br><small>草稿自动保存在应用内，切到后台时立即保留；清除应用数据或卸载会删除草稿，请定期导出。中文输入法选词期间不重排编辑区，完成选词后可格式化、导入导出。真实设备的不同输入法仍需验证。截图粘贴会以 data URL 内嵌进文档（单张不超过 2 MB）；网络图片（仅 https）点击后加载。内容不上传云端。<a href="vendor/licenses.txt" target="_blank" rel="noopener">开源组件许可</a></small>';
+  $('help-body').innerHTML = '<p>点按左上角「墨」打开大纲；工具栏里可切换源码、查找替换与导出。导入 UTF-8 的 .md / .markdown / .txt（不超过 2 MB）；导出通过系统文件选择器保存新文件，不覆盖导入原件；「⋯ → 导出 HTML」生成离线单文件。</p><p class="help-small"><small>草稿自动保存在应用内，切到后台时立即保留；清除应用数据或卸载会删除草稿，请定期导出。中文输入法选词期间不重排编辑区，完成选词后可格式化、导入导出。真实设备的不同输入法仍需验证。截图粘贴会以 data URL 内嵌进文档（单张不超过 2 MB）；网络图片（仅 https）点击后加载。内容不上传云端。<a href="vendor/licenses.txt" target="_blank" rel="noopener">开源组件许可</a></small></p>';
+  // mobile.js 把顶栏按钮换成 Android 文案（textContent 会替换掉图标与标签），提示同步成同一说法。
+  setTip($('save'), '导出 .md', '导出 .md');
+  setTip($('open'), '导入 Markdown 文件', '导入 Markdown 文件');
 }

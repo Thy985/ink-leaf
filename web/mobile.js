@@ -77,7 +77,6 @@ export function installMobileUI() {
     document.body.classList.add('android');
     document.getElementById('save').textContent = '导出 .md';
     document.getElementById('open').textContent = '导入';
-    document.querySelector('.edition').textContent = 'ANDROID · 本地离线';
     document.querySelector('.mvp').textContent = 'Android 适配预览';
   }
 }

@@ -60,8 +60,11 @@ GEOMETRY = """() => {
   return {
     paper: rect(q('.paper-scroll')), toolbar: rect(q('.toolbar')),
     find: rect(q('#find-panel')), help: rect(q('#help')),
+    findPosition: getComputedStyle(q('#find-panel')).position,
+    helpPosition: getComputedStyle(q('#help')).position,
     moreToggleHit: hit(document.getElementById('more-toggle')),
     findCloseHit: hit(document.getElementById('find-close')),
+    helpCloseHit: hit(document.getElementById('help-close')),
   };
 }"""
 
@@ -290,21 +293,27 @@ with sync_playwright() as playwright:
         resize(page, 1440, "docked")
         cases.append("V2e 复审 N4：判定用实测侧栏宽，206px 档边界 1143 floating / 1144 docked")
 
-        # V3a — strict immersion hides the panel without changing the placement,
-        # leaves no empty strip, and Esc restores the panel where it was.
+        # V3a — 2026-12-19（D5）：单一「沉浸写作」进入时保留面板；「隐藏工具栏」子态隐藏面板、
+        # 不留空条；Esc 逐级：先展开工具栏（面板按原位置恢复、仍在沉浸写作），再按 Esc 退出沉浸写作。
         resize(page, 1440, "docked")
-        page.locator("#more-toggle").click()
-        page.locator("#immersive-toggle").click()
+        page.locator("#focus-toggle").click()
+        page.wait_for_timeout(120)
+        assert state(page)["panelVisible"], "沉浸写作进入时面板保留"
+        page.locator("#hide-toolbar").click()
+        page.wait_for_timeout(120)
         s = state(page)
         assert s["agent"] == "right" and not s["panelVisible"], s
         assert s["padRight"] == "0px" and abs(s["main"]["right"] - s["viewport"]) <= 1, s
         page.locator("#editor").click(position={"x": 5, "y": 5})
         page.keyboard.press("Escape")
+        page.wait_for_timeout(150)
         s = state(page)
         assert s["panelVisible"] and s["padRight"] == "340px" and s["main"]["right"] <= s["panel"]["left"] + 1, s
-        # Desktop focus-mode keeps the toolbar and hides #exit-focus; leave via the toggle.
-        page.evaluate("() => document.getElementById('focus-toggle').click()")
-        cases.append("V3a 严格沉浸隐藏面板且不留空条，Esc 后按原位置恢复")
+        assert page.evaluate("() => document.body.classList.contains('focus-mode') && !document.body.classList.contains('toolbar-hidden')")
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(150)
+        assert not page.evaluate("() => document.body.classList.contains('focus-mode')")
+        cases.append("V3a 隐藏工具栏时面板隐藏且不留空条，Esc 逐级展开并退出，面板按原位置恢复")
 
         # V3b — switching documents never touches the placement.
         ink_load(page, "文档甲第一段\n\n文档甲第二段\n", name=DOC_A)
@@ -349,22 +358,25 @@ with sync_playwright() as playwright:
         assert handled is False
         cases.append("V5 返回键先关抽屉态面板；工具栏不再挂三态控件副本")
 
-        # V5b — strict immersion hides the drawer panel (CSS only, placement
-        # unchanged). Back must then leave immersion, not be eaten by a panel
-        # the user cannot see (review M3).
+        # V5b — 隐藏工具栏子态用 CSS 隐藏抽屉面板（状态位不变）。返回键在沉浸写作里走 #exit-focus：
+        # 第一次按先展开工具栏（面板随之可见），不被不可见的面板截走；再退出沉浸由同一入口完成。
         # At a non-compact drawer width there is a visible entry again (「⋯ → AI 面板」).
         resize(page, 800, "drawer")
         click_switch(page, "right")
-        page.evaluate("() => document.getElementById('immersive-toggle').click()")
+        page.evaluate("() => document.getElementById('focus-toggle').click()")
+        assert state(page)["panelVisible"] is True, "沉浸写作进入时保留抽屉面板"
+        page.evaluate("() => document.getElementById('hide-toolbar').click()")
         assert state(page)["panelVisible"] is False and not state(page)["panelHidden"]
         handled = page.evaluate("() => { const e = new Event('inkleaf-back', { cancelable: true }); window.dispatchEvent(e); return e.defaultPrevented; }")
+        after = page.evaluate("() => ({ focus: document.body.classList.contains('focus-mode'), hiddenToolbar: document.body.classList.contains('toolbar-hidden'), panelHidden: document.getElementById('ai-panel').hidden })")
+        assert handled is True and after == {"focus": True, "hiddenToolbar": False, "panelHidden": False}, (handled, after)
+        page.evaluate("() => document.getElementById('focus-toggle').click()")
         after = page.evaluate("() => ({ focus: document.body.classList.contains('focus-mode'), panelHidden: document.getElementById('ai-panel').hidden })")
-        assert handled is True and after == {"focus": False, "panelHidden": False}, (handled, after)
-        cases.append("V5b 严格沉浸下返回键退出沉浸，不被不可见的抽屉面板截走")
+        assert after == {"focus": False, "panelHidden": False}, after
+        cases.append("V5b 隐藏工具栏下返回键先展开工具栏（面板隐藏不截走返回键），再退出沉浸写作")
 
-        # V6 — 条目 25：悬浮态面板从正文滚动区顶边开始，工具栏 / 查找条 / 帮助条都不被盖住。
-        # 基线（1100 悬浮、侧栏 206）：面板 top 74 与工具栏 74–142 整段重叠，「⋯」与查找条关闭按钮
-        # 的命中测试为 false，Playwright 的真实点击会被面板拦截。
+        # V6 — 条目 25 + D5：悬浮态面板从正文滚动区顶边开始，工具栏不被盖；
+        # 查找与使用说明改为独立浮窗（position:fixed）叠在面板之上，不再把正文下推，关闭按钮命中可达。
         resize(page, 1100, "floating")
         click_switch(page, "right")
         page.wait_for_timeout(150)
@@ -374,34 +386,38 @@ with sync_playwright() as playwright:
         assert abs(s["panel"]["top"] - g["paper"]["top"]) <= 1, (s["panel"], g["paper"])
         assert s["panel"]["top"] >= g["toolbar"]["bottom"] - 1, (s["panel"], g["toolbar"])
         assert g["moreToggleHit"] is True, g
+        paper_before = g["paper"]
         # 面板变矮后，入口控件仍要在可视区内（否则「关掉面板」这条路就断了）。
         assert page.locator('#ai-panel .agent-switch [data-agent-value="hidden"]').is_visible()
-        # 查找条打开：正文顶边下移，面板跟着下移，关闭按钮可达。
+        # 查找浮窗打开：正文顶边不动（不再内嵌下推），面板 top 仍贴正文顶边，关闭按钮可命中。
         page.evaluate("() => document.getElementById('find-toggle').click()")
         page.wait_for_timeout(250)
         g = page.evaluate(GEOMETRY)
-        assert g["find"]["height"] > 0, g
+        assert g["find"]["height"] > 0 and g["find"]["width"] > 0, g
+        assert g["findPosition"] == "fixed", g
+        assert g["paper"] == paper_before, (paper_before, g["paper"])
         s = state(page)
         assert abs(s["panel"]["top"] - g["paper"]["top"]) <= 1, (s["panel"], g["paper"])
-        assert s["panel"]["top"] >= g["find"]["bottom"] - 1, (s["panel"], g["find"])
         assert g["findCloseHit"] is True, g
         page.evaluate("() => document.getElementById('find-close').click()")
         page.wait_for_timeout(200)
-        # 帮助条打开：同理，整条不被盖。
+        # 帮助浮窗打开：同理，固定叠放不下推正文，关闭按钮可达。
         page.evaluate("() => { document.getElementById('more-toggle').click(); document.getElementById('help-toggle').click(); }")
         page.wait_for_timeout(250)
         g = page.evaluate(GEOMETRY)
-        assert g["help"]["height"] > 0, g
+        assert g["help"]["height"] > 0 and g["help"]["width"] > 0, g
+        assert g["helpPosition"] == "fixed", g
+        assert g["paper"] == paper_before, (paper_before, g["paper"])
         s = state(page)
         assert abs(s["panel"]["top"] - g["paper"]["top"]) <= 1, (s["panel"], g["paper"])
-        assert s["panel"]["top"] >= g["help"]["bottom"] - 1, (s["panel"], g["help"])
-        page.evaluate("() => document.getElementById('help-toggle').click()")
+        assert g["helpCloseHit"] is True, g
+        page.evaluate("() => document.getElementById('help-close').click()")
         page.wait_for_timeout(200)
         # docked 不受影响：面板仍从顶栏顶端开始、占满整高。
         resize(page, 1440, "docked")
         s = state(page)
         assert s["panel"]["top"] <= 1 and abs(s["panel"]["bottom"] - 900) <= 1, s
-        cases.append("V6 条目 25：悬浮态面板从正文滚动区顶边开始，工具栏/查找条/帮助条均可达")
+        cases.append("V6 条目 25 + D5：悬浮态面板从正文滚动区顶边开始；查找/说明为固定浮窗不下推正文且关闭可达")
 
         assert not errors, errors
     finally:
