@@ -149,10 +149,13 @@ html[data-theme="dark"] #editor .footnote-def,html[data-theme="dark"] #editor .l
 #editor .ink-image-ready img{max-width:100%;height:auto;display:block;border-radius:4px;border:1px solid var(--line)}
 /* 放大查看入口：只在图片已就绪时出现，悬停或键盘聚焦时显形；触屏没有悬停，常显。 */
 #editor .ink-image-ready{position:relative}
-#editor .ink-image .ink-image-zoom{position:absolute;top:8px;right:8px;font-family:inherit;font-size:11.5px;border:1px solid var(--accent);color:var(--accent);background:var(--paper);padding:3px 10px;border-radius:5px;opacity:0;transition:opacity .15s}
-#editor .ink-image-ready:hover .ink-image-zoom,#editor .ink-image-ready:focus-within .ink-image-zoom{opacity:1}
-#editor .ink-image .ink-image-zoom:hover{background:var(--accent);color:var(--paper)}
-@media (hover:none){#editor .ink-image .ink-image-zoom{opacity:1}}
+#editor .ink-image-actions{position:absolute;top:8px;right:8px;display:flex;gap:6px;opacity:0;transition:opacity .15s}
+#editor .ink-image-ready:hover .ink-image-actions,#editor .ink-image-ready:focus-within .ink-image-actions{opacity:1}
+#editor .ink-image .ink-image-actions button{font-family:inherit;font-size:11.5px;border:1px solid var(--accent);color:var(--accent);background:var(--paper);padding:3px 10px;border-radius:5px}
+#editor .ink-image .ink-image-actions button:hover{background:var(--accent);color:var(--paper)}
+#editor .ink-image .ink-image-actions .ink-image-remove{border-color:#b08a6b;color:#8f6f4e}
+#editor .ink-image .ink-image-actions .ink-image-remove:hover{background:#8f6f4e;color:var(--paper)}
+@media (hover:none){#editor .ink-image-actions{opacity:1}}
 html[data-theme="dark"] #editor .ink-image-error{border-color:#6b5a48;color:#c4a98a;background:#332e26}
 
 /* Preview 09: on pointer devices focus mode keeps the toolbar; the outline peeks from the left edge.

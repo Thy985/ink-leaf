@@ -30,6 +30,8 @@ const clamp = (value) => Math.min(MAX_SCALE, Math.max(MIN_SCALE, value));
 //   url(index): string | Promise<string>               该序号图片的可用 URL（data / blob / https）
 //   release?(url): void                                宿主回收自己造出来的 URL（blob）
 //   note?(): string                                   加载成功后常驻显示的提示（如列表被截断）
+//   actions?: [{ id, label, title?, aria?, needsTransform? }]  宿主追加的只读内核之外的动作按钮
+//   onAction?(id, state): void                        宿主动作回调（如桌面灯箱「另存为…」）；内核不碰桥接、不写盘
 //   onIndex?(index): void                              换图后通知宿主（窗口标题等）
 //   onClose?(): void                                   关闭后通知宿主
 export function createImageViewer(host, source) {
@@ -67,6 +69,28 @@ export function createImageViewer(host, source) {
   zoom.insertBefore(zoomLabel, zoom.querySelector('[data-action="zoom-in"]'));
   const transform = group(['rotate-left', 'rotate-right', 'flip-h', 'flip-v']);
 
+  // 宿主动作组（可选）：内核只建按钮、按旋转 / 翻转状态启用或禁用并回调，不解释动作语义。
+  const hostActions = (Array.isArray(source.actions) ? source.actions : [])
+    .filter((spec) => spec && typeof spec.id === 'string' && typeof spec.label === 'string' && spec.label);
+  const hostGroup = hostActions.length ? document.createElement('span') : null;
+  const hostButtons = new Map();
+  if (hostGroup) {
+    hostGroup.className = 'iv-group iv-host-actions';
+    hostGroup.setAttribute('role', 'group');
+    for (const spec of hostActions) {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'iv-btn iv-host-action';
+      button.dataset.action = spec.id;
+      button.textContent = spec.label;
+      if (spec.title) button.title = spec.title;
+      button.setAttribute('aria-label', spec.aria || spec.label);
+      button.addEventListener('click', () => runHostAction(spec.id));
+      hostGroup.append(button);
+      hostButtons.set(spec.id, button);
+    }
+  }
+
   const info = document.createElement('span');
   info.className = 'iv-info';
   const name = document.createElement('span');
@@ -88,7 +112,7 @@ export function createImageViewer(host, source) {
   closeButton.setAttribute('aria-label', '关闭');
   closeButton.addEventListener('click', () => close());
 
-  bar.append(paging, zoom, transform, info, closeButton);
+  bar.append(paging, zoom, transform, ...(hostGroup ? [hostGroup] : []), info, closeButton);
 
   const stage = document.createElement('div');
   stage.className = 'iv-stage';
@@ -172,17 +196,39 @@ export function createImageViewer(host, source) {
   function rotate(degrees) {
     state.rotation = (((state.rotation + degrees) % 360) + 360) % 360;
     if (state.mode === 'fit') fit(); else { clampPan(); apply(); }
+    updateButtons();
   }
 
   function flip(horizontal) {
     if (horizontal) state.flipX = !state.flipX; else state.flipY = !state.flipY;
     apply();
+    updateButtons();
   }
 
   function updateButtons() {
     const single = state.count <= 1;
     button('prev').disabled = single || state.index <= 0;
     button('next').disabled = single || state.index >= state.count - 1;
+    for (const spec of hostActions) {
+      const node = hostButtons.get(spec.id);
+      if (!node) continue;
+      const transformed = state.rotation !== 0 || state.flipX || state.flipY;
+      node.disabled = state.loading || !state.natural.w || (Boolean(spec.needsTransform) && !transformed);
+    }
+  }
+
+  function snapshot() {
+    return {
+      open: state.open, index: state.index, count: state.count, loading: state.loading,
+      error: state.error, label: state.label, scale: state.scale, rotation: state.rotation,
+      flipX: state.flipX, flipY: state.flipY, tx: state.tx, ty: state.ty, mode: state.mode,
+      naturalWidth: state.natural.w, naturalHeight: state.natural.h,
+    };
+  }
+
+  function runHostAction(id) {
+    if (state.loading || state.error || !state.natural.w) return;
+    try { source.onAction?.(id, snapshot()); } catch { /* 宿主动作异常不影响查看 */ }
   }
 
   function releaseCurrent() {
@@ -261,6 +307,7 @@ export function createImageViewer(host, source) {
       state.natural = { w: img.naturalWidth, h: img.naturalHeight };
       status.textContent = note();
       fit();
+      updateButtons();
       if (previous && previous !== url) {
         try { source.release?.(previous); } catch { /* 同上 */ }
       }
@@ -401,12 +448,7 @@ export function createImageViewer(host, source) {
     close,
     isOpen: () => state.open,
     // 只读诊断：供回归测试读取状态，不含图片内容。
-    state: () => ({
-      open: state.open, index: state.index, count: state.count, loading: state.loading,
-      error: state.error, label: state.label, scale: state.scale, rotation: state.rotation,
-      flipX: state.flipX, flipY: state.flipY, tx: state.tx, ty: state.ty, mode: state.mode,
-      naturalWidth: state.natural.w, naturalHeight: state.natural.h,
-    }),
+    state: snapshot,
     destroy() {
       close();
       document.removeEventListener('keydown', onKeydown, true);

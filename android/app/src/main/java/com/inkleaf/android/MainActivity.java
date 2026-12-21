@@ -8,6 +8,7 @@ import android.provider.OpenableColumns;
 import android.database.Cursor;
 import android.app.AlertDialog;
 import android.webkit.JsResult;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
 import androidx.core.view.WindowCompat;
 import androidx.core.graphics.Insets;
@@ -44,11 +45,12 @@ import org.json.JSONObject;
 public final class MainActivity extends Activity {
     private static final String ORIGIN = "https://appassets.androidplatform.net";
     private static final String START = ORIGIN + "/assets/www/index.html";
-    private static final int OPEN = 41, EXPORT = 42, MAX_BYTES = 2 * 1024 * 1024;
+    private static final int OPEN = 41, EXPORT = 42, CHOOSE_FILE = 43, MAX_BYTES = 2 * 1024 * 1024;
     private WebView webView;
     private View rootView;
     private ExecutorService io;
     private String pendingId;
+    private ValueCallback<Uri[]> pendingFileChooser;
 
     @Override public void onCreate(@Nullable Bundle state) {
         super.onCreate(state);
@@ -99,6 +101,21 @@ public final class MainActivity extends Activity {
                     .setNegativeButton("取消", (dialog, which) -> result.cancel())
                     .setOnCancelListener(dialog -> result.cancel()).show();
                 return true;
+            }
+            @Override public boolean onShowFileChooser(WebView view, ValueCallback<Uri[]> callback, FileChooserParams params) {
+                if (!bridgeAllowed()) { callback.onReceiveValue(null); return false; }
+                if (pendingFileChooser != null) { pendingFileChooser.onReceiveValue(null); pendingFileChooser = null; }
+                try {
+                    Intent intent = params.createIntent();
+                    intent.addCategory(Intent.CATEGORY_OPENABLE);
+                    pendingFileChooser = callback;
+                    startActivityForResult(intent, CHOOSE_FILE);
+                    return true;
+                } catch (Exception failure) {
+                    pendingFileChooser = null;
+                    callback.onReceiveValue(null);
+                    return false;
+                }
             }
         });
         WebView.setWebContentsDebuggingEnabled(false);
@@ -168,6 +185,12 @@ public final class MainActivity extends Activity {
 
     @Override protected void onActivityResult(int request, int result, Intent data) {
         super.onActivityResult(request, result, data);
+        if (request == CHOOSE_FILE) {
+            final ValueCallback<Uri[]> callback = pendingFileChooser;
+            pendingFileChooser = null;
+            if (callback != null) callback.onReceiveValue(WebChromeClient.FileChooserParams.parseResult(result, data));
+            return;
+        }
         if (request != OPEN && request != EXPORT) return;
         final String id = pendingId; pendingId = null;
         if (id == null) return;
@@ -217,5 +240,5 @@ public final class MainActivity extends Activity {
         if (webView != null && bridgeAllowed()) webView.evaluateJavascript("window.dispatchEvent(new Event('pagehide'));", null);
         super.onPause();
     }
-    @Override protected void onDestroy() { if (io != null) io.shutdownNow(); synchronized (exports) { exports.clear(); } pendingId = null; if (webView != null) webView.destroy(); super.onDestroy(); }
+    @Override protected void onDestroy() { if (pendingFileChooser != null) { pendingFileChooser.onReceiveValue(null); pendingFileChooser = null; } if (io != null) io.shutdownNow(); synchronized (exports) { exports.clear(); } pendingId = null; if (webView != null) webView.destroy(); super.onDestroy(); }
 }

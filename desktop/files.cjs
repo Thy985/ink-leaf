@@ -178,7 +178,7 @@ async function writeHtmlFile(filePath, html, io = fsp) {
 // Clipboard and drag-dropped images are written only beside the open document. The
 // extension comes from the declared MIME type and is verified against the file header,
 // and the file name is generated here so user-controlled text never becomes a path.
-async function writeImageFile(baseDir, mime, data, io = fsp) {
+async function writeImageFile(baseDir, mime, data, io = fsp, options = {}) {
   if (typeof baseDir !== 'string' || !path.isAbsolute(baseDir)) throw new Error('请先保存文档，再插入图片');
   const extension = IMAGE_MIME_TO_EXT[mime];
   if (!extension) throw new Error('不支持的图片类型');
@@ -190,7 +190,11 @@ async function writeImageFile(baseDir, mime, data, io = fsp) {
   if (!stat.isDirectory()) throw new Error('文档目录不可用');
   const stamp = new Date();
   const pad = (n) => String(n).padStart(2, '0');
-  const stem = `粘贴图片-${stamp.getFullYear()}${pad(stamp.getMonth() + 1)}${pad(stamp.getDate())}-${pad(stamp.getHours())}${pad(stamp.getMinutes())}${pad(stamp.getSeconds())}`;
+  // 命名前缀由主进程传入（粘贴 / 插入 / 替换），拒绝路径分隔符与控制字符；
+  // 默认仍是「粘贴图片」，保持既有粘贴行为与测试口径不变。
+  const requested = typeof options?.prefix === 'string' ? options.prefix.trim() : '';
+  const prefix = requested.replace(/[\\/:*?"<>|\u0000-\u001f]/g, '').slice(0, 20) || '粘贴图片';
+  const stem = `${prefix}-${stamp.getFullYear()}${pad(stamp.getMonth() + 1)}${pad(stamp.getDate())}-${pad(stamp.getHours())}${pad(stamp.getMinutes())}${pad(stamp.getSeconds())}`;
   let target = null;
   for (let attempt = 0; attempt < 100 && !target; attempt++) {
     const candidate = path.join(baseDir, attempt ? `${stem}-${attempt}${extension}` : `${stem}${extension}`);

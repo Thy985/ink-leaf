@@ -551,7 +551,7 @@ function menuTemplate() {
   }));
   const recentItem = { label: '打开最近', submenu: recentSubmenu.length > 0 ? recentSubmenu : [{ label: '（暂无最近文档）', enabled: false }] };
   return [
-    { label: '文件', submenu: [item('新建', 'new', 'CommandOrControl+N'), item('打开', 'open', 'CommandOrControl+O'), recentItem, item('打开文件夹…', 'folderAdd'), item('保存', 'save', 'CommandOrControl+S'), item('另存为', 'saveAs', 'CommandOrControl+Shift+S'), { type: 'separator' }, item('搜索文件夹…', 'search', 'CommandOrControl+Shift+F'), { type: 'separator' }, item('导出 HTML', 'exportHtml'), item('导出 PDF', 'exportPdf'), item('导出 Word (.docx)', 'exportDocx'), item('导入 Word (.docx)…', 'importDocx'), item('导出 PDF 设置…', 'exportPdfSettings'), item('预览 PDF…', 'previewPdf'), item('查看图片…', 'previewImage'), { type: 'separator' }, item('关闭', 'close')] },
+    { label: '文件', submenu: [item('新建', 'new', 'CommandOrControl+N'), item('打开', 'open', 'CommandOrControl+O'), recentItem, item('打开文件夹…', 'folderAdd'), item('保存', 'save', 'CommandOrControl+S'), item('另存为', 'saveAs', 'CommandOrControl+Shift+S'), { type: 'separator' }, item('搜索文件夹…', 'search', 'CommandOrControl+Shift+F'), { type: 'separator' }, item('导出 HTML', 'exportHtml'), item('导出 PDF', 'exportPdf'), item('导出 Word (.docx)', 'exportDocx'), item('导入 Word (.docx)…', 'importDocx'), item('导出 PDF 设置…', 'exportPdfSettings'), item('预览 PDF…', 'previewPdf'), item('查看图片…', 'previewImage'), item('插入图片…', 'insertImage'), { type: 'separator' }, item('关闭', 'close')] },
     { label: '编辑', submenu: [item('撤销', 'undo', 'CommandOrControl+Z'), item('重做', 'redo', 'CommandOrControl+Y'), { label: '重做（备用）', visible: false, accelerator: 'CommandOrControl+Shift+Z', click: () => sendCommand('redo') }, { type: 'separator' }, {role:'cut',label:'剪切'}, {role:'copy',label:'复制'}, {role:'paste',label:'粘贴'}, {role:'selectAll',label:'全选'}, { type: 'separator' }, item('粗体', 'bold', 'CommandOrControl+B'), item('斜体', 'italic', 'CommandOrControl+I'), item('链接', 'link', 'CommandOrControl+K'), item('查找替换…', 'find', 'CommandOrControl+F'), { label: '替换…', visible: false, accelerator: 'CommandOrControl+H', click: () => sendCommand('replace') }] },
     { label: '视图', submenu: [item('源文', 'source', 'CommandOrControl+/'), item('沉浸写作', 'focus', 'F8'), item('主题', 'theme'), item('大纲', 'outline'), item('全屏', 'fullscreen', 'F11')] },
     { label: 'AI', submenu: [item('AI 助手面板', 'aiPanel', 'CommandOrControl+Shift+Space'), { type: 'separator' }, item('改写选中', 'aiRewrite'), item('精简选中', 'aiCondense'), item('扩写选中', 'aiExpand'), item('解释选中', 'aiExplain'), item('检查逻辑', 'aiLogic'), { type: 'separator' }, item('AI 服务设置…', 'aiSettings')] },
@@ -678,6 +678,58 @@ app.whenReady().then(async () => {
       return { ok: true, filename };
     } catch (error) {
       return { ok: false, message: error.message || '图片写入失败' };
+    }
+  });
+  // 本地选图（插入 / 替换）：对话框由主进程弹出，路径不出主进程；每张图片按写入文档的同一
+  // 口径校验（5 MB、扩展名、魔数）后复制到当前文档目录，返回相对文件名与 alt 文本。
+  ipcMain.handle('desktop:pickImages', async (event, multiple) => {
+    if (!isTrusted(event)) return { ok: false, message: '不受信任的桌面请求' };
+    try {
+      if (!opened?.filepath) throw new Error('请先保存文档（Ctrl+S），再插入图片');
+      if (typeof multiple !== 'boolean') throw new Error('无效的图片选择参数');
+      const picked = await dialog.showOpenDialog(win, {
+        title: multiple ? '插入图片' : '替换图片',
+        properties: multiple ? ['openFile', 'multiSelections'] : ['openFile'],
+        filters: [{ name: '图片', extensions: ['png', 'jpg', 'jpeg', 'gif', 'webp', 'bmp', 'avif'] }],
+      });
+      if (picked.canceled || !picked.filePaths?.length) return { canceled: true };
+      const selected = multiple ? picked.filePaths : picked.filePaths.slice(0, 1);
+      const dir = path.dirname(opened.filepath);
+      const images = [];
+      const errors = [];
+      for (const selectedPath of selected) {
+        try {
+          const doc = await imagePreview.readImageDocument(selectedPath, fsp, { maxBytes: files.MAX_IMAGE_BYTES });
+          const filename = await files.writeImageFile(dir, doc.mime, doc.buffer, fsp, { prefix: multiple ? '图片' : '替换图片' });
+          const alt = path.basename(selectedPath, path.extname(selectedPath)).slice(0, 80) || '图片';
+          images.push({ filename, alt });
+        } catch (error) {
+          errors.push(error.message || '图片导入失败');
+        }
+      }
+      if (!images.length) return { ok: false, message: errors[0] || '没有可插入的图片' };
+      return { ok: true, images, ...(errors.length ? { warning: errors[0] } : {}) };
+    } catch (error) {
+      return { ok: false, message: error.message || '图片选择失败' };
+    }
+  });
+  // 灯箱旋转 / 翻转后的画面另存为新的 PNG；只写用户通过保存对话框确认的路径，绝不覆盖原图。
+  ipcMain.handle('desktop:saveImage', async (event, bytes) => {
+    if (!isTrusted(event)) return { ok: false, message: '不受信任的桌面请求' };
+    try {
+      const buffer = Buffer.from(bytes);
+      if (!buffer.length) throw new Error('图片内容为空');
+      if (buffer.length > files.MAX_BYTES) throw new Error('导出图片超过 10 MB 限制');
+      if (!files.sniffImageType('.png', buffer)) throw new Error('图片内容与 PNG 类型不一致');
+      const base = safeDocumentName(state.filename).replace(/\.(md|markdown|txt)$/i, '') || '未命名';
+      const defaultPath = path.join(app.getPath('documents'), `${base}-变换.png`);
+      const picked = await dialog.showSaveDialog(win, { title: '另存变换后的图片', defaultPath, filters: [{ name: 'PNG 图片', extensions: ['png'] }] });
+      if (picked.canceled || !picked.filePath) return { canceled: true };
+      if (path.extname(picked.filePath).toLowerCase() !== '.png') throw new Error('仅支持另存为 .png 文件');
+      const written = await files.writeBinaryFile(picked.filePath, buffer);
+      return { ok: true, filepath: written.filepath, filename: written.filename };
+    } catch (error) {
+      return { ok: false, message: error.message || '图片另存失败' };
     }
   });
   // PDF export reuses the same offline HTML pipeline as "导出 HTML"; a hidden sandboxed

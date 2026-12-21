@@ -187,3 +187,13 @@ test('writeBinaryFile stores PDF bytes atomically with a 10 MB ceiling', async t
   await assert.rejects(f.writeBinaryFile(path.join(d, 'big.pdf'), Buffer.alloc(f.MAX_BYTES + 1)), /10 MB/);
   await assert.rejects(f.writeBinaryFile(path.join(d, '空.pdf'), Buffer.alloc(0)), /内容为空/);
 });
+
+test('writeImageFile accepts a sanitized naming prefix while keeping the default paste name', async t => {
+  const d = await temp(t);
+  const inserted = await f.writeImageFile(d, 'image/png', PNG, fs, { prefix: '插入图片' });
+  assert.match(inserted, /^插入图片-\d{8}-\d{6}\.png$/);
+  const replaced = await f.writeImageFile(d, 'image/png', PNG, fs, { prefix: '替换/图片' });
+  assert.match(replaced, /^替换图片-\d{8}-\d{6}\.png$/);
+  const fallback = await f.writeImageFile(d, 'image/png', PNG, fs, { prefix: '   ' });
+  assert.match(fallback, /^粘贴图片-\d{8}-\d{6}\.png$/);
+});
