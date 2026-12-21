@@ -174,9 +174,15 @@ function buildTurndown(warnings) {
     replacement: (content) => (content.trim() ? `~~${content}~~` : ''),
   });
 
-  // 上下标：Markdown 无原生语法，降级为纯文本保留内容。
-  turndown.addRule('inkSuperscript', { filter: 'sup', replacement: (content) => content });
-  turndown.addRule('inkSubscript', { filter: 'sub', replacement: (content) => content });
+  // 上下标：Markdown 无原生语法，降级为纯文本保留内容，并提示一次以免静默丢失语义。
+  let warnedScript = false;
+  const warnScript = () => {
+    if (warnedScript) return;
+    warnedScript = true;
+    warnings.push('上标 / 下标在 Markdown 中无原生语法，已降级为纯文本');
+  };
+  turndown.addRule('inkSuperscript', { filter: 'sup', replacement: (content) => { warnScript(); return content; } });
+  turndown.addRule('inkSubscript', { filter: 'sub', replacement: (content) => { warnScript(); return content; } });
 
   // GFM 表格：首行作为表头，其余作为表体。
   turndown.addRule('inkTable', {

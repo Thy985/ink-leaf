@@ -234,7 +234,9 @@ document.addEventListener('keydown', (event) => {
     else if (key === '0') { event.preventDefault(); setZoom(1); }
     return;
   }
-  if (event.key === 'ArrowLeft') { event.preventDefault(); goTo(state.current - 1); }
+  if (event.key === 'PageDown') { event.preventDefault(); goTo(state.current + 1); }
+  else if (event.key === 'PageUp') { event.preventDefault(); goTo(state.current - 1); }
+  else if (event.key === 'ArrowLeft') { event.preventDefault(); goTo(state.current - 1); }
   else if (event.key === 'ArrowRight') { event.preventDefault(); goTo(state.current + 1); }
   else if (event.key === 'Home') { event.preventDefault(); goTo(1); }
   else if (event.key === 'End') { event.preventDefault(); goTo(state.pages.length); }

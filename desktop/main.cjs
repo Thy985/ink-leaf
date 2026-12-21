@@ -656,6 +656,7 @@ app.whenReady().then(async () => {
   ipcMain.handle('desktop:exportPdf', async (event, html, rawOptions) => {
     if (!isTrusted(event)) return { canceled: true };
     let printer = null;
+    let printerSession = null;
     let tempHtml = null;
     try {
       if (typeof html !== 'string' || !html || Buffer.byteLength(html, 'utf8') > files.MAX_BYTES) throw new Error('导出内容超过 10 MB 限制');
@@ -666,10 +667,29 @@ app.whenReady().then(async () => {
       if (picked.canceled || !picked.filePath) return { canceled: true };
       if (path.extname(picked.filePath).toLowerCase() !== '.pdf') throw new Error('仅支持导出为 .pdf 文件');
       // A temp file (not a data URL) keeps the pipeline free of navigation size limits.
-      tempHtml = path.join(app.getPath('temp'), `inkstone-export-${process.pid}-${Date.now()}.html`);
+      const stamp = `${process.pid}-${Date.now()}-${crypto.randomBytes(6).toString('hex')}`;
+      tempHtml = path.join(app.getPath('temp'), `inkstone-export-${stamp}.html`);
       // 临时 HTML 含正文与内嵌图片，限定仅当前用户可读写（Windows 上 mode 仅部分生效，目录 ACL 仍是主防线）。
       await fs.promises.writeFile(tempHtml, html, { encoding: 'utf8', mode: 0o600 });
-      printer = new BrowserWindow({ show: false, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, javascript: false, images: true } });
+      // 打印窗口用独立 temp: 分区会话并拦截非 file:/data:/blob: 请求，保证导出离线完成；
+      // 不能挂默认会话的 webRequest（过滤器不随窗口销毁，会误伤主窗口后续加载的网络图片）。
+      printer = new BrowserWindow({
+        show: false,
+        webPreferences: {
+          sandbox: true,
+          contextIsolation: true,
+          nodeIntegration: false,
+          javascript: false,
+          images: true,
+          partition: `temp:inkstone-pdf-print-${stamp}`,
+        },
+      });
+      printerSession = printer.webContents.session;
+      printerSession.webRequest.onBeforeRequest((details, callback) => {
+        callback({ cancel: !/^(file:|data:|blob:)/i.test(details.url) });
+      });
+      printer.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
+      printer.webContents.on('will-navigate', (event) => event.preventDefault());
       await printer.loadFile(tempHtml);
       let pdf = await printer.webContents.printToPDF(pdfExport.buildPrintToPdfOptions(options, { title }));
       const warnings = [];
@@ -683,6 +703,9 @@ app.whenReady().then(async () => {
     } catch (error) {
       return { error: error.message || '导出失败' };
     } finally {
+      if (printerSession && printerSession.webRequest) {
+        try { printerSession.webRequest.onBeforeRequest(null); } catch { /* 会话已回收时忽略 */ }
+      }
       if (printer && !printer.isDestroyed()) printer.destroy();
       if (tempHtml) fs.unlink(tempHtml, () => {});
     }
@@ -725,7 +748,9 @@ app.whenReady().then(async () => {
         const lower = basename.toLowerCase();
         index = siblings.names.findIndex((name) => name.toLowerCase() === lower);
       }
-      openImageViewer({ dir, files: index < 0 ? [basename] : siblings.names, truncated: index < 0 ? false : siblings.truncated, index: index < 0 ? 0 : index, doc });
+      // 选中的那张不在前 500 张列表里（例如软链接或排序在第 500 张之后）时只放它自己，
+      // 但仍保留 siblings.truncated，让查看器如实提示目录内图片较多，而不是显示「1 / 1」。
+      openImageViewer({ dir, files: index < 0 ? [basename] : siblings.names, truncated: siblings.truncated, index: index < 0 ? 0 : index, doc });
       // 不回传绝对路径：渲染层只用文件名提示，路径留在主进程，减少桥接泄露面。
       return { opened: true, filename: doc.filename };
     } catch (error) {
