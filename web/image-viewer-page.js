@@ -33,7 +33,11 @@ const source = {
     return toBlobUrl(result);
   },
   release(url) { URL.revokeObjectURL(url); },
-  note: () => (truncated ? `目录内图片较多，仅列出前 ${names.length} 张` : ''),
+  note: () => {
+    if (!truncated) return '';
+    // 选中的那张不在前 500 张列表里时只拿到它自己，不能误报成「仅列出前 1 张」。
+    return names.length === 1 ? '目录内图片较多，仅显示当前这张' : `目录内图片较多，仅列出前 ${names.length} 张`;
+  },
 };
 
 async function start() {

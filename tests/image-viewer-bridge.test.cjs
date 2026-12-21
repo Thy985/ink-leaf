@@ -224,6 +224,22 @@ test('查看器流程: 打开 → 列表 → 当前图 → 按序号换图，越
   });
 });
 
+test('查看器流程: 打开目录内第 500 张之后的图片时仍标记截断，不显示为 1 / 1', async (t) => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'inkstone-image-trunc-'));
+  t.after(() => fs.rm(dir, { recursive: true, force: true }));
+  for (let i = 1; i <= imagePreview.MAX_SIBLINGS + 5; i += 1) {
+    await fs.writeFile(path.join(dir, `p-${String(i).padStart(4, '0')}.png`), PNG);
+  }
+  const realDir = await fs.realpath(dir);
+  await withMain(async ({ handlers, trusted, viewer, openDialogs }) => {
+    openDialogs.push({ canceled: false, filePaths: [path.join(realDir, `p-${String(imagePreview.MAX_SIBLINGS + 5).padStart(4, '0')}.png`)] });
+    const opened = await handlers['desktop:previewImage'](trusted);
+    assert.deepEqual(opened, { opened: true, filename: `p-${String(imagePreview.MAX_SIBLINGS + 5).padStart(4, '0')}.png` });
+    const list = await handlers['desktop:imageList'](viewer);
+    assert.deepEqual(list, { names: [`p-${String(imagePreview.MAX_SIBLINGS + 5).padStart(4, '0')}.png`], index: 0, truncated: true });
+  });
+});
+
 test('文件菜单: 查看图片条目排在预览 PDF 之后，不改动既有顺序', async () => {
   await withMain(async ({ main }) => {
     const fileMenu = main.menuTemplate().find((item) => item.label === '文件');

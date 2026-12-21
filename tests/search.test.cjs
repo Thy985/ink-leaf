@@ -149,11 +149,20 @@ test('search: searchFolder respects regex option', async () => {
   }
 });
 
-test('search: searchFolder skips symlinks', async () => {
+test('search: searchFolder skips symlinks', async (t) => {
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'inkstone-search-test-'));
   try {
     await fs.writeFile(path.join(tmpDir, 'real.md'), 'keyword');
-    await fs.symlink(path.join(tmpDir, 'real.md'), path.join(tmpDir, 'link.md'));
+    try {
+      await fs.symlink(path.join(tmpDir, 'real.md'), path.join(tmpDir, 'link.md'));
+    } catch (error) {
+      // Windows 默认无权创建符号链接（需要开发者模式或管理员）；与其它符号链接用例同口径跳过。
+      if (process.platform === 'win32' && ['EPERM', 'EACCES', 'UNKNOWN'].includes(error.code)) {
+        t.skip('当前 Windows 环境不允许创建文件 symlink');
+        return;
+      }
+      throw error;
+    }
     const result = await searchFolder(tmpDir, 'keyword');
     assert.strictEqual(result.results.length, 1);
     assert.strictEqual(result.results[0].path, 'real.md');

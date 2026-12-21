@@ -280,9 +280,10 @@ test('真实 docx 转换为 Markdown：标题、段落、列表、表格、删�
   // 嵌套子项缩进在父级列表之下
   assert.match(markdown, /\n\s+- +嵌套子项/);
 
-  // 上下标降级为纯文本保留内容
+  // 上下标降级为纯文本保留内容，并提示一次（不静默丢失语义）
   assert.match(markdown, /水2/);
   assert.match(markdown, /下标2/);
+  assert.ok(result.warnings.some((w) => w.includes('上标 / 下标')), `应有上下标降级提示：${result.warnings.join(' | ')}`);
 
   // GFM 表格
   assert.match(markdown, /\| 产品 \| 价格 \|/);

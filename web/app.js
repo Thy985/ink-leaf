@@ -2222,8 +2222,10 @@ async function exportBodyHTML() {
     const kind = classifyImage(src);
     const cached = imageCache.get(src);
     let url = null;
+    // 网络图片即使已在编辑器里加载过也不写入导出物：HTML/PDF 导出是离线单文件，
+    // PDF 打印窗口不应借远程 URL 联网，Word 导出同样把远程图降级为文字说明。
     if (kind === 'data') url = src;
-    else if (cached?.ok) url = cached.url;
+    else if (kind !== 'remote' && cached?.ok) url = cached.url;
     else if (kind === 'local' && desktop) {
       // Export-only embed: read through the bridge without touching imageCache,
       // so exporting never changes the editor's own image card states.
@@ -2237,7 +2239,7 @@ async function exportBodyHTML() {
     else {
       node = document.createElement('span');
       node.className = 'ink-export-missing';
-      node.textContent = kind === 'remote' ? `网络图片未嵌入（导出前先在编辑器中加载）：${src}` : `本地图片未嵌入：${src}`;
+      node.textContent = kind === 'remote' ? `网络图片未嵌入（离线导出不联网抓取）：${src}` : `本地图片未嵌入：${src}`;
     }
     box.replaceWith(node);
   }
