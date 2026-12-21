@@ -109,6 +109,42 @@ md.inline.ruler.before('link', 'ink_ref', (state, silent) => {
   state.pos += ref[0].length;
   return true;
 });
+// 引用式图片（`![alt][label]` / 折叠 / shortcut）同样按文档级定义解析，
+// 与行内图片共用惰性占位与渲染后替换，编辑器的按块预览也才能看到它。
+md.inline.ruler.before('image', 'ink_image_ref', (state, silent) => {
+  const doc = state.env?.inkDoc;
+  if (!doc || !doc.links?.size) return false;
+  const { src } = state;
+  if (src.charCodeAt(state.pos) !== 0x21 || src.charCodeAt(state.pos + 1) !== 0x5B) return false;
+  const labelStart = state.pos + 2;
+  const labelEnd = state.md.helpers.parseLinkLabel(state, state.pos + 1, false);
+  if (labelEnd < 0) return false;
+  let pos = labelEnd + 1;
+  let label;
+  if (pos < state.posMax && src.charCodeAt(pos) === 0x5B) {
+    const end = state.md.helpers.parseLinkLabel(state, pos, false);
+    if (end < 0) return false;
+    label = src.slice(pos + 1, end);
+    pos = end + 1;
+  }
+  if (!label) label = src.slice(labelStart, labelEnd);
+  const entry = doc.links.get(state.md.utils.normalizeReference(label).toLowerCase());
+  if (!entry) return false;
+  const href = state.md.normalizeLink(entry.url);
+  if (!state.md.validateLink(href)) return false;
+  if (!silent) {
+    const content = src.slice(labelStart, labelEnd);
+    const children = [];
+    state.md.inline.parse(content, state.md, state.env, children);
+    const token = state.push('image', 'img', 0);
+    token.attrs = [['src', href], ['alt', '']];
+    if (entry.title) token.attrs.push(['title', entry.title]);
+    token.children = children;
+    token.content = content;
+  }
+  state.pos = pos;
+  return true;
+});
 for (const name of ['th_open', 'td_open']) md.renderer.rules[name] = (tokens, index, options, env, self) => {
   const t = tokens[index]; const style = t.attrGet('style');
   if (style) { t.attrs = t.attrs.filter(([k]) => k !== 'style'); t.attrSet('align', style.split(':')[1]); }

@@ -588,3 +588,12 @@ test('scanImageRanges skips code spans, escaped brackets and unbalanced tails', 
   const multi = '![one](a(1).png)\n\n![two](b.png)';
   assert.deepEqual(scanImageRanges(multi).map((r) => r.raw), ['![one](a(1).png)', '![two](b.png)']);
 });
+
+test('scanImageRanges treats code spans inside image alt as opaque and ignores inline HTML', () => {
+  const codeAlt = '![a `x](y)` b](real.png)';
+  assert.deepEqual(scanImageRanges(codeAlt).map((r) => r.raw), [codeAlt]);
+  const bracketCode = '![a `]` b](real.png) ![c](d.png)';
+  assert.deepEqual(scanImageRanges(bracketCode).map((r) => r.raw), ['![a `]` b](real.png)', '![c](d.png)']);
+  const html = '<span title="![z](z.png)">t</span> <!-- ![y](y.png) --> <https://e.com/![x](x.png)> ![real](real.png)';
+  assert.deepEqual(scanImageRanges(html).map((r) => r.raw), ['![real](real.png)']);
+});

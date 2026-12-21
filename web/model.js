@@ -51,10 +51,26 @@ export function scanImageRanges(raw, hasRef = () => false) {
     for (let j = open; j < length; j++) {
       const ch = text[j];
       if (ch === '\\') { j++; continue; }
+      if (ch === '`') {
+        let run = 1;
+        while (text[j + run] === '`') run++;
+        const marker = '`'.repeat(run);
+        const close = text.indexOf(marker, j + run);
+        if (close >= 0) { j = close + run - 1; continue; }
+        j += run - 1; continue;
+      }
       if (ch === '[') depth++;
       else if (ch === ']') { depth--; if (depth === 0) return j; }
     }
     return -1;
+  };
+  const skipHtml = (at) => {
+    if (text.startsWith('<!--', at)) {
+      const close = text.indexOf('-->', at + 4);
+      return close >= 0 ? close + 3 : at + 4;
+    }
+    const tag = /^(?:<\/?[A-Za-z][\w:-]*(?:\s(?:[^<>"']|"[^"]*"|'[^']*')*)?\/?>|<!\[CDATA\[[\s\S]*?\]\]>|<![A-Za-z][^>]*>|<\?[\s\S]*?\?>|<[A-Za-z][\w+.-]*:[^\s<>]*>)/.exec(text.slice(at));
+    return tag ? at + tag[0].length : -1;
   };
   const findParenClose = (open) => {
     let depth = 1;
@@ -84,6 +100,10 @@ export function scanImageRanges(raw, hasRef = () => false) {
       const close = text.indexOf(marker, i + run);
       if (close >= 0) { i = close + run; continue; }
       i += run; continue;
+    }
+    if (ch === '<') {
+      const end = skipHtml(i);
+      if (end > i) { i = end; continue; }
     }
     if (ch === '!' && text[i + 1] === '[') {
       const altClose = findBracketClose(i + 1);

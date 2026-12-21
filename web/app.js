@@ -914,6 +914,16 @@ function attachImageActions(box) {
 
 // 文档内图片编辑：由占位 DOM 反查块内第 n 张图片的 Markdown 源码区间。扫描结果与
 // 渲染出的占位数不一致时（不支持的写法）一律返回 null，让调用方提示去原文修改。
+function rangeMatchesBox(range, box) {
+  const template = document.createElement('template');
+  template.innerHTML = previewMarkdown(range.raw, 'paragraph', { doc, highlight: false });
+  const items = template.content.querySelectorAll('.ink-image');
+  if (items.length !== 1) return false;
+  const rendered = items[0];
+  return (rendered.dataset.inkSrc || '') === (box.dataset.inkSrc || '')
+    && (rendered.dataset.inkAlt || '') === (box.dataset.inkAlt || '')
+    && (rendered.dataset.inkTitle || '') === (box.dataset.inkTitle || '');
+}
 function locateImageEdit(box) {
   if (!box) return null;
   const blockEl = box.closest('[data-id]');
@@ -926,6 +936,7 @@ function locateImageEdit(box) {
   const ranges = scanImageRanges(raw, (label) => Boolean(doc?.links?.has(label)));
   if (ranges.length !== placeholders.length) return null;
   const range = ranges[nth];
+  if (!rangeMatchesBox(range, box)) return null;
   const blockStart = blockSourceStart(index);
   return {
     start: blockStart + range.start,
@@ -963,14 +974,24 @@ function pickImageFile() {
     input.accept = 'image/png,image/jpeg,image/gif,image/webp,image/bmp,image/avif';
     input.style.display = 'none';
     let settled = false;
+    let focusTimer = 0;
     const finish = (file) => {
       if (settled) return;
       settled = true;
+      clearTimeout(focusTimer);
+      window.removeEventListener('focus', onFocus);
       input.remove();
       resolve(file || null);
     };
+    // 部分旧 WebView / 内嵌浏览器取消选择时不会派发 cancel 事件；回到窗口后短暂兜底结算，
+    // 避免 imageEditBusy 永远卡住。
+    const onFocus = () => {
+      clearTimeout(focusTimer);
+      focusTimer = setTimeout(() => finish(input.files?.[0] || null), 300);
+    };
     input.addEventListener('change', () => finish(input.files?.[0] || null));
     input.addEventListener('cancel', () => finish(null));
+    window.addEventListener('focus', onFocus);
     document.body.append(input);
     input.click();
   });
