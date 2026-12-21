@@ -552,6 +552,20 @@ function updateDocxEditorTitle() {
 function sendDocxCommand(action) {
   if (docxEditorWin && !docxEditorWin.isDestroyed() && docxEditorWin.webContents) docxEditorWin.webContents.send('docx:command', action);
 }
+function dirtyDocxEditorOpen() {
+  return !!(docxEditorWin && !docxEditorWin.isDestroyed() && docxEditorState?.dirty);
+}
+function focusDocxEditor() {
+  if (docxEditorWin && !docxEditorWin.isDestroyed()) {
+    if (docxEditorWin.isMinimized()) docxEditorWin.restore();
+    docxEditorWin.show();
+    docxEditorWin.focus();
+  }
+}
+function blockDirtyDocxOpen() {
+  focusDocxEditor();
+  return { error: '当前 Word 文档有未保存的修改，请先在编辑窗口中保存或关闭，再打开其他文档。' };
+}
 function docxMenuTemplate() {
   return [
     { label: '文件', submenu: [
@@ -604,7 +618,7 @@ async function handleDocxClose(editor) {
 }
 // Word 编辑窗口：独立窗口、无 Node、禁弹窗与导航，只加载自定义协议下的构建产物；文件字节只走 IPC。
 function openDocxEditor(doc) {
-  docxEditorState = { filename: doc.filename, filepath: doc.filepath, fingerprint: doc.fingerprint, buffer: doc.buffer, dirty: false, saving: false, saveAfterClose: false, closingPrompt: false, allowClose: false };
+  docxEditorState = { filename: doc.filename, filepath: doc.filepath, fingerprint: doc.fingerprint, buffer: doc.buffer, dirty: false, saving: false, saveAfterClose: false, closingPrompt: false, allowClose: false, editRevision: 0 };
   const title = docxWindowTitle();
   setDocxMenu();
   if (docxEditorWin && !docxEditorWin.isDestroyed()) {
@@ -622,6 +636,12 @@ function openDocxEditor(doc) {
   editor.webContents.on('will-navigate', (event) => event.preventDefault());
   editor.webContents.on('will-redirect', (event) => event.preventDefault());
   editor.webContents.on('will-attach-webview', (event) => event.preventDefault());
+  editor.webContents.on('render-process-gone', (_event, details) => {
+    if (details?.reason === 'clean-exit' || docxEditorWin !== editor) return;
+    // 渲染进程崩溃后编辑页无法再响应保存/关闭提示，释放窗口避免应用陷入无法关闭的状态。
+    if (docxEditorState) { docxEditorState.saveAfterClose = false; docxEditorState.allowClose = true; }
+    if (!editor.isDestroyed()) editor.destroy();
+  });
   editor.on('close', (event) => {
     if (!docxEditorState) return;
     if (docxEditorState.allowClose) return;
@@ -716,9 +736,17 @@ function createWindow() {
     if (docxEditorWin && !docxEditorWin.isDestroyed() && (installingUpdate || !docxEditorState?.dirty)) docxEditorWin.destroy();
     else if (docxEditorWin && !docxEditorWin.isDestroyed()) setDocxMenu();
   });
+  setMainMenu();
   win.loadFile(ENTRY);
 }
-app.on('second-instance', (_event, commandLine) => { const candidate = commandLinePath(commandLine); if (candidate) pendingPath = candidate; if (win) { if (win.isMinimized()) win.restore(); win.focus(); sendCommand('openPending'); } });
+app.on('second-instance', (_event, commandLine) => {
+  const candidate = commandLinePath(commandLine);
+  if (candidate) pendingPath = candidate;
+  if (!win || win.isDestroyed()) { createWindow(); return; }
+  if (win.isMinimized()) win.restore();
+  win.focus();
+  sendCommand('openPending');
+});
 app.whenReady().then(async () => {
   if (!gotSingleInstanceLock) return app.quit();
   Menu.setApplicationMenu(Menu.buildFromTemplate(menuTemplate()));
@@ -1009,14 +1037,13 @@ app.whenReady().then(async () => {
   ipcMain.handle('desktop:editDocx', async (event) => {
     if (!isTrusted(event)) return { canceled: true };
     try {
-      if (docxEditorWin && !docxEditorWin.isDestroyed() && docxEditorState?.dirty) {
-        docxEditorWin.show();
-        docxEditorWin.focus();
-        return { error: '当前 Word 文档有未保存的修改，请先在编辑窗口中保存或关闭，再打开其他文档。' };
-      }
+      if (dirtyDocxEditorOpen()) return blockDirtyDocxOpen();
       const picked = await dialog.showOpenDialog(win, { title: '编辑 Word', properties: ['openFile'], filters: [{ name: 'Word 文档', extensions: ['docx'] }] });
       if (picked.canceled || !picked.filePaths[0]) return { canceled: true };
+      // 对话框/读盘期间当前 Word 文档可能已变脏，提交新文档前必须复查，避免覆盖未保存修改。
+      if (dirtyDocxEditorOpen()) return blockDirtyDocxOpen();
       const doc = await docxEditor.readDocxDocument(picked.filePaths[0]);
+      if (dirtyDocxEditorOpen()) return blockDirtyDocxOpen();
       openDocxEditor(doc);
       // 不回传绝对路径：渲染层只用文件名提示，路径留在主进程，减少桥接泄露面。
       return { opened: true, filename: doc.filename };
@@ -1030,13 +1057,15 @@ app.whenReady().then(async () => {
     if (!docxEditorState) return { error: '没有已打开的 Word 文档' };
     return { filename: docxEditorState.filename, bytes: docxEditorState.buffer };
   });
-  async function saveDocxFromRenderer(event, rawBytes, saveAs) {
+  async function saveDocxFromRenderer(event, rawBytes, saveAs, revision) {
     if (!isDocxEditorTrusted(event)) return { error: '不受信任的编辑请求' };
     if (!docxEditorState) return { error: '没有已打开的 Word 文档' };
     const state = docxEditorState;
     if (state.saving) return { error: '正在保存，请稍候' };
     state.saving = true;
     try {
+      if (!Number.isInteger(revision) || revision < 0) throw new Error('无效的编辑版本');
+      state.editRevision = Math.max(state.editRevision || 0, revision);
       const bytes = docxEditor.validateDocxBytes(rawBytes);
       let targetPath;
       if (saveAs) {
@@ -1064,14 +1093,18 @@ app.whenReady().then(async () => {
       state.filename = written.filename;
       state.fingerprint = written.fingerprint;
       state.buffer = bytes;
-      state.dirty = false;
+      // 保存的是调用时快照；写盘期间若收到更高版本号的编辑，文档必须保持未保存状态。
+      const newerEdits = state.editRevision > revision;
+      state.dirty = newerEdits;
       updateDocxEditorTitle();
       if (state.saveAfterClose) {
-        state.allowClose = true;
         state.saveAfterClose = false;
-        setTimeout(() => { if (docxEditorWin && !docxEditorWin.isDestroyed()) docxEditorWin.destroy(); }, 0);
+        if (!newerEdits) {
+          state.allowClose = true;
+          setTimeout(() => { if (docxEditorWin && !docxEditorWin.isDestroyed()) docxEditorWin.destroy(); }, 0);
+        }
       }
-      return { saved: true, filename: written.filename };
+      return { saved: true, filename: written.filename, dirty: newerEdits };
     } catch (error) {
       state.saveAfterClose = false;
       return { error: error.message || '保存失败' };
@@ -1080,21 +1113,30 @@ app.whenReady().then(async () => {
     }
   }
   // Word 保存：串行化避免并发写同一文件；路径与冲突处理全在主进程。
-  ipcMain.handle('desktop:docxSave', (event, bytes) => {
-    const run = docxSaveLock.then(() => saveDocxFromRenderer(event, bytes, false));
+  ipcMain.handle('desktop:docxSave', (event, bytes, revision) => {
+    const run = docxSaveLock.then(() => saveDocxFromRenderer(event, bytes, false, revision));
     docxSaveLock = run.catch(() => {});
     return run;
   });
-  ipcMain.handle('desktop:docxSaveAs', (event, bytes) => {
-    const run = docxSaveLock.then(() => saveDocxFromRenderer(event, bytes, true));
+  ipcMain.handle('desktop:docxSaveAs', (event, bytes, revision) => {
+    const run = docxSaveLock.then(() => saveDocxFromRenderer(event, bytes, true, revision));
     docxSaveLock = run.catch(() => {});
     return run;
   });
-  ipcMain.on('desktop:docxDirty', (event, dirty) => {
+  ipcMain.on('desktop:docxDirty', (event, dirty, revision) => {
     if (!isDocxEditorTrusted(event) || !docxEditorState || typeof dirty !== 'boolean') return;
+    if (!Number.isInteger(revision) || revision < 0) return;
+    // 过期消息（例如保存完成后的旧 revision=false）不能覆盖更新的编辑状态。
+    if (revision < docxEditorState.editRevision) return;
+    docxEditorState.editRevision = revision;
     if (docxEditorState.dirty === dirty) return;
     docxEditorState.dirty = dirty;
     updateDocxEditorTitle();
+  });
+  // 渲染层保存前失败（如超过 50 MB、内核序列化失败）时通知主进程，解除「关闭后保存」的等待态。
+  ipcMain.on('desktop:docxSaveFailed', (event) => {
+    if (!isDocxEditorTrusted(event) || !docxEditorState) return;
+    docxEditorState.saveAfterClose = false;
   });
   // Word (.docx) 导出：复用离线 HTML 管线，公式由注入的栅格化器转 PNG，其余降级纯文本；
   // 写盘只走 files.writeBinaryFile 原子写，失败如实报错。
@@ -1476,6 +1518,11 @@ app.whenReady().then(async () => {
   ipcMain.handle('update:install', async (event, filePath) => {
     if (!isTrusted(event)) return { ok: false, message: '不受信任的更新请求' };
     try {
+      // 安装更新会销毁所有窗口；Word 有未保存修改时必须先阻止，不能等到启动安装器前才检查。
+      if (dirtyDocxEditorOpen()) {
+        focusDocxEditor();
+        return { ok: false, message: '当前 Word 文档有未保存的修改，请先保存或关闭 Word 编辑窗口，再安装更新。' };
+      }
       if (!filePath || path.resolve(filePath) !== path.resolve(updateFilePath || '')) throw new Error('安装包不存在，请重新下载');
       if (process.platform !== 'win32') return { ok: false, message: '当前平台不支持自动安装，请手动运行安装包' };
       launchInstaller(filePath);

@@ -92,6 +92,8 @@ function makeMockElectron() {
     show() { this._shown = true; }
     focus() { this._focused = true; }
     isFocused() { return this._focused; }
+    isMinimized() { return false; }
+    restore() {}
     setTitle(title) { this.title = title; }
     isDestroyed() { return this.destroyed; }
     destroy() { if (this.destroyed) return; this.destroyed = true; this.emit('closed'); }
@@ -258,20 +260,27 @@ test('桥接口径: preload 与主进程的字节校验同结论，并正确转�
     let preloadError = null;
     let mainError = null;
     calls.length = 0;
-    try { await api.save(input); } catch (error) { preloadError = error; }
+    try { await api.save(input, 0); } catch (error) { preloadError = error; }
     try { docxEditor.validateDocxBytes(input); } catch (error) { mainError = error; }
     assert.equal(Boolean(preloadError), Boolean(mainError), `两边结论不同：${String(input).slice(0, 30)}`);
     if (preloadError) assert.equal(preloadError.message, mainError.message);
-    else assert.equal(calls[0].channel, 'desktop:docxSave');
+    else { assert.equal(calls[0].channel, 'desktop:docxSave'); assert.equal(calls[0].args[1], 0); }
   }
   calls.length = 0;
   await api.document();
   assert.equal(calls[0].channel, 'desktop:docxDocument');
   assert.deepEqual(calls[0].args, []);
   calls.length = 0;
-  api.setDirty(true);
-  assert.deepEqual(calls[0], { channel: 'desktop:docxDirty', args: [true] });
-  assert.throws(() => api.setDirty('yes'), /无效的文档状态/);
+  api.setDirty(true, 0);
+  assert.deepEqual(calls[0], { channel: 'desktop:docxDirty', args: [true, 0] });
+  assert.throws(() => api.setDirty('yes', 0), /无效的文档状态/);
+  assert.throws(() => api.setDirty(true), /无效的编辑版本/);
+  const validBytes = new Uint8Array(Buffer.concat([ZIP, Buffer.from('ok')]));
+  assert.throws(() => api.save(validBytes, -1), /无效的编辑版本/);
+  assert.throws(() => api.saveAs(validBytes, 1.5), /无效的编辑版本/);
+  calls.length = 0;
+  api.saveFailed();
+  assert.deepEqual(calls[0], { channel: 'desktop:docxSaveFailed', args: [] });
 
   const seen = [];
   const unsubscribe = api.onCommand((action) => seen.push(action));
@@ -283,19 +292,20 @@ test('桥接口径: preload 与主进程的字节校验同结论，并正确转�
 });
 
 test('桥接口径: 主进程 Word 编辑器 IPC、窗口隔离与文件生命周期', async () => {
-  await withMain(async ({ handlers, onHandlers, windows, dialogQueues, dialogCalls, trustedMain, filesDir, getMenu }) => {
+  await withMain(async ({ handlers, onHandlers, windows, dialogQueues, dialogCalls, trustedMain, filesDir, getMenu, electron }) => {
     const docPath = path.join(filesDir, '原稿.docx');
     const initial = Buffer.concat([ZIP, Buffer.from('initial')]);
     await fs.writeFile(docPath, initial);
-    const docxWin = () => windows.find((w) => w.options.webPreferences.preload?.includes('docx-editor-preload.cjs'));
+    const docxWin = () => windows.find((w) => w.options.webPreferences.preload?.includes('docx-editor-preload.cjs') && !w.destroyed);
     const docxEvent = (win) => ({ sender: win.webContents, senderFrame: { url: VIEWER_URL } });
     const forged = { sender: { send() {} }, senderFrame: { url: VIEWER_URL } };
+    const savedValidBytes = () => Buffer.concat([ZIP, Buffer.from('valid')]);
 
     // 未信任的主窗口请求全部拒绝
     assert.deepEqual(await handlers['desktop:editDocx']({}), { canceled: true });
     assert.deepEqual(await handlers['desktop:docxDocument'](trustedMain), { error: '不受信任的编辑请求' });
     assert.deepEqual(await handlers['desktop:docxDocument'](forged), { error: '不受信任的编辑请求' });
-    assert.deepEqual(await handlers['desktop:docxSave'](trustedMain, initial), { error: '不受信任的编辑请求' });
+    assert.deepEqual(await handlers['desktop:docxSave'](trustedMain, initial, 0), { error: '不受信任的编辑请求' });
     assert.equal(docxWin(), undefined);
 
     // 主窗口通过对话框打开；新建的编辑窗口必须启用完整沙箱与隔离 preload
@@ -317,20 +327,21 @@ test('桥接口径: 主进程 Word 编辑器 IPC、窗口隔离与文件生命�
     assert.equal(docResult.filename, '原稿.docx');
     assert.equal(Buffer.from(docResult.bytes).equals(initial), true);
     assert.equal('filepath' in docResult, false);
-    assert.deepEqual(await handlers['desktop:docxSave'](docxEvent(win), Buffer.from('not zip')), { error: '文件不是有效的 .docx 文档' });
+    assert.deepEqual(await handlers['desktop:docxSave'](docxEvent(win), Buffer.from('not zip'), 0), { error: '文件不是有效的 .docx 文档' });
+    assert.deepEqual(await handlers['desktop:docxSave'](docxEvent(win), savedValidBytes(), -1), { error: '无效的编辑版本' });
 
     // 脏状态只接受编辑窗口的布尔事件，并同步窗口标题
-    onHandlers['desktop:docxDirty'](trustedMain, true);
+    onHandlers['desktop:docxDirty'](trustedMain, true, 1);
     assert(!win.title.startsWith('● '));
-    onHandlers['desktop:docxDirty'](docxEvent(win), 'yes');
+    onHandlers['desktop:docxDirty'](docxEvent(win), 'yes', 1);
     assert(!win.title.startsWith('● '));
-    onHandlers['desktop:docxDirty'](docxEvent(win), true);
+    onHandlers['desktop:docxDirty'](docxEvent(win), true, 1);
     assert(win.title.startsWith('● 原稿.docx'), win.title);
 
     // 同一路径保存：写盘、更新指纹、清除脏状态
     const savedBytes = Buffer.concat([ZIP, Buffer.from('saved-1')]);
-    const saved = await handlers['desktop:docxSave'](docxEvent(win), savedBytes);
-    assert.deepEqual(saved, { saved: true, filename: '原稿.docx' });
+    const saved = await handlers['desktop:docxSave'](docxEvent(win), savedBytes, 1);
+    assert.deepEqual(saved, { saved: true, filename: '原稿.docx', dirty: false });
     assert.equal((await fs.readFile(docPath)).subarray(4).toString(), 'saved-1');
     assert(!win.title.startsWith('● '));
     assert.equal(dialogCalls.save, 0);
@@ -338,29 +349,36 @@ test('桥接口径: 主进程 Word 编辑器 IPC、窗口隔离与文件生命�
     // 另存为：走系统保存框，新文件落盘，窗口文件名同步
     const saveAsPath = path.join(filesDir, '另存目标');
     dialogQueues.save.push({ canceled: false, filePath: saveAsPath });
-    const savedAs = await handlers['desktop:docxSaveAs'](docxEvent(win), Buffer.concat([ZIP, Buffer.from('saved-as')]));
-    assert.deepEqual(savedAs, { saved: true, filename: '另存目标.docx' });
+    const savedAs = await handlers['desktop:docxSaveAs'](docxEvent(win), Buffer.concat([ZIP, Buffer.from('saved-as')]), 1);
+    assert.deepEqual(savedAs, { saved: true, filename: '另存目标.docx', dirty: false });
     assert.equal((await fs.readFile(`${saveAsPath}.docx`)).subarray(4).toString(), 'saved-as');
     assert.equal((await handlers['desktop:docxDocument'](docxEvent(win))).filename, '另存目标.docx');
 
     // 冲突：外部修改磁盘文件后保存必须先询问；取消不覆盖，覆盖才写入
     await fs.writeFile(`${saveAsPath}.docx`, Buffer.concat([ZIP, Buffer.from('external')]));
     dialogQueues.message.push(2);
-    const canceled = await handlers['desktop:docxSave'](docxEvent(win), Buffer.concat([ZIP, Buffer.from('mine')]));
+    const canceled = await handlers['desktop:docxSave'](docxEvent(win), Buffer.concat([ZIP, Buffer.from('mine')]), 1);
     assert.deepEqual(canceled, { canceled: true });
     assert.equal((await fs.readFile(`${saveAsPath}.docx`)).subarray(4).toString(), 'external');
     dialogQueues.message.push(0);
-    const overwritten = await handlers['desktop:docxSave'](docxEvent(win), Buffer.concat([ZIP, Buffer.from('mine')]));
-    assert.deepEqual(overwritten, { saved: true, filename: '另存目标.docx' });
+    const overwritten = await handlers['desktop:docxSave'](docxEvent(win), Buffer.concat([ZIP, Buffer.from('mine')]), 1);
+    assert.deepEqual(overwritten, { saved: true, filename: '另存目标.docx', dirty: false });
     assert.equal((await fs.readFile(`${saveAsPath}.docx`)).subarray(4).toString(), 'mine');
 
     // 当前有未保存修改时，拒绝直接打开另一份 Word（避免静默覆盖窗口）
-    onHandlers['desktop:docxDirty'](docxEvent(win), true);
+    onHandlers['desktop:docxDirty'](docxEvent(win), true, 2);
     const opensBefore = dialogCalls.open;
     const blocked = await handlers['desktop:editDocx'](trustedMain);
     assert.match(blocked.error, /未保存/);
     assert.equal(dialogCalls.open, opensBefore);
-    onHandlers['desktop:docxDirty'](docxEvent(win), false);
+    // Word 脏时安装更新必须先被拦截，不能销毁窗口导致编辑丢失
+    const blockedUpdate = await handlers['update:install'](trustedMain, path.join(filesDir, 'setup.exe'));
+    assert.equal(blockedUpdate.ok, false);
+    assert.match(blockedUpdate.message, /Word 文档有未保存的修改/);
+    onHandlers['desktop:docxDirty'](docxEvent(win), false, 2);
+    const cleanUpdate = await handlers['update:install'](trustedMain, path.join(filesDir, 'setup.exe'));
+    assert.equal(cleanUpdate.ok, false);
+    assert.doesNotMatch(cleanUpdate.message, /Word 文档有未保存的修改/);
 
     // 无未保存修改时复用同一个窗口并重新载入
     dialogQueues.open.push({ canceled: false, filePaths: [docPath] });
@@ -368,6 +386,86 @@ test('桥接口径: 主进程 Word 编辑器 IPC、窗口隔离与文件生命�
     assert.deepEqual(reopened, { opened: true, filename: '原稿.docx' });
     assert.equal(windows.filter((w) => w.options.webPreferences.preload?.includes('docx-editor-preload.cjs')).length, 1);
     assert.equal(win.webContents.url, VIEWER_URL);
+
+    // 保存期间又有新编辑：主进程按 revision 判定仍为脏，旧 revision 的 false 不能清脏
+    onHandlers['desktop:docxDirty'](docxEvent(win), true, 1);
+    const racingSave = handlers['desktop:docxSave'](docxEvent(win), Buffer.concat([ZIP, Buffer.from('race-1')]), 1);
+    onHandlers['desktop:docxDirty'](docxEvent(win), true, 2);
+    const raceResult = await racingSave;
+    assert.deepEqual(raceResult, { saved: true, filename: '原稿.docx', dirty: true });
+    assert(win.title.startsWith('● 原稿.docx'), '保存期间的新编辑必须保持脏标题');
+    onHandlers['desktop:docxDirty'](docxEvent(win), false, 1);
+    assert(win.title.startsWith('● 原稿.docx'), '旧 revision 的干净通知必须被忽略');
+    const secondSave = await handlers['desktop:docxSave'](docxEvent(win), Buffer.concat([ZIP, Buffer.from('race-2')]), 2);
+    assert.deepEqual(secondSave, { saved: true, filename: '原稿.docx', dirty: false });
+    assert(!win.title.startsWith('● '));
+    assert.equal((await fs.readFile(docPath)).subarray(4).toString(), 'race-2');
+
+    // 打开对话框期间当前文档变脏：选定新文件后也必须复查并拒绝覆盖
+    const otherPath = path.join(filesDir, '另一份.docx');
+    await fs.writeFile(otherPath, Buffer.concat([ZIP, Buffer.from('other')]));
+    let resolveOpen;
+    dialogQueues.open.push(new Promise((resolve) => { resolveOpen = resolve; }));
+    const pendingOpen = handlers['desktop:editDocx'](trustedMain);
+    await Promise.resolve();
+    onHandlers['desktop:docxDirty'](docxEvent(win), true, 3);
+    resolveOpen({ canceled: false, filePaths: [otherPath] });
+    const racedOpen = await pendingOpen;
+    assert.match(racedOpen.error, /未保存/);
+    assert.equal((await handlers['desktop:docxDocument'](docxEvent(win))).filename, '原稿.docx');
+    onHandlers['desktop:docxDirty'](docxEvent(win), false, 3);
+
+    // 关闭时选「保存」后若期间有新编辑，不销毁窗口；再次关闭仍会询问
+    onHandlers['desktop:docxDirty'](docxEvent(win), true, 4);
+    dialogQueues.message.push(0);
+    win.webContents.sent.length = 0;
+    assert.equal(win.close(), true, '脏文档关闭应先被拦截');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.deepEqual(win.webContents.sent.at(-1), ['docx:command', 'save']);
+    onHandlers['desktop:docxDirty'](docxEvent(win), true, 5);
+    const closeSave = await handlers['desktop:docxSave'](docxEvent(win), Buffer.concat([ZIP, Buffer.from('close-race')]), 4);
+    assert.equal(closeSave.dirty, true);
+    assert.equal(win.destroyed, false, '关闭触发的保存若漏掉新编辑，不能销毁窗口');
+    const messagesBefore = dialogCalls.message.length;
+    dialogQueues.message.push(1);
+    assert.equal(win.close(), true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(dialogCalls.message.length, messagesBefore + 1, '再次关闭必须重新询问用户');
+    assert.equal(win.destroyed, true);
+
+    // 关闭触发的保存若渲染层在 IPC 前失败（大文件/序列化失败），必须解除卡死，之后可以正常关闭
+    dialogQueues.open.push({ canceled: false, filePaths: [docPath] });
+    await handlers['desktop:editDocx'](trustedMain);
+    const failedWin = docxWin();
+    onHandlers['desktop:docxDirty'](docxEvent(failedWin), true, 1);
+    dialogQueues.message.push(0);
+    failedWin.webContents.sent.length = 0;
+    assert.equal(failedWin.close(), true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.deepEqual(failedWin.webContents.sent.at(-1), ['docx:command', 'save']);
+    onHandlers['desktop:docxSaveFailed'](docxEvent(failedWin));
+    dialogQueues.message.push(1);
+    assert.equal(failedWin.close(), true);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(failedWin.destroyed, true, '保存失败后用户应能再次关闭并选择不保存');
+
+    // 主窗口关闭但 Word 仍脏时，启动第二个实例不能因已销毁的 win 抛异常，且应重建主窗口
+    dialogQueues.open.push({ canceled: false, filePaths: [docPath] });
+    await handlers['desktop:editDocx'](trustedMain);
+    const liveDocxWin = docxWin();
+    onHandlers['desktop:docxDirty'](docxEvent(liveDocxWin), true, 1);
+    const mainWin = windows.find((w) => w.options.webPreferences.preload?.includes(`desktop${path.sep}preload.cjs`) && !w.options.webPreferences.preload.includes('docx-editor'));
+    assert.ok(mainWin, '应存在主窗口');
+    mainWin.destroy();
+    assert.equal(liveDocxWin.destroyed, false, '主窗口关闭时脏 Word 窗口应保留');
+    const mainCountBefore = windows.filter((w) => w.options.webPreferences.preload?.includes(`desktop${path.sep}preload.cjs`) && !w.options.webPreferences.preload.includes('docx-editor')).length;
+    assert.doesNotThrow(() => electron.app.emit('second-instance', {}, [], []));
+    const mainCountAfter = windows.filter((w) => w.options.webPreferences.preload?.includes(`desktop${path.sep}preload.cjs`) && !w.options.webPreferences.preload.includes('docx-editor')).length;
+    assert.equal(mainCountAfter, mainCountBefore + 1, '第二实例应重建已销毁的主窗口');
+
+    // 渲染进程崩溃后 Word 窗口应被释放，不留下无法关闭的窗口
+    liveDocxWin.webContents.emit('render-process-gone', {}, { reason: 'crashed' });
+    assert.equal(liveDocxWin.destroyed, true);
 
     // 无效 .docx 不会创建/替换窗口
     const badPath = path.join(filesDir, '伪装.docx');

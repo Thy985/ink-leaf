@@ -17,12 +17,17 @@ function validDirty(value) {
   if (typeof value !== 'boolean') throw new Error('无效的文档状态');
   return value;
 }
+function validRevision(value) {
+  if (!Number.isInteger(value) || value < 0) throw new Error('无效的编辑版本');
+  return value;
+}
 
 contextBridge.exposeInMainWorld('docxEditor', Object.freeze({
   document() { return ipcRenderer.invoke('desktop:docxDocument'); },
-  save(bytes) { return ipcRenderer.invoke('desktop:docxSave', toBytes(bytes)); },
-  saveAs(bytes) { return ipcRenderer.invoke('desktop:docxSaveAs', toBytes(bytes)); },
-  setDirty(dirty) { ipcRenderer.send('desktop:docxDirty', validDirty(dirty)); },
+  save(bytes, revision) { return ipcRenderer.invoke('desktop:docxSave', toBytes(bytes), validRevision(revision)); },
+  saveAs(bytes, revision) { return ipcRenderer.invoke('desktop:docxSaveAs', toBytes(bytes), validRevision(revision)); },
+  setDirty(dirty, revision) { ipcRenderer.send('desktop:docxDirty', validDirty(dirty), validRevision(revision)); },
+  saveFailed() { ipcRenderer.send('desktop:docxSaveFailed'); },
   onCommand(callback) {
     if (typeof callback !== 'function') throw new TypeError('callback 必须是函数');
     const listener = (_event, action) => callback(action);

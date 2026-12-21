@@ -18,6 +18,8 @@ const toastText = ref('');
 const fontNote = ref('');
 let toastTimer = null;
 let unsubscribeCommand = null;
+// 每次编辑递增；保存完成后只有版本未变才能把文档标记为干净。
+let editRevision = 0;
 
 const fonts = useFonts(packagedFonts(), cjkFonts({ loading: 'wait' }));
 
@@ -32,10 +34,16 @@ function setWindowTitle() {
 }
 
 function markDirty() {
-  if (status.value !== 'ready' || dirty.value) return;
-  dirty.value = true;
-  setWindowTitle();
-  window.docxEditor?.setDirty(true);
+  if (status.value !== 'ready') return;
+  editRevision += 1;
+  if (!dirty.value) {
+    dirty.value = true;
+    setWindowTitle();
+    window.docxEditor?.setDirty(true, editRevision);
+  } else if (saving.value) {
+    // 保存进行中仍可继续输入：把新版本号同步给主进程，避免保存完成时误清脏状态。
+    window.docxEditor?.setDirty(true, editRevision);
+  }
 }
 
 function onReady() {
@@ -57,22 +65,32 @@ function toBytes(value) {
 async function saveDocx(saveAs = false) {
   if (saving.value || !status.value || status.value === 'loading') return;
   if (!window.docxEditor) { showToast('编辑桥不可用：此页面只能在墨页桌面版内打开。'); return; }
+  const revisionAtSave = editRevision;
   saving.value = true;
   try {
     const buffer = await editorRef.value?.save?.();
     if (!buffer) throw new Error('没有可保存的内容');
     const data = toBytes(buffer);
-    const result = saveAs ? await window.docxEditor.saveAs(data) : await window.docxEditor.save(data);
+    const result = saveAs ? await window.docxEditor.saveAs(data, revisionAtSave) : await window.docxEditor.save(data, revisionAtSave);
     if (result?.error) throw new Error(result.error);
     if (result?.canceled) { showToast('已取消保存'); return; }
     if (result?.saved) {
       if (result.filename) filename.value = result.filename;
-      dirty.value = false;
-      window.docxEditor.setDirty(false);
-      setWindowTitle();
-      showToast(`已保存 ${filename.value}`);
+      const newerEdits = editRevision !== revisionAtSave || result.dirty === true;
+      if (newerEdits) {
+        dirty.value = true;
+        window.docxEditor.setDirty(true, editRevision);
+        setWindowTitle();
+        showToast(`已保存 ${filename.value}，但保存期间有新修改尚未保存`);
+      } else {
+        dirty.value = false;
+        window.docxEditor.setDirty(false, editRevision);
+        setWindowTitle();
+        showToast(`已保存 ${filename.value}`);
+      }
     }
   } catch (err) {
+    window.docxEditor?.saveFailed?.();
     showToast(err?.message || '保存失败');
   } finally {
     saving.value = false;

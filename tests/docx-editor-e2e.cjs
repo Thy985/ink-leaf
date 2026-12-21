@@ -26,6 +26,19 @@ async function docxText(file) {
   return result.value;
 }
 
+async function makeLargeFixture(file) {
+  const doc = new Document({
+    creator: 'ink-leaf e2e',
+    title: '保存竞态回归',
+    sections: [{
+      children: Array.from({ length: 1600 }, (_, i) => new Paragraph({
+        children: [new TextRun(`段落 ${i} 中文内容用于延长保存时间，确保保存期间还能继续输入。`.repeat(4))],
+      })),
+    }],
+  });
+  await fs.writeFile(file, await Packer.toBuffer(doc));
+}
+
 async function makeFixture(file) {
   const doc = new Document({
     creator: 'ink-leaf e2e',
@@ -61,7 +74,9 @@ async function makeFixture(file) {
   const source = path.join(files, '原稿.docx');
   const saveAsTarget = path.join(files, '另存文档');
   const badSource = path.join(files, '伪装.docx');
+  const raceSource = path.join(files, '保存竞态.docx');
   await makeFixture(source);
+  await makeLargeFixture(raceSource);
   await fs.writeFile(badSource, 'not a zip');
 
   let app;
@@ -202,6 +217,34 @@ async function makeFixture(file) {
     assert.equal(await app.evaluate(() => globalThis.__testDialogs.messageLog.length), messagesBeforeCleanClose, '干净文档关闭不应弹保存询问');
     console.log('PASS 重新打开保存结果正确，干净窗口直接关闭');
 
+    // 保存竞态：大文档保存进行中继续输入，保存完成后仍须保持未保存，第二次保存才能落盘新内容
+    await queue('open', { canceled: false, filePaths: [raceSource] });
+    await mainMenuClick('编辑 Word (.docx)…');
+    docxPage = await waitDocxPage();
+    await docxPage.waitForSelector('[data-testid="editor-host"]', { timeout: 30000 });
+    await docxPage.waitForFunction(() => document.body.innerText.includes('段落 0'), null, { timeout: 30000 });
+    await docxPage.waitForTimeout(800);
+    await docxPage.getByText('段落 0 中文内容', { exact: false }).first().click();
+    await docxPage.keyboard.press('End');
+    await docxPage.keyboard.type('RACE-AAA');
+    await docxPage.waitForFunction(() => document.querySelector('.docx-dirty')?.textContent === '未保存');
+    await docxPage.evaluate(() => { document.querySelector('[data-testid="save"]').click(); });
+    await docxPage.keyboard.type('RACE-BBB');
+    await docxPage.waitForFunction(() => document.querySelector('.docx-toast')?.textContent?.includes('已保存') && !document.querySelector('[data-testid="save"]')?.disabled, null, { timeout: 60000 });
+    await docxPage.waitForTimeout(150);
+    assert.equal(await docxPage.locator('.docx-dirty').count(), 1, '保存期间的新输入必须仍标记未保存');
+    assert((await docxPage.title()).startsWith('● '), '保存期间有新输入时标题必须保留脏标记');
+    assert((await docxText(raceSource)).includes('RACE-AAA'), '第一次保存应已写入快照内容');
+    await docxPage.locator('[data-testid="save"]').click();
+    await docxPage.waitForFunction(() => !document.querySelector('.docx-dirty') && !document.querySelector('[data-testid="save"]')?.disabled, null, { timeout: 60000 });
+    assert((await docxText(raceSource)).includes('RACE-BBB'), '第二次保存应把保存期间的新输入写入磁盘');
+    await app.evaluate(({ BrowserWindow }) => {
+      const win = BrowserWindow.getAllWindows().find((candidate) => candidate.webContents.getURL().startsWith('inkstone-docx://'));
+      win.close();
+    });
+    await waitFor(() => !findDocxPage(), '保存竞态回归后干净窗口未关闭', 10000);
+    console.log('PASS 保存期间继续输入不丢字，完成时保持未保存');
+
     // 无效 .docx 在打开前被主进程拒绝，不创建窗口
     await queue('open', { canceled: false, filePaths: [badSource] });
     const invalid = await main.evaluate(() => window.desktop.editDocx());
@@ -211,7 +254,7 @@ async function makeFixture(file) {
 
     assert.deepEqual(errors, [], `页面错误：${errors.join('\n')}`);
     assert.deepEqual(await app.evaluate(() => globalThis.__testDialogs.external), []);
-    console.log('ALL PASS: 9 desktop Word editor checks');
+    console.log('ALL PASS: 10 desktop Word editor checks');
   } finally {
     if (app) await app.close().catch(() => {});
     await fs.rm(temp, { recursive: true, force: true });
