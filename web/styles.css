@@ -783,7 +783,7 @@ html[data-theme=dark] .icon-tip{background:#dbe7d1;color:#25301e}
 .ai-stream .ai-proposal-card{margin-bottom:0}
 .ai-draft{border:1px solid var(--line);border-radius:8px;background:var(--paper);padding:10px 12px}
 .ai-draft[hidden]{display:none}
-.ai-analysis-view{display:flex;flex-direction:column;gap:8px;border:1px solid var(--line);border-radius:8px;background:var(--paper);overflow:hidden}
+.ai-analysis-view{flex:none;display:flex;flex-direction:column;gap:8px;border:1px solid var(--line);border-radius:8px;background:var(--paper);overflow:hidden}
 .ai-analysis-view[hidden]{display:none}
 .ai-analysis-view .ai-analysis-stale{padding:8px 10px}
 .ai-analysis-view .ai-analysis-controls{padding:8px 10px;border-bottom:1px solid var(--line)}
