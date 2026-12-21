@@ -304,7 +304,8 @@ test('文件菜单: PDF 导出与预览条目排在 Word 条目之后，不改�
     assert.notEqual(pdfIndex, -1, '应有「导出 PDF」条目');
     assert.equal(labels[pdfIndex + 1], '导出 Word (.docx)');
     assert.equal(labels[pdfIndex + 2], '导入 Word (.docx)…');
-    assert.equal(labels[pdfIndex + 3], '导出 PDF 设置…');
-    assert.equal(labels[pdfIndex + 4], '预览 PDF…');
+    assert.equal(labels[pdfIndex + 3], '编辑 Word (.docx)…');
+    assert.equal(labels[pdfIndex + 4], '导出 PDF 设置…');
+    assert.equal(labels[pdfIndex + 5], '预览 PDF…');
   });
 });

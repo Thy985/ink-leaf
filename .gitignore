@@ -51,3 +51,6 @@ android/app/src/main/assets/www/
 
 # Agent 任务状态产物（onboard 四件套，本地留档不入库）
 .agent/
+
+# Generated DOCX editor bundle (desktop build only)
+desktop/docx-editor-assets/

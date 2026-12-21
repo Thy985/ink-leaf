@@ -2657,6 +2657,23 @@ async function importDocx() {
   }
 }
 
+// 内置 Word 编辑器：路径由主进程对话框产生，渲染层不发路径；独立窗口不改当前 Markdown 文档。
+async function editDocxInWindow() {
+  if (!desktop) { toast('编辑 Word 目前仅在桌面版提供'); return; }
+  if (composing) { toast('请先完成输入法选词'); return; }
+  if (desktopBusy) return;
+  desktopBusy = true;
+  try {
+    const result = await desktop.editDocx();
+    if (result?.error) toast(result.error);
+    else if (result?.opened) toast(`已打开 Word 编辑窗口：${result.filename}`);
+  } catch (error) {
+    toast(friendlyError(error, '无法打开 Word 编辑器'));
+  } finally {
+    desktopBusy = false;
+  }
+}
+
 // Android may stop the WebView without beforeunload. Flush synchronously when
 // backgrounded, including the visible IME DOM, without disrupting composition.
 function flushDraft() {
@@ -3574,6 +3591,7 @@ function nativeCommand(action, payload) {
   if (action === 'insertImage') return insertLocalImagesFromPicker();
   if (action === 'exportDocx') return exportDocx();
   if (action === 'importDocx') return importDocx();
+  if (action === 'editDocx') return editDocxInWindow();
   if (action === 'find' || action === 'replace') { openFind(); if (action === 'replace') $('replace-input').focus(); return; }
   const ids = {source:'source-toggle',focus:'focus-toggle',theme:'theme-toggle',outline:'sidebar-toggle',help:'help-toggle'};
   if (ids[action]) $(ids[action]).click();

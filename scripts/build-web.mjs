@@ -118,5 +118,29 @@ const AI_LICENSE_FALLBACK = {
   ],
 };
 for (const name of ['ai', '@ai-sdk/openai-compatible']) await notice(name, AI_LICENSE_FALLBACK);
+
+// 桌面 Word 编辑器（独立窗口，仅在桌面安装包里随 desktop/docx-editor-assets 分发）：
+// 收录引擎、Vue 适配器、界面语言与自带字体包的许可证；字体包还带有单独列出的字体许可文件。
+const DOCX_LICENSE_FALLBACK = {
+  file: 'licenses/nodable-entities-MIT.txt',
+  packages: ['@nodable/entities'],
+};
+for (const name of ['@docx-editor.dev/core', '@docx-editor.dev/vue', '@docx-editor.dev/fonts', '@docx-editor.dev/fonts-cjk', '@docx-editor.dev/i18n', 'vue']) {
+  await notice(name, DOCX_LICENSE_FALLBACK);
+}
+notices.push('\n===== @docx-editor.dev bundled third-party notices and font licenses =====\n');
+for (const name of ['@docx-editor.dev/core', '@docx-editor.dev/vue', '@docx-editor.dev/fonts', '@docx-editor.dev/fonts-cjk', '@docx-editor.dev/i18n']) {
+  const dir = path.join(root, 'node_modules', name);
+  try {
+    notices.push(`\n--- ${name} / THIRD_PARTY_NOTICES.md ---\n${await readFile(path.join(dir, 'THIRD_PARTY_NOTICES.md'), 'utf8')}`);
+  } catch { /* 没有该文件则跳过 */ }
+  let licenseFiles = [];
+  try {
+    licenseFiles = (await readdir(path.join(dir, 'licenses'))).filter((file) => /\.(txt|md)$/i.test(file)).sort();
+  } catch { /* 没有 licenses/ 目录则跳过 */ }
+  for (const file of licenseFiles) {
+    notices.push(`\n--- ${name} / licenses/${file} ---\n${await readFile(path.join(dir, 'licenses', file), 'utf8')}`);
+  }
+}
 await writeFile(path.join(vendor, 'licenses.txt'), notices.join('\n') + '\n');
 console.log('Built shared Web/Desktop renderer, local KaTeX assets and upstream notices.');
