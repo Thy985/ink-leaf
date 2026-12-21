@@ -29,6 +29,31 @@ const MAX_FORMULA_IMAGES = 200;
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const MAX_OUTPUT_BYTES = 10 * 1024 * 1024;
 
+// A4 纵向默认节 = 11906×16838 twips、四边各 1440 twips 边距，换算到 96 DPI 后
+// 正文可用区域约 601×930 px。图片按这个框等比缩小，避免宽图/长截图溢出版面。
+const TWIPS_PER_INCH = 1440;
+const PX_PER_INCH = 96;
+const PAGE_CONTENT_WIDTH_PX = Math.floor(((11906 - 1440 * 2) / TWIPS_PER_INCH) * PX_PER_INCH);
+const PAGE_CONTENT_HEIGHT_PX = Math.floor(((16838 - 1440 * 2) / TWIPS_PER_INCH) * PX_PER_INCH);
+
+function fitImageSize(width, height) {
+  if (!(width > 0) || !(height > 0)) return { width, height };
+  const scale = Math.min(1, PAGE_CONTENT_WIDTH_PX / width, PAGE_CONTENT_HEIGHT_PX / height);
+  return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) };
+}
+
+// 同一类降级提示可能按条目重复出现（任务列表、非法链接等），按原文合并并标注处数，
+// 避免长文档把 toast 刷成几十条相同句子。
+function summarizeWarnings(list) {
+  const order = [];
+  const counts = new Map();
+  for (const message of list) {
+    if (!counts.has(message)) { counts.set(message, 0); order.push(message); }
+    counts.set(message, counts.get(message) + 1);
+  }
+  return order.map((message) => (counts.get(message) > 1 ? `${message}（共 ${counts.get(message)} 处）` : message));
+}
+
 // 只放行渲染层本来就允许的链接协议；javascript:/file: 等一律降级为纯文本，避免把不可信链接带进文档。
 const ALLOWED_LINK_SCHEME = /^(https?:|mailto:|#)/i;
 const MONO_FONT = 'Consolas, "Liberation Mono", monospace';
@@ -266,7 +291,7 @@ function imageRuns(el, ctx) {
   return [new ImageRun({
     type: sniff.type,
     data,
-    transformation: { width: size.width, height: size.height },
+    transformation: fitImageSize(size.width, size.height),
     altText: { description: alt || '图片' },
   })];
 }
@@ -278,7 +303,7 @@ function formulaRuns(el, ctx) {
     return [new ImageRun({
       type: 'png',
       data: raster.png,
-      transformation: { width: raster.width, height: raster.height },
+      transformation: fitImageSize(raster.width, raster.height),
       altText: { description: '公式' },
     })];
   }
@@ -507,11 +532,15 @@ async function htmlToDocxBuffer(html, options = {}) {
   const doc = new Document(docOptions);
   const buffer = await Packer.toBuffer(doc);
   if (buffer.length > MAX_OUTPUT_BYTES) throw new Error('导出的 Word 文件超过 10 MB 限制');
-  return { buffer, warnings };
+  return { buffer, warnings: summarizeWarnings(warnings) };
 }
 
 module.exports = {
   DOCX_MAX_HTML_BYTES,
   MAX_FORMULA_IMAGES,
+  PAGE_CONTENT_WIDTH_PX,
+  PAGE_CONTENT_HEIGHT_PX,
+  fitImageSize,
+  summarizeWarnings,
   htmlToDocxBuffer,
 };

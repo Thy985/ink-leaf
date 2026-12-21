@@ -32,7 +32,8 @@ async function rasterizeFormulas({ html, items, BrowserWindow, tempDir }) {
   try {
     const stamp = `${process.pid}-${Date.now()}-${crypto.randomBytes(6).toString('hex')}`;
     const tmpHtml = path.join(tempDir, `ink-docx-formula-${stamp}.html`);
-    await fsp.writeFile(tmpHtml, html, 'utf8');
+    // 临时 HTML 含正文与公式，与 PDF 导出的临时文件同口径，仅当前用户可读写。
+    await fsp.writeFile(tmpHtml, html, { encoding: 'utf8', mode: 0o600 });
     tempFiles.push(tmpHtml);
 
     // 必须使用独立的 temp: 分区会话：webRequest 过滤器挂在 Session 上、不随 webContents

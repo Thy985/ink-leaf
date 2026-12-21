@@ -5,6 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs/promises');
 const os = require('node:os');
 const path = require('node:path');
+const zlib = require('node:zlib');
 const mammoth = require('mammoth');
 
 const exporter = require('../desktop/docx-export.cjs');
@@ -21,6 +22,33 @@ async function readBack(buffer) {
 
 function assertZipMagic(buffer) {
   assert.equal(buffer.subarray(0, 4).toString('latin1'), 'PK\x03\x04', '产物必须是合法 ZIP（.docx）');
+}
+
+// 从 .docx 的中央目录读出指定条目文本，用于检查 document.xml 里的真实页面尺寸与图片 extent。
+function readZipEntry(buffer, name) {
+  const eocd = buffer.lastIndexOf(Buffer.from([0x50, 0x4b, 0x05, 0x06]));
+  assert.notEqual(eocd, -1, '缺少 ZIP EOCD');
+  const count = buffer.readUInt16LE(eocd + 10);
+  let p = buffer.readUInt32LE(eocd + 16);
+  for (let i = 0; i < count; i += 1) {
+    assert.equal(buffer.readUInt32LE(p), 0x02014b50, '中央目录记录签名');
+    const method = buffer.readUInt16LE(p + 10);
+    const compSize = buffer.readUInt32LE(p + 20);
+    const nameLen = buffer.readUInt16LE(p + 28);
+    const extraLen = buffer.readUInt16LE(p + 30);
+    const commentLen = buffer.readUInt16LE(p + 32);
+    const localOffset = buffer.readUInt32LE(p + 42);
+    const entryName = buffer.subarray(p + 46, p + 46 + nameLen).toString('utf8');
+    if (entryName === name) {
+      const lNameLen = buffer.readUInt16LE(localOffset + 26);
+      const lExtraLen = buffer.readUInt16LE(localOffset + 28);
+      const start = localOffset + 30 + lNameLen + lExtraLen;
+      const data = buffer.subarray(start, start + compSize);
+      return (method === 0 ? data : zlib.inflateRawSync(data)).toString('utf8');
+    }
+    p += 46 + nameLen + extraLen + commentLen;
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------------------
@@ -171,8 +199,10 @@ test('截断/畸形的 PNG/JPEG/GIF/BMP/WebP 均降级为文字说明并记中�
   const imgs = fixtures.map((f) => `<img src="data:${f.mime};base64,${f.bytes.toString('base64')}" alt="${f.alt}">`).join('');
   const { buffer, warnings } = await exporter.htmlToDocxBuffer(`<main><p>${imgs}</p></main>`);
   assertZipMagic(buffer);
-  assert.ok(warnings.length >= fixtures.length, `应有各格式降级 warning：${warnings.join(' | ')}`);
+  // 5 张全降级：同类提示合并为「无法读取图片尺寸…（共 3 处）」，WebP 与格式不受支持各一条。
+  assert.equal(warnings.length, 3, `应合并同类降级 warning：${warnings.join(' | ')}`);
   assert.ok(warnings.every((w) => /文字说明|WebP/.test(w)));
+  assert.ok(warnings.some((w) => /无法读取图片尺寸.*共 3 处/.test(w)), `同类提示应标注处数：${warnings.join(' | ')}`);
   const { text } = await readBack(buffer);
   for (const f of fixtures) assert.ok(text.includes(f.alt), `缺少降级标注 ${f.alt}`);
 });
@@ -375,4 +405,51 @@ test('栅格化模块自身不 require electron，可在纯 Node 加载', () => 
   const exportSrc = require('node:fs').readFileSync(path.join(__dirname, '..', 'desktop', 'docx-export.cjs'), 'utf8');
   assert.doesNotMatch(exportSrc, /require\(['"]electron['"]\)/);
   assert.doesNotMatch(exportSrc, /require\(['"]\.\.\/web\//);
+});
+
+// ---------------------------------------------------------------------------
+// 图片尺寸贴合页面、warning 去重
+// ---------------------------------------------------------------------------
+
+test('fitImageSize：小图保持原尺寸，宽图/长图按 A4 正文区域等比缩小', () => {
+  assert.deepEqual(exporter.fitImageSize(120, 80), { width: 120, height: 80 });
+  // 2000×1000 宽图缩到正文宽度 601 px，高度等比取整。
+  assert.deepEqual(exporter.fitImageSize(2000, 1000), { width: exporter.PAGE_CONTENT_WIDTH_PX, height: 301 });
+  // 500×2000 长图按正文高度封顶，宽度等比缩小。
+  const tall = exporter.fitImageSize(500, 2000);
+  assert.equal(tall.height, exporter.PAGE_CONTENT_HEIGHT_PX);
+  assert.ok(tall.width <= exporter.PAGE_CONTENT_WIDTH_PX && tall.width > 0);
+  // 退化尺寸原样返回，不产生 0 或 NaN。
+  assert.deepEqual(exporter.fitImageSize(0, 100), { width: 0, height: 100 });
+});
+
+test('宽图写入 docx 时 wp:extent 不超过 A4 正文可用宽度', async () => {
+  // 只需合法 PNG 头：签名 + IHDR（2000×1000），docx 库不解码像素，只嵌入原始字节。
+  const png = Buffer.alloc(33);
+  Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]).copy(png, 0);
+  png.writeUInt32BE(13, 8);
+  png.write('IHDR', 12, 'ascii');
+  png.writeUInt32BE(2000, 16);
+  png.writeUInt32BE(1000, 20);
+  const html = `<main><p><img src="data:image/png;base64,${png.toString('base64')}" alt="宽图"></p></main>`;
+
+  const { buffer, warnings } = await exporter.htmlToDocxBuffer(html);
+  assert.equal(warnings.length, 0);
+  const xml = readZipEntry(buffer, 'word/document.xml');
+  assert.ok(xml, '应能读出 word/document.xml');
+  const extent = /<wp:extent cx="(\d+)" cy="(\d+)"/.exec(xml);
+  assert.ok(extent, '应有图片 extent');
+  const cx = Number(extent[1]);
+  const cy = Number(extent[2]);
+  assert.ok(cx <= exporter.PAGE_CONTENT_WIDTH_PX * 9525, `图片宽度 ${cx} EMU 超过 A4 正文宽度`);
+  assert.equal(cx, exporter.fitImageSize(2000, 1000).width * 9525);
+  assert.equal(cy, exporter.fitImageSize(2000, 1000).height * 9525);
+});
+
+test('任务列表 warning 合并重复项并标注处数，不逐项刷屏', async () => {
+  const html = '<main><ul><li><input type="checkbox"> 一</li><li><input type="checkbox" checked> 二</li><li><input type="checkbox"> 三</li></ul></main>';
+  const { warnings } = await exporter.htmlToDocxBuffer(html);
+  const taskWarnings = warnings.filter((w) => w.includes('勾选框'));
+  assert.equal(taskWarnings.length, 1, `勾选框 warning 应合并为一条：${warnings.join(' | ')}`);
+  assert.match(taskWarnings[0], /共 3 处/);
 });

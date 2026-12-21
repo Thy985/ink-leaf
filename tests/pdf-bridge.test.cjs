@@ -38,7 +38,7 @@ function loadPreload() {
   return { desktop: exposed, calls };
 }
 
-async function withMain(run) {
+async function withMain(run, extra = {}) {
   const userData = await fs.mkdtemp(path.join(os.tmpdir(), 'inkstone-pdf-bridge-'));
   const app = new EventEmitter();
   app.requestSingleInstanceLock = () => true;
@@ -46,17 +46,32 @@ async function withMain(run) {
   app.getPath = (name) => (name === 'userData' ? userData : os.tmpdir());
   app.quit = () => {};
   const handlers = {};
+  const windows = [];
+  const sessionCalls = { onBeforeRequest: [], unregistered: 0 };
   const webContents = Object.assign(new EventEmitter(), {
     send() {},
-    setWindowOpenHandler() {},
-    session: Object.assign(new EventEmitter(), { setPermissionRequestHandler() {}, setPermissionCheckHandler() {} }),
+    setWindowOpenHandler(fn) { this.openHandler = fn; },
+    printToPDF: async () => Buffer.from('%PDF-1.4\nmock-pdf'),
+    session: Object.assign(new EventEmitter(), {
+      setPermissionRequestHandler() {},
+      setPermissionCheckHandler() {},
+      webRequest: {
+        onBeforeRequest(fn) {
+          if (fn === null) sessionCalls.unregistered += 1;
+          else sessionCalls.onBeforeRequest.push(fn);
+        },
+      },
+    }),
   });
-  class BrowserWindow { constructor() { this.webContents = webContents; } once() {} on() {} loadFile() {} loadURL() {} show() {} focus() {} setTitle() {} isDestroyed() { return false; } destroy() {} }
+  class BrowserWindow { constructor(options) { this.options = options; this.webContents = webContents; windows.push(this); } once() {} on() {} loadFile() {} loadURL() {} show() {} focus() {} setTitle() {} isDestroyed() { return false; } destroy() {} }
   const electron = {
     app,
     BrowserWindow,
     Menu: { buildFromTemplate: (template) => template, setApplicationMenu() {} },
-    dialog: { showOpenDialog: async () => ({ canceled: true, filePaths: [] }), showSaveDialog: async () => ({ canceled: true }) },
+    dialog: {
+      showOpenDialog: async () => ({ canceled: true, filePaths: [] }),
+      showSaveDialog: async (...args) => (extra.saveDialog ? extra.saveDialog(...args) : { canceled: true }),
+    },
     ipcMain: { handle: (channel, handler) => { handlers[channel] = handler; }, on() {} },
     shell: {},
     net: {},
@@ -80,7 +95,7 @@ async function withMain(run) {
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
     const trusted = { senderFrame: { url: pathToFileURL(path.resolve(__dirname, '../web/index.html')).href } };
-    return await run(handlers, trusted, main);
+    return await run(handlers, trusted, main, { windows, sessionCalls, webContents });
   } finally {
     delete require.cache[mainPath];
     if (previousUserData === undefined) delete process.env.INKSTONE_USER_DATA; else process.env.INKSTONE_USER_DATA = previousUserData;
@@ -170,6 +185,32 @@ test('桥接口径: 预览文档通道只认预览窗口自己的 origin', async
     assert.deepEqual(await handlers['desktop:pdfDocument']({ senderFrame: { url: 'inkstone-pdf://viewer/pdf-viewer.html' } }), { error: '没有已打开的 PDF' });
     assert.equal(pdfPreview.isViewerUrl('inkstone-pdf://viewer/pdf-viewer.html'), true);
   });
+});
+
+test('导出通道: 打印窗口使用独立临时分区、拦截非本地请求且用完卸载', async () => {
+  const outDir = await fs.mkdtemp(path.join(os.tmpdir(), 'inkstone-pdf-out-'));
+  try {
+    const outPath = path.join(outDir, '导出.pdf');
+    const extra = { saveDialog: async () => ({ canceled: false, filePath: outPath }) };
+    await withMain(async (handlers, trusted, main, { windows, sessionCalls, webContents }) => {
+      const result = await handlers['desktop:exportPdf'](trusted, '<main><p>正文</p><img src="https://example.com/remote.png"></main>', { paper: 'A4' });
+      assert.equal(result.exported, true, JSON.stringify(result));
+      const printer = windows[windows.length - 1];
+      assert.match(printer.options.webPreferences.partition, /^temp:inkstone-pdf-print-/, '打印窗口必须使用独立 temp: 分区');
+      const filter = sessionCalls.onBeforeRequest[0];
+      assert.equal(typeof filter, 'function');
+      const intercept = (url) => { let cancel; filter({ url }, (r) => { cancel = r.cancel; }); return cancel; };
+      assert.equal(intercept('file:///tmp/x.html'), false);
+      assert.equal(intercept('data:image/png;base64,x'), false);
+      assert.equal(intercept('https://example.com/remote.png'), true, '打印窗口不得联网拉取远程图片');
+      assert.deepEqual(webContents.openHandler(), { action: 'deny' });
+      assert.ok(sessionCalls.unregistered > 0, '结束后应卸载会话过滤器');
+      const written = await fs.readFile(outPath);
+      assert.equal(written.subarray(0, 5).toString('latin1'), '%PDF-');
+    }, extra);
+  } finally {
+    await fs.rm(outDir, { recursive: true, force: true });
+  }
 });
 
 test('桥接口径: 导出通道对可信但非法的选项如实报错', async () => {
