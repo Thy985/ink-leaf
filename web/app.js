@@ -1,5 +1,5 @@
 import { isAndroid, nativeFile, installMobileUI, compactViewport, narrowViewport } from './mobile.js';
-import { parseBlocks, serialize, renderInline, buildDocContext } from './model.js';
+import { parseBlocks, serialize, renderInline, buildDocContext, scanImageRanges } from './model.js';
 import { shouldOpenExternalLink } from './link-activation.js';
 import { previewMarkdown, needsPreview, renderDocumentHTML } from './vendor/renderer.js';
 import { beginFolderScan } from './folder-panel-state.js';
@@ -784,7 +784,7 @@ function mountImage(box, url) {
   img.decoding = 'async';
   if (box.dataset.inkTitle) img.title = box.dataset.inkTitle;
   box.replaceChildren(img);
-  attachImageZoom(box);
+  attachImageActions(box);
 }
 function failImage(box, message) {
   box.dataset.inkState = 'error';
@@ -819,7 +819,7 @@ function requestImage(box, src) {
     box.classList.remove('ink-image-loading', 'ink-image-error');
     box.classList.add('ink-image-ready');
     box.replaceChildren(img);
-    attachImageZoom(box);
+    attachImageActions(box);
   };
   img.onerror = () => {
     imageCache.set(src, { ok: false, message: '图片加载失败，点击重试' });
@@ -891,16 +891,212 @@ function retryImage(box) {
 let imageViewer = null;
 let imageViewerItems = [];
 
-function attachImageZoom(box) {
-  if (box.querySelector('.ink-image-zoom')) return;
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.className = 'ink-image-zoom';
-  button.tabIndex = 0;
-  button.textContent = '放大查看';
-  button.title = '放大查看图片';
-  button.setAttribute('aria-label', `放大查看图片 ${box.dataset.inkAlt || ''}`.trim());
-  box.append(button);
+function attachImageActions(box) {
+  if (box.querySelector('.ink-image-actions')) return;
+  const bar = document.createElement('div');
+  bar.className = 'ink-image-actions';
+  const add = (className, label, title, ariaLabel) => {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = className;
+    button.tabIndex = 0;
+    button.textContent = label;
+    button.title = title;
+    button.setAttribute('aria-label', ariaLabel);
+    bar.append(button);
+  };
+  const alt = (box.dataset.inkAlt || '').trim();
+  add('ink-image-zoom', '放大查看', '放大查看图片', `放大查看图片 ${alt}`.trim());
+  add('ink-image-replace', '替换', '从本地选择图片替换这张图', `替换图片 ${alt}`.trim());
+  add('ink-image-remove', '删除', '删除这张图片的引用（不删除磁盘文件）', `删除图片引用 ${alt}`.trim());
+  box.append(bar);
+}
+
+// 文档内图片编辑：由占位 DOM 反查块内第 n 张图片的 Markdown 源码区间。扫描结果与
+// 渲染出的占位数不一致时（不支持的写法）一律返回 null，让调用方提示去原文修改。
+function locateImageEdit(box) {
+  if (!box) return null;
+  const blockEl = box.closest('[data-id]');
+  const index = blocks.findIndex((b) => b.id === blockEl?.dataset.id);
+  if (index < 0) return null;
+  const placeholders = [...blockEl.querySelectorAll('.ink-image')];
+  const nth = placeholders.indexOf(box);
+  if (nth < 0) return null;
+  const raw = blocks[index].raw;
+  const ranges = scanImageRanges(raw, (label) => Boolean(doc?.links?.has(label)));
+  if (ranges.length !== placeholders.length) return null;
+  const range = ranges[nth];
+  const blockStart = blockSourceStart(index);
+  return {
+    start: blockStart + range.start,
+    end: blockStart + range.end,
+    raw: range.raw,
+    blockStart,
+    blockRaw: raw,
+    index,
+    alt: box.dataset.inkAlt || '',
+    title: box.dataset.inkTitle || '',
+  };
+}
+
+function markdownImage(alt, src, title = '') {
+  const escapedAlt = String(alt ?? '').replace(/([\\\[\]])/g, '\\$1');
+  const rawSrc = String(src ?? '');
+  const dest = /[\s()<>]/.test(rawSrc) ? `<${rawSrc.replace(/>/g, '%3E')}>` : rawSrc;
+  const suffix = title ? ` "${String(title).replace(/([\\"])/g, '\\$1')}"` : '';
+  return `![${escapedAlt}](${dest}${suffix})`;
+}
+
+function replaceImageAt(info, src, alt = info.alt, title = info.title) {
+  if (!info || text().slice(info.start, info.end) !== info.raw) {
+    toast('图片所在位置已变化，请重试');
+    return false;
+  }
+  replace(info.start, info.end, markdownImage(alt, src, title));
+  return true;
+}
+
+function pickImageFile() {
+  return new Promise((resolve) => {
+    const input = document.createElement('input');
+    input.type = 'file';
+    input.accept = 'image/png,image/jpeg,image/gif,image/webp,image/bmp,image/avif';
+    input.style.display = 'none';
+    let settled = false;
+    const finish = (file) => {
+      if (settled) return;
+      settled = true;
+      input.remove();
+      resolve(file || null);
+    };
+    input.addEventListener('change', () => finish(input.files?.[0] || null));
+    input.addEventListener('cancel', () => finish(null));
+    document.body.append(input);
+    input.click();
+  });
+}
+
+let imageEditBusy = false;
+async function replaceDocumentImage(box) {
+  if (mobileBusy || desktopBusy || imageBusy || imageEditBusy) return;
+  const info = locateImageEdit(box);
+  if (!info) { toast('这张图片的写法暂不支持直接替换，请在原文中修改'); return; }
+  if (desktop && !desktopPath) { toast('请先保存文档（Ctrl+S），再替换图片'); return; }
+  imageEditBusy = true;
+  try {
+    if (desktop) {
+      const result = await desktop.pickImages(false);
+      if (result?.canceled) return;
+      if (!result?.ok || !result.images?.length) { toast(result?.message || '图片替换失败'); return; }
+      if (replaceImageAt(info, result.images[0].filename)) toast(`已替换为 ${result.images[0].filename}`);
+      return;
+    }
+    const file = await pickImageFile();
+    if (!file) return;
+    if (!PASTE_IMAGE_MIME.has(file.type)) { toast('请选择 png / jpg / gif / webp / bmp / avif 图片'); return; }
+    if (file.size > 2 * 1024 * 1024) { toast('图片超过 2 MB，仅桌面版可插入本地图片文件'); return; }
+    const dataUrl = await readAsDataURL(file);
+    if (replaceImageAt(info, dataUrl)) toast('已替换为内嵌图片');
+  } catch (error) {
+    toast(error?.message || '图片替换失败');
+  } finally { imageEditBusy = false; }
+}
+
+function removeDocumentImage(box) {
+  if (mobileBusy || desktopBusy || composing) return;
+  const info = locateImageEdit(box);
+  if (!info) { toast('这张图片的写法暂不支持直接删除，请在原文中修改'); return; }
+  const before = info.blockRaw.slice(0, info.start - info.blockStart);
+  const after = info.blockRaw.slice(info.end - info.blockStart);
+  if (!before.trim() && !after.trim()) {
+    // 图片独占一个块：连同相邻的一个空行块与一个分隔换行一起删掉，避免留下多余空段。
+    const total = text().length;
+    const blockEnd = info.blockStart + info.blockRaw.length;
+    let start = info.blockStart;
+    let end = blockEnd;
+    if (info.index > 0 && blocks[info.index - 1].type === 'blank') {
+      start = blockSourceStart(info.index - 1);
+      if (blockEnd < total) end = blockEnd + 1;
+    } else if (info.index + 1 < blocks.length && blocks[info.index + 1].type === 'blank') {
+      end = info.index + 2 < blocks.length ? blockSourceStart(info.index + 2) : total;
+    } else if (blockEnd < total) {
+      end = blockEnd + 1;
+    } else if (info.blockStart > 0) {
+      start = info.blockStart - 1;
+    }
+    replace(start, end, '', start);
+  } else {
+    replace(info.start, info.end, '', info.start);
+  }
+  toast('已删除图片引用（磁盘文件保留）');
+}
+
+// 桌面菜单「插入图片…」：在打开对话框前记下光标，成功后一次性插入，一步撤销。
+async function insertLocalImagesFromPicker() {
+  if (!desktop || mobileBusy || desktopBusy || imageEditBusy) return;
+  if (imageBusy) { toast('正在插入图片，请稍候'); return; }
+  if (!desktopPath) { toast('请先保存文档（Ctrl+S），再插入图片'); return; }
+  const at = range() || { start: text().length, end: text().length };
+  imageEditBusy = true;
+  try {
+    const result = await desktop.pickImages(true);
+    if (result?.canceled) return;
+    if (!result?.ok || !result.images?.length) { toast(result?.message || '没有可插入的图片'); return; }
+    const value = result.images.map((image) => markdownImage(image.alt || '图片', image.filename)).join('\n\n');
+    const end = Math.min(at.end, text().length);
+    const start = Math.min(at.start, end);
+    replace(start, end, value);
+    toast(result.images.length > 1 ? `已插入 ${result.images.length} 张图片` : `已插入图片 ${result.images[0].filename}`);
+    if (result.warning) toast(`部分图片未插入：${result.warning}`);
+  } catch (error) {
+    toast(error?.message || '图片插入失败');
+  } finally { imageEditBusy = false; }
+}
+
+// 灯箱「另存为…」（仅桌面版）：按当前旋转 / 翻转把已加载图片重绘到画布，导出 PNG 新文件。
+// 不修改文档引用，也不覆盖原图；画布被跨域图片污染时如实提示无法另存。
+let imageSaveBusy = false;
+function renderTransformedImage(img, snapshot) {
+  return new Promise((resolve, reject) => {
+    const sw = img.naturalWidth || snapshot.naturalWidth;
+    const sh = img.naturalHeight || snapshot.naturalHeight;
+    if (!sw || !sh) { reject(new Error('图片尚未加载完成')); return; }
+    const quarter = ((Math.round(snapshot.rotation / 90) % 4) + 4) % 4;
+    const swapped = quarter % 2 !== 0;
+    const canvas = document.createElement('canvas');
+    canvas.width = swapped ? sh : sw;
+    canvas.height = swapped ? sw : sh;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) { reject(new Error('当前环境无法创建画布')); return; }
+    ctx.translate(canvas.width / 2, canvas.height / 2);
+    ctx.rotate((snapshot.rotation * Math.PI) / 180);
+    ctx.scale(snapshot.flipX ? -1 : 1, snapshot.flipY ? -1 : 1);
+    try { ctx.drawImage(img, -sw / 2, -sh / 2, sw, sh); }
+    catch { reject(new Error('这张图片无法另存（网络图片可能不允许读取像素）')); return; }
+    try {
+      canvas.toBlob((blob) => {
+        if (blob) resolve(blob);
+        else reject(new Error('这张图片无法另存（可能受跨域限制）'));
+      }, 'image/png');
+    } catch { reject(new Error('这张图片无法另存（可能受跨域限制）')); }
+  });
+}
+async function saveTransformedImage(snapshot) {
+  if (!desktop || imageSaveBusy || !snapshot) return;
+  const img = imageViewerItems[snapshot.index];
+  if (!img) { toast('图片已变化，请重新打开查看器'); return; }
+  imageSaveBusy = true;
+  try {
+    const blob = await renderTransformedImage(img, snapshot);
+    if (blob.size > 10 * 1024 * 1024) { toast('变换后的图片超过 10 MB 限制'); return; }
+    const bytes = new Uint8Array(await blob.arrayBuffer());
+    const result = await desktop.saveImage(bytes);
+    if (result?.canceled) return;
+    if (result?.ok) toast(`已另存为 ${result.filename}`);
+    else toast(result?.message || '图片另存失败');
+  } catch (error) {
+    toast(error?.message || '图片另存失败');
+  } finally { imageSaveBusy = false; }
 }
 
 function ensureImageViewer() {
@@ -913,6 +1109,8 @@ function ensureImageViewer() {
       return { label: alt || `图片 ${index + 1}`, alt };
     },
     url: (index) => imageViewerItems[index].currentSrc || imageViewerItems[index].src,
+    actions: desktop ? [{ id: 'saveTransform', label: '另存为…', title: '将旋转或翻转后的图片另存为 PNG（桌面版）', aria: '另存变换后的图片', needsTransform: true }] : [],
+    onAction: (id, snapshot) => { if (id === 'saveTransform') saveTransformedImage(snapshot); },
   });
   return imageViewer;
 }
@@ -2900,6 +3098,20 @@ editor.addEventListener('click', (event) => {
     if (box) openImageViewer(box);
     return;
   }
+  const replaceButton = event.target.closest('.ink-image-replace');
+  if (replaceButton && !composing) {
+    event.preventDefault();
+    const box = replaceButton.closest('.ink-image');
+    if (box) replaceDocumentImage(box);
+    return;
+  }
+  const removeButton = event.target.closest('.ink-image-remove');
+  if (removeButton && !composing) {
+    event.preventDefault();
+    const box = removeButton.closest('.ink-image');
+    if (box) removeDocumentImage(box);
+    return;
+  }
   const loadButton = event.target.closest('.ink-image-load');
   if (loadButton && !composing) {
     event.preventDefault();
@@ -2926,7 +3138,7 @@ editor.addEventListener('click', (event) => {
 });
 editor.addEventListener('keydown', (event) => {
   if (event.target.closest('.task-box') && [' ', 'Enter'].includes(event.key)) { event.preventDefault(); event.stopPropagation(); event.target.click(); }
-  if (event.target.closest('.ink-image-load, .ink-image-zoom') && [' ', 'Enter'].includes(event.key)) { event.preventDefault(); event.stopPropagation(); event.target.click(); }
+  if (event.target.closest('.ink-image-load, .ink-image-zoom, .ink-image-replace, .ink-image-remove') && [' ', 'Enter'].includes(event.key)) { event.preventDefault(); event.stopPropagation(); event.target.click(); }
   if (event.target.closest('.block-edit-source') && [' ', 'Enter'].includes(event.key)) { event.preventDefault(); event.stopPropagation(); event.target.click(); }
 });
 
@@ -3338,6 +3550,7 @@ function nativeCommand(action, payload) {
   if (action === 'exportPdfSettings') return openPdfExportDialog();
   if (action === 'previewPdf') return previewPdf();
   if (action === 'previewImage') return previewImage();
+  if (action === 'insertImage') return insertLocalImagesFromPicker();
   if (action === 'exportDocx') return exportDocx();
   if (action === 'importDocx') return importDocx();
   if (action === 'find' || action === 'replace') { openFind(); if (action === 'replace') $('replace-input').focus(); return; }
@@ -3387,7 +3600,7 @@ if (desktop) {
   setTip($('save'), '保存到原文件（Ctrl+S）；另存为（Ctrl+Shift+S）');
   setTip($('rename'), '另存为新名称', null);
   $('dirty').setAttribute('aria-label', '尚未保存的修改');
-  $('help-body').innerHTML = '<p>Ctrl+N 新建，Ctrl+O 打开，Ctrl+S 保存到原文件，Ctrl+Shift+S 另存为；Ctrl+F 定位查找，Ctrl+H 定位替换，Ctrl+B / I 设置格式，Ctrl+K 插入链接，Ctrl+Z 撤销，Ctrl+Y / Ctrl+Shift+Z 重做；Ctrl+/ 源码视图，F8 进入或退出沉浸写作，F11 全屏，Esc 逐级退出工具栏隐藏与沉浸写作。</p><p>表格与对齐、分割线、多级列表、任务清单、安全 HTML、转义字符与本地 KaTeX 数学排版；代码块支持离线语法高亮，Setext 标题、缩进代码块与裸 URL 可用。脚注 [^标签] 与链接引用 [文字][标签] 可用，定义写在顶层行；点击角标跳到定义。表格、代码块、公式与 HTML 点击保持预览，双击块体或点「编辑原文」按钮进入原文编辑，Esc 或点击块外返回预览；Tab / Shift+Tab 缩进列表或移动表格单元格。Ctrl+点击链接在系统浏览器打开。</p><p class="help-small"><small>截图可直接粘贴或拖入编辑器，一次可粘贴多张，自动保存为文档目录内的图片文件并插入相对路径（png / jpg / gif / webp 等常见格式，单张不超过 5 MB）。图片 ![说明](相对路径) 显示为占位卡片，保存文档后可读取同目录图片；网络图片（仅 https）点击后加载。「文件」菜单的「导出 HTML」生成离线单文件，内嵌公式与图片（未加载的本地图片在导出时自动读取嵌入）；「导出 PDF」用同一离线管线生成打印版式 PDF，导出中状态栏提示进度，完成后提示完整保存路径。纯离线，无云端上传；恢复草稿不代替保存文件。打开 UTF-8 / UTF-8 BOM 的 .md / .markdown / .txt（不超过 10 MB）；保留原换行方式。GBK 等编码请先转为 UTF-8。支持 Windows 10/11 64 位；真实中文输入法仍需设备验证。非完整 CommonMark。开源组件许可见安装目录 THIRD-PARTY-NOTICES.txt。</small></p>';
+  $('help-body').innerHTML = '<p>Ctrl+N 新建，Ctrl+O 打开，Ctrl+S 保存到原文件，Ctrl+Shift+S 另存为；Ctrl+F 定位查找，Ctrl+H 定位替换，Ctrl+B / I 设置格式，Ctrl+K 插入链接，Ctrl+Z 撤销，Ctrl+Y / Ctrl+Shift+Z 重做；Ctrl+/ 源码视图，F8 进入或退出沉浸写作，F11 全屏，Esc 逐级退出工具栏隐藏与沉浸写作。</p><p>表格与对齐、分割线、多级列表、任务清单、安全 HTML、转义字符与本地 KaTeX 数学排版；代码块支持离线语法高亮，Setext 标题、缩进代码块与裸 URL 可用。脚注 [^标签] 与链接引用 [文字][标签] 可用，定义写在顶层行；点击角标跳到定义。表格、代码块、公式与 HTML 点击保持预览，双击块体或点「编辑原文」按钮进入原文编辑，Esc 或点击块外返回预览；Tab / Shift+Tab 缩进列表或移动表格单元格。Ctrl+点击链接在系统浏览器打开。</p><p class="help-small"><small>截图可直接粘贴或拖入编辑器，一次可粘贴多张，自动保存为文档目录内的图片文件并插入相对路径（png / jpg / gif / webp 等常见格式，单张不超过 5 MB）。「文件 → 插入图片…」可从本地多选图片插入；图片加载完成后右上角可放大查看、替换或删除引用：替换与删除只改 Markdown，不覆盖或删除磁盘文件，删除可一步撤销。灯箱里旋转或翻转后可用「另存为…」导出新的 PNG，不改文档引用。图片 ![说明](相对路径) 显示为占位卡片，保存文档后可读取同目录图片；网络图片（仅 https）点击后加载。「文件」菜单的「导出 HTML」生成离线单文件，内嵌公式与图片（未加载的本地图片在导出时自动读取嵌入）；「导出 PDF」用同一离线管线生成打印版式 PDF，导出中状态栏提示进度，完成后提示完整保存路径。纯离线，无云端上传；恢复草稿不代替保存文件。打开 UTF-8 / UTF-8 BOM 的 .md / .markdown / .txt（不超过 10 MB）；保留原换行方式。GBK 等编码请先转为 UTF-8。支持 Windows 10/11 64 位；真实中文输入法仍需设备验证。非完整 CommonMark。开源组件许可见安装目录 THIRD-PARTY-NOTICES.txt。</small></p>';
   desktop.onCommand(nativeCommand);
   await runDesktop('restore');
   desktopReady = true;

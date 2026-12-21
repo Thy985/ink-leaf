@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildDocContext, classify, escape, parseBlocks, renderInline, serialize } from './model.js';
+import { buildDocContext, classify, escape, parseBlocks, renderInline, scanImageRanges, serialize } from './model.js';
 
 test('parses supported block types and round-trips LF text', () => {
   const source = '# Title\nA paragraph\ncontinued\n\n- item\n> quote\n~~~js\nconst x = 1;\n~~~\n';
@@ -564,4 +564,27 @@ test('leaves the anchor without a title when the definition has none', () => {
   const blocks = parseBlocks('读 [文档][docs]\n\n[docs]: https://example.com/docs\n');
   const html = renderInline(blocks[0].raw, buildDocContext(blocks));
   assert.ok(!html.includes('title='), html);
+});
+
+test('scanImageRanges locates inline, titled, escaped and reference images in source order', () => {
+  const refs = new Set(['logo']);
+  const hasRef = (label) => refs.has(label);
+  const raw = '前 ![图](a.png "标题 (x)") 后 ![空]() ![引][logo] ![没定义][nope] `![代码](c.png)` \\![转义](d.png)';
+  const ranges = scanImageRanges(raw, hasRef);
+  assert.deepEqual(ranges.map((r) => r.raw), ['![图](a.png "标题 (x)")', '![空]()', '![引][logo]']);
+  assert.equal(raw.slice(ranges[0].start, ranges[0].end), '![图](a.png "标题 (x)")');
+  assert.equal(ranges[1].alt, '空');
+  const collapsed = scanImageRanges('![logo][]', (label) => label === 'logo');
+  assert.deepEqual(collapsed.map((r) => r.raw), ['![logo][]']);
+  const shortcut = scanImageRanges('![logo]', (label) => label === 'logo');
+  assert.deepEqual(shortcut.map((r) => r.raw), ['![logo]']);
+  assert.deepEqual(scanImageRanges('![logo]', () => false), []);
+});
+
+test('scanImageRanges skips code spans, escaped brackets and unbalanced tails', () => {
+  const raw = 'a `![x](y.png)` ![a [b] c](<d (1).png>) \\![z](q.png) ![broken](oops';
+  const ranges = scanImageRanges(raw);
+  assert.deepEqual(ranges.map((r) => r.raw), ['![a [b] c](<d (1).png>)']);
+  const multi = '![one](a(1).png)\n\n![two](b.png)';
+  assert.deepEqual(scanImageRanges(multi).map((r) => r.raw), ['![one](a(1).png)', '![two](b.png)']);
 });

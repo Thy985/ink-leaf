@@ -36,6 +36,89 @@ export function imagePlaceholder(src, alt = '', title = '') {
   return `<span class="ink-image" contenteditable="false" data-ink-state="pending"${attrs}><span class="ink-image-inner"><span class="ink-image-icon" aria-hidden="true"></span><span class="ink-image-label">${escape(String(alt ?? '') || '图片')}</span></span></span>`;
 }
 
+const normalizeImageRef = (label) => String(label ?? '').trim().replace(/\s+/g, ' ').toLowerCase();
+
+// Markdown 图片语法扫描：为文档内「替换 / 删除图片」给出块内源码区间，顺序与渲染出的
+// .ink-image 占位一致。只做定位，不改渲染；跳过代码段与转义；引用式图片仅在 hasRef(label)
+// 为真时计入（与 markdown-it 解析结果对齐）。匹配到的区间若与占位数不一致，调用方必须放弃。
+export function scanImageRanges(raw, hasRef = () => false) {
+  const text = String(raw ?? '');
+  const length = text.length;
+  const out = [];
+  const hasReference = (label) => { try { return Boolean(hasRef?.(normalizeImageRef(label))); } catch { return false; } };
+  const findBracketClose = (open) => {
+    let depth = 0;
+    for (let j = open; j < length; j++) {
+      const ch = text[j];
+      if (ch === '\\') { j++; continue; }
+      if (ch === '[') depth++;
+      else if (ch === ']') { depth--; if (depth === 0) return j; }
+    }
+    return -1;
+  };
+  const findParenClose = (open) => {
+    let depth = 1;
+    let quote = null;
+    let angle = false;
+    let leading = true;
+    for (let j = open + 1; j < length; j++) {
+      const ch = text[j];
+      if (ch === '\\') { j++; continue; }
+      if (quote) { if (ch === quote) quote = null; continue; }
+      if (angle) { if (ch === '>') angle = false; continue; }
+      if (leading && !/\s/.test(ch)) { leading = false; if (ch === '<') { angle = true; continue; } }
+      if ((ch === '"' || ch === "'") && j > open + 1 && /\s/.test(text[j - 1])) { quote = ch; continue; }
+      if (ch === '(') depth++;
+      else if (ch === ')') { depth--; if (depth === 0) return j; }
+    }
+    return -1;
+  };
+  let i = 0;
+  while (i < length) {
+    const ch = text[i];
+    if (ch === '\\') { i += 2; continue; }
+    if (ch === '`') {
+      let run = 1;
+      while (text[i + run] === '`') run++;
+      const marker = '`'.repeat(run);
+      const close = text.indexOf(marker, i + run);
+      if (close >= 0) { i = close + run; continue; }
+      i += run; continue;
+    }
+    if (ch === '!' && text[i + 1] === '[') {
+      const altClose = findBracketClose(i + 1);
+      if (altClose < 0) { i += 2; continue; }
+      const alt = text.slice(i + 2, altClose);
+      let end = -1;
+      const next = text[altClose + 1];
+      if (next === '(') {
+        const close = findParenClose(altClose + 1);
+        if (close >= 0) end = close + 1;
+      } else if (next === '[') {
+        let refClose = -1;
+        for (let j = altClose + 2; j < length; j++) {
+          if (text[j] === '\\') { j++; continue; }
+          if (text[j] === '\n' || text[j] === '[') break;
+          if (text[j] === ']') { refClose = j; break; }
+        }
+        if (refClose >= 0) {
+          const label = text.slice(altClose + 2, refClose) || alt;
+          if (hasReference(label)) end = refClose + 1;
+        }
+      } else if (hasReference(alt)) {
+        end = altClose + 1;
+      }
+      if (end > i) {
+        out.push({ start: i, end, raw: text.slice(i, end), alt });
+        i = end; continue;
+      }
+      i += 2; continue;
+    }
+    i++;
+  }
+  return out;
+}
+
 function tableLine(line) { return line.includes('|') && line.trim().length > 0; }
 function classifyList(first) {
   const m = LIST_RE.exec(first); if (!m) return null;

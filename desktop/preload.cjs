@@ -61,6 +61,18 @@ function validImageMime(value) {
   if (typeof value !== 'string' || !PASTE_IMAGE_MIME.test(value)) throw new Error('不支持的图片类型');
   return value;
 }
+// 选图对话框：渲染层只说「是否多选」，路径由主进程对话框产生，绝不由渲染层传入。
+function validImagePickMultiple(value) {
+  if (typeof value !== 'boolean') throw new Error('无效的图片选择参数');
+  return value;
+}
+// 灯箱「另存为…」只写 PNG；上限跟导出文件一致（10 MB），主进程还会复核 PNG 魔数。
+function validPngExportBytes(value) {
+  const view = value instanceof ArrayBuffer ? new Uint8Array(value) : (ArrayBuffer.isView(value) ? new Uint8Array(value.buffer, value.byteOffset, value.byteLength) : null);
+  if (!view || !view.byteLength) throw new Error('无效的图片数据');
+  if (view.byteLength > 10 * 1024 * 1024) throw new Error('导出图片超过 10 MB 限制');
+  return view;
+}
 // AI request payload validation: strings only, bounded length, never objects.
 // 上限与桌面文档上限（MAX_TEXT，10 MB）对齐；更大的文档由后端按 CONTEXT_LIMITS 截断，而不是直接拒绝。
 const AI_DOCUMENT_MAX_BYTES = 10 * 1024 * 1024;
@@ -509,6 +521,9 @@ contextBridge.exposeInMainWorld('desktop', Object.freeze({
   readImage(relativePath) { return ipcRenderer.invoke('desktop:image', validImagePath(relativePath)); },
   exportHtml(html) { return ipcRenderer.invoke('desktop:exportHtml', validExportHtml(html)); },
   writeImage(mime, bytes) { return ipcRenderer.invoke('desktop:writeImage', validImageMime(mime), validImageBytes(bytes)); },
+  // 本地选图插入 / 替换：路径只由主进程对话框产生，返回文档目录内的相对文件名。
+  pickImages(multiple) { return ipcRenderer.invoke('desktop:pickImages', validImagePickMultiple(multiple)); },
+  saveImage(bytes) { return ipcRenderer.invoke('desktop:saveImage', validPngExportBytes(bytes)); },
   exportPdf(html, options) { return ipcRenderer.invoke('desktop:exportPdf', validExportHtml(html), validPdfExportOptions(options)); },
   // 内置 PDF 预览：无参数，路径只由主进程对话框产生。
   previewPdf() { return ipcRenderer.invoke('desktop:previewPdf'); },

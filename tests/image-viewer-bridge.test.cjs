@@ -51,6 +51,7 @@ async function withMain(run) {
   app.quit = () => {};
   const handlers = {};
   const openDialogs = [];
+  const saveDialogs = [];
   const webContents = Object.assign(new EventEmitter(), {
     send() {},
     setWindowOpenHandler() {},
@@ -65,7 +66,7 @@ async function withMain(run) {
     app,
     BrowserWindow,
     Menu: { buildFromTemplate: (template) => template, setApplicationMenu() {} },
-    dialog: { showOpenDialog: async () => openDialogs.shift() || { canceled: true, filePaths: [] }, showSaveDialog: async () => ({ canceled: true }) },
+    dialog: { showOpenDialog: async () => openDialogs.shift() || { canceled: true, filePaths: [] }, showSaveDialog: async () => saveDialogs.shift() || { canceled: true } },
     ipcMain: { handle: (channel, handler) => { handlers[channel] = handler; }, on() {} },
     shell: {},
     net: {},
@@ -84,13 +85,13 @@ async function withMain(run) {
   let main;
   try {
     main = require(mainPath);
-    const channels = ['desktop:previewImage', 'desktop:imageList', 'desktop:imageDocument', 'desktop:imageOpen'];
+    const channels = ['desktop:previewImage', 'desktop:imageList', 'desktop:imageDocument', 'desktop:imageOpen', 'desktop:pickImages', 'desktop:saveImage'];
     for (let i = 0; i < 40 && channels.some((channel) => !handlers[channel]); i += 1) {
       await new Promise((resolve) => setTimeout(resolve, 10));
     }
     const trusted = { senderFrame: { url: pathToFileURL(path.resolve(__dirname, '../web/index.html')).href } };
     const viewer = { senderFrame: { url: VIEWER_URL } };
-    return await run({ handlers, trusted, viewer, main, openDialogs, windows });
+    return await run({ handlers, trusted, viewer, main, openDialogs, saveDialogs, windows });
   } finally {
     delete require.cache[mainPath];
     if (previousUserData === undefined) delete process.env.INKSTONE_USER_DATA; else process.env.INKSTONE_USER_DATA = previousUserData;
@@ -248,6 +249,7 @@ test('文件菜单: 查看图片条目排在预览 PDF 之后，不改动既有�
     const pdfIndex = labels.indexOf('预览 PDF…');
     assert.notEqual(pdfIndex, -1, '应有「预览 PDF…」条目');
     assert.equal(labels[pdfIndex + 1], '查看图片…');
+    assert.equal(labels[pdfIndex + 2], '插入图片…', '插入图片条目排在查看图片之后');
     const docxIndex = labels.indexOf('导出 PDF');
     assert.equal(labels[docxIndex + 1], '导出 Word (.docx)');
     assert.equal(labels[docxIndex + 2], '导入 Word (.docx)…');
@@ -274,4 +276,107 @@ test('查看器窗口: 沙箱、上下文隔离、无 Node、只加载自定义�
       await fs.rm(dir, { recursive: true, force: true });
     }
   });
+});
+
+test('桥接口径: 选图与另存通道在 preload 校验参数并把路径留在主进程', () => {
+  const { bridge: desktop, calls } = loadPreload('../desktop/preload.cjs', 'desktop');
+  calls.length = 0;
+  desktop.pickImages(true).catch(() => {});
+  desktop.saveImage(PNG).catch(() => {});
+  assert.deepEqual(calls.map((call) => call.channel), ['desktop:pickImages', 'desktop:saveImage']);
+  assert.deepEqual(calls[0].args, [true]);
+  assert.deepEqual([...calls[1].args[0]], [...PNG]);
+  assert.throws(() => desktop.pickImages('yes'), /无效的图片选择参数/);
+  assert.throws(() => desktop.saveImage(new Uint8Array()), /无效的图片数据/);
+  assert.throws(() => desktop.saveImage(new Uint8Array(10 * 1024 * 1024 + 1)), /10 MB/);
+});
+
+test('选图通道: 未保存文档与不受信任请求被拒，保存后图片复制到文档目录并返回相对文件名', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'inkstone-pick-images-'));
+  const srcDir = await fs.mkdtemp(path.join(os.tmpdir(), 'inkstone-pick-source-'));
+  try {
+    const docDir = await fs.realpath(dir);
+    const docPath = path.join(docDir, 'doc.md');
+    await fs.writeFile(docPath, '# 文档\n');
+    const picA = path.join(await fs.realpath(srcDir), '风景.png');
+    const picB = path.join(await fs.realpath(srcDir), '照片.png');
+    const bad = path.join(await fs.realpath(srcDir), 'not-image.png');
+    await fs.writeFile(picA, PNG);
+    await fs.writeFile(picB, PNG);
+    await fs.writeFile(bad, 'not an image');
+    await withMain(async ({ handlers, trusted, openDialogs }) => {
+      assert.deepEqual(await handlers['desktop:pickImages']({ senderFrame: { url: 'file:///other.html' } }, true), { ok: false, message: '不受信任的桌面请求' });
+      assert.deepEqual(await handlers['desktop:pickImages'](trusted, true), { ok: false, message: '请先保存文档（Ctrl+S），再插入图片' });
+      assert.equal(await handlers['desktop:pickImages'](trusted, 'yes').then((r) => r.ok), false);
+      const snapshot = { text: '# 文档\n', filename: 'doc.md', dirty: false, savedText: '# 文档\n', composing: false };
+      await handlers['desktop:perform'](trusted, 'open', snapshot, { path: docPath });
+      openDialogs.push({ canceled: false, filePaths: [picA, picB, bad] });
+      const inserted = await handlers['desktop:pickImages'](trusted, true);
+      assert.equal(inserted.ok, true);
+      assert.equal(inserted.images.length, 2);
+      assert.equal(inserted.warning, '图片内容与扩展名不符');
+      assert.deepEqual(inserted.images.map((image) => image.alt), ['风景', '照片']);
+      assert.match(inserted.images[0].filename, /^图片-\d{8}-\d{6}\.png$/);
+      assert.deepEqual(await fs.readFile(path.join(docDir, inserted.images[0].filename)), PNG);
+      assert.ok(!JSON.stringify(inserted).includes(docDir), '返回值不得带绝对路径');
+      openDialogs.push({ canceled: false, filePaths: [picA] });
+      const replaced = await handlers['desktop:pickImages'](trusted, false);
+      assert.equal(replaced.ok, true);
+      assert.match(replaced.images[0].filename, /^替换图片-\d{8}-\d{6}\.png$/);
+      openDialogs.push({ canceled: true });
+      assert.deepEqual(await handlers['desktop:pickImages'](trusted, false), { canceled: true });
+    });
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(srcDir, { recursive: true, force: true });
+  }
+});
+
+test('选图通道: 单张超过 5 MB 的图片被拒绝而不写入文档目录', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'inkstone-pick-large-'));
+  const srcDir = await fs.mkdtemp(path.join(os.tmpdir(), 'inkstone-pick-large-src-'));
+  try {
+    const docDir = await fs.realpath(dir);
+    const docPath = path.join(docDir, 'doc.md');
+    await fs.writeFile(docPath, '# 文档\n');
+    const big = path.join(await fs.realpath(srcDir), 'big.png');
+    await fs.writeFile(big, Buffer.concat([PNG, Buffer.alloc(5 * 1024 * 1024)]));
+    await withMain(async ({ handlers, trusted, openDialogs }) => {
+      const snapshot = { text: '# 文档\n', filename: 'doc.md', dirty: false, savedText: '# 文档\n', composing: false };
+      await handlers['desktop:perform'](trusted, 'open', snapshot, { path: docPath });
+      openDialogs.push({ canceled: false, filePaths: [big] });
+      const result = await handlers['desktop:pickImages'](trusted, true);
+      assert.equal(result.ok, false);
+      assert.match(result.message, /5 MB/);
+      assert.deepEqual((await fs.readdir(docDir)).filter((name) => name !== 'doc.md'), []);
+    });
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+    await fs.rm(srcDir, { recursive: true, force: true });
+  }
+});
+
+test('另存图片通道: 只写 PNG、拒绝冒充与错误后缀，取消不落盘', async () => {
+  const dir = await fs.mkdtemp(path.join(os.tmpdir(), 'inkstone-save-image-'));
+  try {
+    const realDir = await fs.realpath(dir);
+    await withMain(async ({ handlers, trusted, saveDialogs }) => {
+      assert.deepEqual(await handlers['desktop:saveImage']({ senderFrame: { url: 'file:///other.html' } }, PNG), { ok: false, message: '不受信任的桌面请求' });
+      saveDialogs.push({ canceled: true });
+      assert.deepEqual(await handlers['desktop:saveImage'](trusted, PNG), { canceled: true });
+      assert.equal((await handlers['desktop:saveImage'](trusted, Buffer.from('not a png'))).ok, false);
+      assert.match((await handlers['desktop:saveImage'](trusted, Buffer.from('not a png'))).message, /PNG/);
+      saveDialogs.push({ canceled: false, filePath: path.join(realDir, '换个名字.jpg') });
+      assert.match((await handlers['desktop:saveImage'](trusted, PNG)).message, /仅支持另存为 \.png/);
+      assert.equal((await handlers['desktop:saveImage'](trusted, Buffer.alloc(10 * 1024 * 1024 + 1))).ok, false);
+      const target = path.join(realDir, '变换.png');
+      saveDialogs.push({ canceled: false, filePath: target });
+      const saved = await handlers['desktop:saveImage'](trusted, PNG);
+      assert.equal(saved.ok, true);
+      assert.equal(saved.filename, '变换.png');
+      assert.deepEqual(await fs.readFile(target), PNG);
+    });
+  } finally {
+    await fs.rm(dir, { recursive: true, force: true });
+  }
 });

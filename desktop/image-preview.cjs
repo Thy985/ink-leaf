@@ -85,8 +85,10 @@ async function readImageDocument(filePath, io = fsp, options = {}) {
   if (!files.IMAGE_EXTENSIONS.has(extension)) throw new Error('仅支持 png / jpg / jpeg / gif / webp / bmp / avif 图片');
   const stat = await io.stat(filePath);
   if (!stat.isFile()) throw new Error('所选路径不是文件');
+  const maxBytes = Number.isSafeInteger(options.maxBytes) && options.maxBytes > 0 ? options.maxBytes : IMAGE_MAX_BYTES;
+  const limitLabel = `${Math.round(maxBytes / (1024 * 1024))} MB`;
   if (!stat.size) throw new Error('文件为空，不是有效的图片');
-  if (stat.size > IMAGE_MAX_BYTES) throw new Error('图片超过 50 MB 限制');
+  if (stat.size > maxBytes) throw new Error(`图片超过 ${limitLabel} 限制`);
   if (options.baseDir) {
     let realBase;
     let realTarget;
@@ -102,7 +104,7 @@ async function readImageDocument(filePath, io = fsp, options = {}) {
   }
   const buffer = await io.readFile(filePath);
   if (!buffer.length) throw new Error('文件为空，不是有效的图片');
-  if (buffer.length > IMAGE_MAX_BYTES) throw new Error('图片超过 50 MB 限制');
+  if (buffer.length > maxBytes) throw new Error(`图片超过 ${limitLabel} 限制`);
   const mime = files.sniffImageType(extension, buffer);
   if (!mime) throw new Error('图片内容与扩展名不符');
   return { filename: path.basename(filePath), filepath: filePath, mime, buffer };
