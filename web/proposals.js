@@ -6,16 +6,24 @@ export const PROPOSAL_STATUS = ['pending', 'selected', 'applied', 'rejected'];
 const TERMINAL = new Set(['applied', 'rejected']);
 const NEXT = { pending: 'selected', selected: 'pending' };
 
-// 权限模式（17A 决策：成果形态是权限模式而非禁令）：
-// - manual（默认）：提案只进仓库，用户逐条确认后才进入文档；
-// - auto（默认关闭，只能由用户在面板里显式开启）：提案生成后立即走同一套编辑器流水线
-//   （planEdits → applyEditsToText → inkstoneReplaceRanges，一次撤销项），天然可撤销。
-// auto 不绕过流水线、不开写工具通道；这里只定义枚举与校验，状态持久化在 ai.js（localStorage）。
-export const APPLY_MODES = Object.freeze(['manual', 'auto']);
-export const DEFAULT_APPLY_MODE = 'manual';
+// 权限模式（17A 决策：成果形态是权限模式而非禁令；2026-12-19 D2 重新拍板）：
+// - direct（默认，直改）：提案生成后立即走同一套编辑器流水线
+//   （planEdits → applyEditsToText → inkstoneReplaceRanges，一次撤销项），并落一条持久化变更集；
+// - confirmed（「先确认再应用」，可选开关、默认关）：提案只进仓库，用户逐条确认后才进入文档，
+//   被采纳批次同样记变更集。
+// 兼容 17A 的旧值：manual（= confirmed）与 auto（= direct）仍被 normalizeApplyMode 接受，
+// 只用于迁移旧的 localStorage 偏好；对外规范值统一为 direct / confirmed。
+export const APPLY_MODES = Object.freeze(['direct', 'confirmed']);
+export const DEFAULT_APPLY_MODE = 'direct';
+const LEGACY_APPLY_MODES = Object.freeze({ manual: 'confirmed', auto: 'direct' });
 
 export function isValidApplyMode(value) {
   return APPLY_MODES.includes(value);
+}
+
+export function normalizeApplyMode(value) {
+  if (isValidApplyMode(value)) return value;
+  return LEGACY_APPLY_MODES[value] || DEFAULT_APPLY_MODE;
 }
 
 // docKey → (id → Proposal)。按文档分桶，离开文档时整桶清空（与切文档清空问答的行为一致）。

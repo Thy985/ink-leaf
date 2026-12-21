@@ -36,6 +36,10 @@ _FAKE_AI = r"""
 (() => {
   const store = { selection: null, review: null, calls: [] };
   window.__fakeAI = store;
+  // WP5.2/D2：在内存里模拟主进程 changesets.json（sessionStorage 仅用于同一标签页 reload 后模拟「刷新仍可查」）。
+  const readPersisted = () => { try { return JSON.parse(sessionStorage.getItem('__fakeAI_changesets') || '[]'); } catch { return []; } };
+  const changesets = readPersisted();
+  const persistChangesets = () => { try { sessionStorage.setItem('__fakeAI_changesets', JSON.stringify(changesets)); } catch {} };
   const answer = (kind, args) => { store.calls.push({ kind, args }); const r = store[kind]; if (r === undefined) return undefined; return typeof r === 'function' ? r(...args) : r; };
   window.desktop = {
     // The mere presence of window.desktop sends app.js down its desktop boot path
@@ -96,6 +100,27 @@ _FAKE_AI = r"""
         return { ok: true, tasks: store.tasks };
       },
       onTaskChanged: (callback) => { store.emitChanged = (payload) => callback(payload); return () => {}; },
+      // D2 变更集：只伪造主进程持久化边界，读写逻辑仍走渲染层真实代码。
+      changesetList: async (docKey) => {
+        store.calls.push({ kind: 'changesetList', args: [docKey] });
+        return { ok: true, changesets: changesets.filter((c) => docKey === undefined || c.doc.docKey === docKey) };
+      },
+      changesetAdd: async (record) => {
+        const canned = await answer('changesetAdd', [record]);
+        if (canned && canned.ok === false) return canned;
+        changesets.push(JSON.parse(JSON.stringify(record)));
+        store.changesets = changesets;
+        persistChangesets();
+        return { ok: true, changeset: JSON.parse(JSON.stringify(record)) };
+      },
+      changesetUpdate: async (id, patch) => {
+        const item = changesets.find((c) => c.id === id);
+        if (!item) return { ok: false, message: '变更集不存在或已被淘汰' };
+        Object.assign(item, patch);
+        store.changesets = changesets;
+        persistChangesets();
+        return { ok: true, changeset: JSON.parse(JSON.stringify(item)) };
+      },
     },
   };
 })();

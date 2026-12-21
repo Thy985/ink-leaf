@@ -99,6 +99,8 @@ try:
             })""")
             assert state["calls"][-1]["args"][0].startswith("把这段扩写成小节"), state
             assert state["calls"][-1]["args"][1] == {"document": True, "folders": False}, state["calls"]
+            # WP5.5：IDE 侧发起仍只传原有三个参数（不传归属文件夹，主进程照旧按当前文档推导）。
+            assert len(state["calls"][-1]["args"]) == 3, state["calls"][-1]["args"]
             assert state["active"] == "task", state
             # 让这条升级任务以终态收尾，释放同一时间只允许一个往返的 busy 锁，避免阻塞后面的问答。
             page.evaluate("() => window.__fakeAI.emit({ type: 'cancelled', taskId: 't_esc0001', trace: [], reason: '测试收尾' })")
@@ -121,17 +123,19 @@ try:
             assert state["cancel"][-1] == ["t_layer0001"], state
             cases.append("L2 控制台中断：运行中任务可中断，复用既有 taskCancel 通道")
 
-            # L3 控制台新建任务：点击「新建任务」切回 IDE 任务面板并聚焦目标输入。
+            # L3 控制台新建会话（D3 拍板 2026-12-19）：不再跳回 IDE，直接留在控制台中栏进入输入态并聚焦会话输入。
             page.locator('[data-console-new-task]').click()
             page.wait_for_timeout(200)
             state = page.evaluate("""() => ({
               mode: document.body.dataset.mode || '',
-              active: document.querySelector('#ai-panel .ai-tab.active')?.dataset.tab || '',
               focused: document.activeElement?.id || '',
+              title: document.querySelector('#console-detail .console-detail-title')?.textContent || '',
+              goalDisabled: document.getElementById('console-task-goal')?.disabled,
             })""")
-            assert state["mode"] == "" and state["active"] == "task", state
-            assert page.locator("#ai-task-goal").count() == 1, "任务目标输入应存在"
-            cases.append("L3 控制台新建任务：切回 IDE 任务面板并聚焦目标输入，复用既有启动流程")
+            assert state["mode"] == "console" and state["focused"] == "console-task-goal", state
+            assert state["title"] == "新建会话" and state["goalDisabled"] is False, state
+            assert page.locator("#console-task-goal").count() == 1, "中栏会话输入应存在"
+            cases.append("L3 控制台新建会话：留在控制台中栏就地进入输入态并聚焦，不再跳回 IDE")
 
             # L4 多文档问答：勾选文件夹后发送走 ai.multidoc；引用带来源打开入口。
             page.evaluate("""() => {

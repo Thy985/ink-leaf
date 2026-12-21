@@ -15,6 +15,10 @@ const { sameDesktopState } = require('./state.cjs');
 const { readJsonFile } = require('./json-store.cjs');
 const ai = require('./ai.cjs');
 const { sanitizeTasks } = require('./ai/task-store.cjs');
+const { validTaskFolder } = require('./ai/task-runtime.cjs');
+// D2 变更集（WP5.1）：入参校验与读盘 sanitize 都以 changeset-store.cjs 为唯一口径，
+// preload 里有一份同口径副本（沙箱 require 不到本地模块），一致性由 tests/changeset-store.test.cjs 锁定。
+const { sanitizeChangesets, validChangeset, validChangesetId, validChangesetPatch, validChangesetDocKey } = require('./ai/changeset-store.cjs');
 const { validateMultidocQuestion, validateMultidocScope, validateDraftPrompt, validateOrganizeMode, validateAiDocument, resolveScopeFolders } = require('./ai/scope.cjs');
 const docxExport = require('./docx-export.cjs');
 const docxImport = require('./docx-import.cjs');
@@ -157,6 +161,33 @@ function writeTasks(next) {
     await ensureDataDir();
     const tmp = `${tasksPath()}.${process.pid}.${Date.now()}.tmp`;
     try { await fsp.writeFile(tmp, JSON.stringify(body), { encoding: 'utf8', flag: 'wx', mode: 0o600 }); await fsp.rename(tmp, tasksPath()); }
+    catch (error) { try { await fsp.unlink(tmp); } catch {} throw error; }
+    return body;
+  });
+}
+// D2 变更集（WP5.1）：与 tasks.json 并列的独立文件，只存已落入文档的 AI 批次回执。
+// 不存凭据（R13）、不写进 Markdown 正文、不写 session.json；写入语义与任务历史完全一致。
+function changesetsPath() { return path.join(userDataDir(), 'changesets.json'); }
+async function readChangesets() {
+  let result;
+  try {
+    result = await readJsonFile(changesetsPath(), fsp);
+  } catch (error) {
+    // 解析失败 → 备份 .corrupt-<ts> 后以空列表继续；IO 失败原样抛出，让 store 进只读降级。
+    if (!(error instanceof SyntaxError)) throw error;
+    try { await fsp.rename(changesetsPath(), `${changesetsPath()}.corrupt-${Date.now()}`); } catch {}
+    console.warn(`变更集历史无法解析，已备份并以空列表继续：${error.message}`);
+    return sanitizeChangesets(null);
+  }
+  if (!result.exists) return sanitizeChangesets(null);
+  return sanitizeChangesets(result.value);
+}
+function writeChangesets(next) {
+  const body = sanitizeChangesets(next);
+  return enqueueRecovery(async () => {
+    await ensureDataDir();
+    const tmp = `${changesetsPath()}.${process.pid}.${Date.now()}.tmp`;
+    try { await fsp.writeFile(tmp, JSON.stringify(body), { encoding: 'utf8', flag: 'wx', mode: 0o600 }); await fsp.rename(tmp, changesetsPath()); }
     catch (error) { try { await fsp.unlink(tmp); } catch {} throw error; }
     return body;
   });
@@ -1040,10 +1071,33 @@ app.whenReady().then(async () => {
     resolveFolders: () => sessionState?.folders || [],
     store: taskStore,
   });
-  ipcMain.handle('ai:task:start', (event, goal, scope, document) => {
+  // WP5.5：第五参 folder 为可选的「归属哪个已导入文件夹」意图：
+  //   undefined → 旧逻辑，按当前文档路径推导所在文件夹；
+  //   null → 明确不归属任何文件夹（未归档）；
+  //   字符串 → 必须命中 sessionState.folders 白名单，命中才作为任务记录 folderPath。
+  // documentPath 仍如实反映任务实际读取的当前文档，不随归属意图伪造。
+  ipcMain.handle('ai:task:start', async (event, goal, scope, document, requestedFolder) => {
+    if (!isTrusted(event)) return { ok: false, message: '不受信任的任务请求' };
+    let checkedFolder;
+    try { checkedFolder = validTaskFolder(requestedFolder); }
+    catch (error) { return { ok: false, message: error.message || '无效的任务归属文件夹' }; }
+    let folderPath = null;
+    if (checkedFolder === undefined) {
+      const derivedPath = scope?.document === false ? null : (state.filepath || null);
+      const folder = derivedPath && sessionState ? sessionState.folders.find((f) => withinFolder(f.path, derivedPath)) : null;
+      folderPath = folder?.path || null;
+    } else if (checkedFolder !== null) {
+      if (!sessionState) {
+        try { sessionState = await readSession(); }
+        catch (error) { return { ok: false, message: error.message || '文件夹会话无法读取' }; }
+      }
+      if (!sessionState.folders.some((f) => f.path === checkedFolder)) {
+        return { ok: false, message: '文件夹未导入或已被移除' };
+      }
+      folderPath = checkedFolder;
+    }
     const documentPath = scope?.document === false ? null : (state.filepath || null);
-    const folder = documentPath && sessionState ? sessionState.folders.find((f) => withinFolder(f.path, documentPath)) : null;
-    return taskRuntime.start(goal, scope, { trusted: isTrusted(event), document, documentPath, folderPath: folder?.path || null });
+    return taskRuntime.start(goal, scope, { trusted: true, document, documentPath, folderPath });
   });
   ipcMain.handle('ai:task:cancel', (event, taskId) => taskRuntime.cancel(taskId, { trusted: isTrusted(event) }));
   ipcMain.handle('ai:task:list', async (event) => {
@@ -1062,6 +1116,34 @@ app.whenReady().then(async () => {
       if (!await taskStore.remove(taskId)) return { ok: false, message: '任务不存在或已被删除' };
       return { ok: true, tasks: await taskStore.list() };
     } catch (error) { return { ok: false, message: error.message || '删除失败' }; }
+  });
+  // D2 变更集（WP5.1，R10 获批的最小例外）：只做持久化记录的读 / 追加 / 状态更新三件事。
+  // 不设主进程 revert 或任何写文档通道——回退在渲染层走编辑器流水线；入参只收结构化记录/标识，
+  // 不接收任意路径；记录只由主进程写 changesets.json。每个 handler 先 isTrusted 再自身边界校验。
+  const changesetStore = ai.createChangesetStore({ read: readChangesets, write: writeChangesets });
+  ipcMain.handle('ai:changeset:list', async (event, docKey) => {
+    if (!isTrusted(event)) return { ok: false, message: '不受信任的变更集请求' };
+    try {
+      const key = docKey === undefined || docKey === null ? null : validChangesetDocKey(docKey);
+      return { ok: true, changesets: await changesetStore.list(key === null ? {} : { docKey: key }) };
+    } catch (error) { return { ok: false, message: error.message || '变更集读取失败' }; }
+  });
+  ipcMain.handle('ai:changeset:add', async (event, record) => {
+    if (!isTrusted(event)) return { ok: false, message: '不受信任的变更集请求' };
+    try {
+      const checked = validChangeset(record);
+      return { ok: true, changeset: await changesetStore.add(checked) };
+    } catch (error) { return { ok: false, message: error.message || '变更集保存失败' }; }
+  });
+  ipcMain.handle('ai:changeset:update', async (event, id, patch) => {
+    if (!isTrusted(event)) return { ok: false, message: '不受信任的变更集请求' };
+    try {
+      const checkedId = validChangesetId(id);
+      const checkedPatch = validChangesetPatch(patch);
+      const changeset = await changesetStore.update(checkedId, checkedPatch);
+      if (!changeset) return { ok: false, message: '变更集不存在或已被淘汰' };
+      return { ok: true, changeset };
+    } catch (error) { return { ok: false, message: error.message || '变更集更新失败' }; }
   });
   // 全文搜索：跨已导入文件夹的纯内存扫描
   ipcMain.handle('desktop:search', async (event, query, options) => {

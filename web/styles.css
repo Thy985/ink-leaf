@@ -237,18 +237,24 @@ body[data-mode="console"] .work-row{display:flex;flex:1;min-width:0;min-height:0
 body[data-mode="console"] .console-shell{order:1}
 body[data-mode="console"] .doc-drawer{order:2}
 body[data-mode="console"] .doc-drawer{
-  display:flex;flex-direction:column;position:relative;flex:0 0 auto;
-  width:var(--doc-drawer-w,320px);min-width:0;border-left:1px solid var(--line);background:var(--paper)}
+  display:grid;grid-template-columns:220px minmax(0,1fr);grid-template-rows:37px minmax(0,1fr);
+  position:relative;flex:0 0 auto;width:var(--console-workspace-w,clamp(440px,38vw,760px));min-width:0;
+  border-left:1px solid var(--line);background:var(--paper);overflow:hidden}
+/* 文件列表收起/中间宽度自动收起：只保留文档面板列。 */
+body[data-mode="console"] .doc-drawer[data-files-collapsed]{grid-template-columns:0 minmax(0,1fr)}
 /* 侧栏在控制台下没有作用对象（切片 1）。正文区与提案标记层不再隐藏——侧页复用同一个 #paper-scroll，
    提案标记由 app.js 相对它定位，隐藏了就没有「点成果就地定位」这件事。 */
 body[data-mode="console"] .sidebar{display:none}
 .doc-drawer-head{display:none}
 body[data-mode="console"] .doc-drawer-head{
-  display:flex;align-items:center;gap:6px;flex-shrink:0;height:37px;padding:0 6px 0 12px;
-  border-bottom:1px solid var(--line);font-size:11.5px}
+  display:flex;align-items:center;gap:6px;flex-shrink:0;height:37px;padding:0 6px 0 8px;
+  grid-column:2;grid-row:1;min-width:0;border-bottom:1px solid var(--line);font-size:11.5px}
 .doc-drawer-title{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--muted)}
-#doc-drawer-collapse{width:32px;height:32px;padding:0;flex-shrink:0;font-size:13px;color:var(--muted);border-radius:4px}
-#doc-drawer-collapse:hover{background:var(--wash);color:var(--accent)}
+#console-files-toggle,#doc-drawer-collapse{width:32px;height:32px;padding:0;flex-shrink:0;font-size:13px;color:var(--muted);border-radius:4px}
+#console-files-toggle:hover,#doc-drawer-collapse:hover{background:var(--wash);color:var(--accent)}
+#console-files-toggle .btn-icon{display:inline-flex;width:16px;height:16px}
+#console-files-toggle[aria-expanded="false"]{color:var(--accent)}
+#console-files-toggle[aria-expanded="false"] .btn-icon{opacity:.7}
 /* 拖拽分隔条：压在侧页左边缘上（外边 3px、内边 3px），命中区 6px 不抢正文。 */
 .doc-drawer-gutter{display:none}
 body[data-mode="console"] .doc-drawer-gutter{
@@ -262,10 +268,12 @@ body.doc-drawer-resizing .doc-drawer-gutter{background:var(--accent);opacity:.45
    drawer 态是「系统替你收起」，与用户手动收起共用同一组规则——否则就是第二套样式。 */
 body[data-mode="console"] .doc-drawer[data-collapsed],
 body[data-mode="console"][data-dock="drawer"] .doc-drawer{
-  width:28px!important;border-left:1px solid var(--line-strong)}
+  display:flex;flex-direction:column;width:28px!important;border-left:1px solid var(--line-strong)}
 body[data-mode="console"] .doc-drawer[data-collapsed] .doc-drawer-head,
 body[data-mode="console"][data-dock="drawer"] .doc-drawer-head{
   flex-direction:column;justify-content:flex-start;gap:8px;height:100%;padding:10px 0;border-bottom:0}
+body[data-mode="console"] .doc-drawer[data-collapsed] #console-files-toggle,
+body[data-mode="console"][data-dock="drawer"] #console-files-toggle{display:none}
 body[data-mode="console"] .doc-drawer[data-collapsed] .doc-drawer-title,
 body[data-mode="console"][data-dock="drawer"] .doc-drawer-title{
   writing-mode:vertical-rl;text-orientation:mixed;letter-spacing:.05em;font-size:9.5px;
@@ -286,7 +294,7 @@ body[data-mode="console"][data-dock="drawer"] #doc-drawer-collapse{color:var(--a
 body[data-mode="console"] .doc-drawer[data-collapsed] #doc-drawer-collapse,
 body[data-mode="console"][data-dock="drawer"] #doc-drawer-collapse{align-self:flex-start;margin-left:-4px}
 /* 侧页里的正文：栏距按实际宽度给，不沿用 IDE 的 max(30px,居中) —— 侧页最窄 240px 时居中式栏距会吃掉一半。 */
-body[data-mode="console"] .paper-scroll{padding:16px 18px 24px}
+body[data-mode="console"] .paper-scroll{grid-column:2;grid-row:2;min-width:0;min-height:0;overflow-y:auto;padding:16px 18px 24px}
 body[data-mode="console"] #editor{font-size:14.5px;min-height:0}
 body[data-mode="console"] #editor .heading[data-level="1"]{font-size:23px;margin-bottom:12px}
 body[data-mode="console"] #editor .heading[data-level="2"]{font-size:18px}
@@ -307,13 +315,19 @@ body[data-mode="console"] .format-tools{pointer-events:none;opacity:.45}
 .console-rail-title{font-size:12px;font-weight:600;letter-spacing:1px;color:var(--muted)}
 .console-rail-count{font-size:11px;color:var(--muted)}
 .console-task-list{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:4px}
-/* 按 folderPath 分组：组头可折叠，折叠状态记在 sessionStorage（ai.js）。 */
+/* 按 folderPath 分组（WP5.4：组头 = 折叠钮 + 可选中文件夹按钮），折叠状态记在 sessionStorage（ai.js）。 */
 .console-group{margin-bottom:6px}
-.console-group-head{display:flex;align-items:center;gap:5px;width:100%;background:none;border:none;padding:4px 2px;cursor:pointer;text-align:left}
-.console-group-head:hover .console-group-name{color:var(--accent)}
+.console-group-head{display:flex;align-items:center;gap:2px;width:100%}
+.console-group-toggle{display:inline-flex;align-items:center;justify-content:center;width:24px;height:28px;flex-shrink:0;background:none;border:none;padding:0;cursor:pointer;border-radius:4px}
+.console-group-toggle:hover,.console-group-toggle:focus-visible{background:var(--wash)}
+.console-group-select{display:flex;align-items:center;gap:5px;flex:1;min-width:0;background:none;border:1px solid transparent;border-radius:5px;padding:4px 4px;cursor:pointer;text-align:left;font:inherit}
+.console-group-select:hover .console-group-name{color:var(--accent)}
+.console-group-select[aria-current="true"]{border-color:var(--accent);background:var(--accent-soft,transparent)}
+.console-group-select[aria-current="true"] .console-group-name{color:var(--accent)}
 .console-group-caret{width:10px;flex-shrink:0;font-size:11px;color:var(--muted)}
 .console-group-name{font-size:11.5px;font-weight:600;letter-spacing:.3px;color:var(--ink);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .console-group-count{margin-left:auto;flex-shrink:0;font-size:10.5px;color:var(--muted)}
+.console-group-empty{font-size:11px;line-height:1.7;color:var(--muted);margin:2px 0 4px 30px}
 .console-task-button{display:block;width:100%;text-align:left;background:none;border:1px solid transparent;border-radius:6px;padding:8px 10px;cursor:pointer}
 .console-task-button:hover{border-color:var(--line)}
 .console-task.is-selected .console-task-button{border-color:var(--accent);background:var(--accent-soft,transparent)}
@@ -769,7 +783,7 @@ html[data-theme=dark] .icon-tip{background:#dbe7d1;color:#25301e}
 .ai-stream .ai-proposal-card{margin-bottom:0}
 .ai-draft{border:1px solid var(--line);border-radius:8px;background:var(--paper);padding:10px 12px}
 .ai-draft[hidden]{display:none}
-.ai-analysis-view{display:flex;flex-direction:column;gap:8px;border:1px solid var(--line);border-radius:8px;background:var(--paper);overflow:hidden}
+.ai-analysis-view{flex:none;display:flex;flex-direction:column;gap:8px;border:1px solid var(--line);border-radius:8px;background:var(--paper);overflow:hidden}
 .ai-analysis-view[hidden]{display:none}
 .ai-analysis-view .ai-analysis-stale{padding:8px 10px}
 .ai-analysis-view .ai-analysis-controls{padding:8px 10px;border-bottom:1px solid var(--line)}
@@ -920,4 +934,105 @@ body.agent-collapsed .ai-panel-actions > :not(.agent-expand):not(.agent-status-d
   .ai-history-drawer .ai-history-action[data-icon]{width:44px;height:44px}
   .ai-history-drawer .ai-history-action.is-danger{min-height:44px;padding:6px 10px}
   #ai-task-search{height:44px;font-size:16px}
+}
+
+/* ===== 2026-12-20（WP5.2 / D2）：变更集卡片、逐条 diff 与回退 ===== */
+/* 卡片刻意沿用提案卡的 <s>/<ins> 视觉语言（.ai-proposal-original / .ai-proposal-suggested 的底色），
+   但它是持久化历史层：头部写清来源 / 时间 / 指令摘要 / 条目数 / 状态，diff 默认折叠。 */
+.ai-changesets{display:flex;flex-direction:column;gap:10px}
+.ai-changesets:empty{display:none}
+.ai-changesets-head{display:flex;align-items:center;justify-content:space-between;gap:8px;flex-wrap:wrap}
+.ai-changesets-title{font-size:11px;font-weight:600;letter-spacing:1px;color:var(--muted)}
+.ai-changeset-batch{display:inline-flex;align-items:center;justify-content:center;min-height:32px;padding:0 10px;border:1px solid var(--line);border-radius:6px;background:var(--paper);font-size:11px;font-weight:600;color:var(--ink)}
+.ai-changeset-batch.is-danger{color:#a34c3e;border-color:color-mix(in srgb,#a34c3e 45%,var(--line))}
+.ai-changeset-batch:hover:not(:disabled){background:var(--wash)}
+.ai-changeset-batch:disabled{opacity:.45;cursor:default}
+.ai-changeset-card{display:flex;flex-direction:column;gap:6px;padding:10px 12px;border:1px solid var(--line);border-radius:8px;background:var(--paper);font-size:12.5px;line-height:1.65}
+.ai-changeset-card[data-status="rolledBack"]{opacity:.78}
+.ai-changeset-card[data-status="partial"]{border-color:#d8b47a}
+.ai-changeset-card-head{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.ai-changeset-source{font-size:10.5px;font-weight:600;letter-spacing:.5px;padding:1px 7px;border-radius:999px;background:var(--wash);color:var(--accent)}
+.ai-changeset-time{font-size:10.5px;color:var(--muted);font-variant-numeric:tabular-nums}
+.ai-changeset-status{margin-left:auto;font-size:10.5px;font-weight:600;padding:1px 7px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+.ai-changeset-status[data-status="applied"]{color:var(--accent);border-color:color-mix(in srgb,var(--accent) 45%,var(--line))}
+.ai-changeset-status[data-status="partial"]{color:#8a6d3b;border-color:#d8b47a;background:#fdf8ec}
+.ai-changeset-instruction{font-size:12.5px;font-weight:600;color:var(--ink);overflow-wrap:anywhere}
+.ai-changeset-meta{font-size:11px;color:var(--muted);overflow-wrap:anywhere}
+.ai-changeset-dangling{color:#a37a3e}
+.ai-changeset-partial{font-size:11px;line-height:1.6;padding:5px 8px;border-radius:5px;background:#fdf8ec;color:#8a6d3b;border:1px solid #f0e2c4}
+.ai-changeset-actions{display:flex;gap:6px;flex-wrap:wrap}
+.ai-changeset-toggle,.ai-changeset-revert,.ai-changeset-expand{display:inline-flex;align-items:center;justify-content:center;min-height:32px;padding:0 10px;border:1px solid var(--line);border-radius:5px;background:var(--paper);font-size:11px;font-weight:600;color:var(--ink)}
+.ai-changeset-toggle:hover,.ai-changeset-expand:hover{background:var(--wash);color:var(--accent)}
+.ai-changeset-revert.is-danger{color:#a34c3e;border-color:color-mix(in srgb,#a34c3e 45%,var(--line))}
+.ai-changeset-revert.is-danger:hover{background:#fdf0ee}
+.ai-changeset-diff{display:flex;flex-direction:column;gap:8px;border-top:1px dashed var(--line);padding-top:8px}
+.ai-changeset-diff[hidden]{display:none}
+.ai-changeset-entry{display:flex;flex-direction:column;gap:4px}
+.ai-changeset-entry-head{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:10.5px;color:var(--muted)}
+.ai-changeset-entry-label{font-weight:600;color:var(--ink)}
+.ai-changeset-truncated{padding:0 6px;border-radius:999px;border:1px solid var(--line);color:var(--muted)}
+.ai-changeset-conflict{padding:0 6px;border-radius:999px;background:#fdf0ee;color:#a34c3e}
+.ai-changeset-row{display:flex;gap:6px;align-items:flex-start;padding:6px 8px;border-radius:5px;white-space:pre-wrap;overflow-wrap:anywhere}
+.ai-changeset-before{background:var(--wash);color:var(--muted)}
+.ai-changeset-after{background:#e9eee4;color:var(--ink)}
+.ai-changeset-row s{text-decoration:line-through}
+.ai-changeset-row ins{text-decoration:none}
+.ai-changeset-tag{flex:0 0 auto;font-size:10px;font-weight:600;letter-spacing:.5px;padding:0 5px;border-radius:4px;background:rgba(0,0,0,.05);color:var(--muted)}
+.ai-changeset-entry.is-long .ai-changeset-row s,.ai-changeset-entry.is-long .ai-changeset-row ins{display:block;max-height:4.8em;overflow:hidden}
+.ai-changeset-entry.is-long.is-open .ai-changeset-row s,.ai-changeset-entry.is-long.is-open .ai-changeset-row ins{max-height:none;overflow:visible}
+.ai-changeset-expand{align-self:flex-start}
+html[data-theme=dark] .ai-changeset-after{background:#33412c;color:var(--ink)}
+html[data-theme=dark] .ai-changeset-partial{background:#3a3324;border-color:#5c4d2f;color:#e0c48a}
+@media(hover:none),(pointer:coarse),(max-width:640px),(max-width:960px) and (max-height:480px){
+  .ai-changeset-batch,.ai-changeset-toggle,.ai-changeset-revert,.ai-changeset-expand{min-height:44px;padding:0 12px}
+}
+/* WP5.3（D3）：控制台三栏 Agent 工作台——左会话 / 中对话与 composer / 右工作区文档 + 当前文档。 */
+.console-main{flex:1;min-width:0;min-height:0;display:flex;flex-direction:column}
+.console-detail{flex:1;min-width:0;min-height:0;overflow-y:auto;padding:16px 20px}
+.console-rail-actions{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}
+.console-rail-actions button{display:inline-flex;align-items:center;gap:5px;min-height:30px;padding:4px 9px;border:1px solid var(--line);border-radius:6px;background:var(--paper);color:var(--ink);font-size:12px;cursor:pointer}
+.console-rail-actions button:hover{border-color:var(--accent);color:var(--accent)}
+.console-rail-actions .keep-label .btn-label,.console-rail-actions button .btn-label{display:inline}
+.console-readonly{font-size:11px;color:var(--muted);border:1px dashed var(--line);border-radius:10px;padding:1px 8px}
+.console-changesets{margin-top:4px}
+.console-composer{flex-shrink:0;border-top:1px solid var(--line);background:var(--paper);padding:8px 12px 9px}
+.console-composer-row{display:flex;align-items:center;gap:6px;min-width:0}
+.console-intent{flex-shrink:0;font-size:11px;font-weight:600;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:3px 9px;background:var(--wash)}
+.console-composer .ai-mention-wrap{flex:1;min-width:0}
+.console-composer input{width:100%;min-width:0;box-sizing:border-box;font-size:13px;padding:7px 10px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--ink)}
+.console-composer input:focus{outline:none;border-color:var(--accent)}
+.console-composer input:disabled{opacity:.55;cursor:not-allowed}
+.console-send{display:inline-flex;align-items:center;justify-content:center;gap:4px;flex-shrink:0;min-width:34px;height:34px;padding:0 10px;border:1px solid var(--line);border-radius:8px;background:var(--paper);color:var(--accent);cursor:pointer}
+.console-send:hover:not(:disabled){border-color:var(--accent)}
+.console-send:disabled{opacity:.45;cursor:not-allowed}
+.console-notice{font-size:11px;line-height:1.6;color:var(--muted);margin-top:4px}
+.console-notice.ai-notice-warning{color:#a34c3e}
+.console-notice.is-readonly{color:var(--muted)}
+/* WP5.4 右栏工作区：文件列表与文档面板水平并排，各自整高滚动；不再是上下列表 + 38% 高度上限。
+   宽度由 --console-workspace-w 控制（独立于 IDE 文档侧页），窄视口 drawer 档收起为 28px 窄条。 */
+.console-docs{display:none}
+body[data-mode="console"] .console-docs{
+  display:block;grid-column:1;grid-row:1 / span 2;min-width:0;min-height:0;overflow-y:auto;
+  padding:6px 8px;border-right:1px solid var(--line);font-size:12px;background:var(--paper)}
+body[data-mode="console"] .doc-drawer[data-files-collapsed] .console-docs,
+body[data-mode="console"] .doc-drawer[data-collapsed] .console-docs,
+body[data-mode="console"][data-dock="drawer"] .console-docs{display:none}
+.console-docs-head{display:flex;align-items:center;gap:4px;margin-bottom:4px;position:sticky;top:-6px;background:var(--paper);padding:2px 0;z-index:1}
+.console-docs-title{flex:1;min-width:0;font-size:11px;font-weight:600;letter-spacing:.5px;color:var(--muted)}
+.console-docs-icon{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;padding:0;border:1px solid transparent;border-radius:5px;background:none;color:var(--muted);cursor:pointer}
+.console-docs-icon:hover{background:var(--wash);color:var(--accent)}
+.console-docs-folder-group{margin:2px 0 6px}
+.console-docs-folder{display:flex;align-items:center;gap:4px;width:100%;background:none;border:none;padding:3px 2px;cursor:pointer;text-align:left;color:var(--ink);font-size:12px}
+.console-docs-folder:hover b{color:var(--accent)}
+.console-docs-folder b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.console-docs-count{margin-left:auto;flex-shrink:0;font-size:10.5px;color:var(--muted)}
+.console-doc-dir{margin:0}
+.console-doc-dir-btn{display:inline-flex;align-items:center;gap:4px;background:none;border:none;padding:2px 2px;cursor:pointer;color:var(--muted);font-size:11.5px;text-align:left}
+.console-doc-dir-btn:hover{color:var(--accent)}
+.console-doc-item{display:block;width:100%;text-align:left;background:none;border:1px solid transparent;border-radius:5px;padding:4px 6px;cursor:pointer;color:var(--ink);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.console-doc-item:hover{border-color:var(--line);color:var(--accent)}
+.console-doc-item.is-active{border-color:var(--accent);background:var(--accent-soft,transparent);color:var(--accent)}
+.console-docs-note{font-size:11px;line-height:1.6;color:var(--muted);margin:4px 2px}
+@media(pointer:coarse){
+  .console-rail-actions button,.console-send,.console-docs-icon,.console-doc-item,.console-docs-folder,.console-doc-dir-btn,.console-group-toggle,.console-group-select,#console-files-toggle{min-height:44px}
 }

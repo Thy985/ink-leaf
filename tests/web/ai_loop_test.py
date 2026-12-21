@@ -48,7 +48,9 @@ def state(page):
         agent: document.body.dataset.agent || '',
         modeLabel: document.getElementById('ai-apply-mode-short')?.textContent || '',
         modeToggle: document.getElementById('ai-apply-mode-btn')?.dataset.tip || '',
-        modePressed: document.querySelector('#ai-apply-mode-menu [data-apply-mode="auto"]')?.getAttribute('aria-checked') || '',
+        modeDirect: document.querySelector('#ai-apply-mode-menu [data-apply-mode="direct"]')?.getAttribute('aria-checked') || '',
+        modeConfirmed: document.querySelector('#ai-apply-mode-menu [data-apply-mode="confirmed"]')?.getAttribute('aria-checked') || '',
+        legacyModes: Array.from(document.querySelectorAll('#ai-apply-mode-menu [data-apply-mode]')).map((i) => [i.dataset.applyMode, i.dataset.applyLegacy || '']),
         cards: cards.map((c) => ({
           id: c.dataset.id,
           position: c.querySelector('.ai-review-position')?.textContent || '',
@@ -200,24 +202,21 @@ try:
             page.locator('.inline-suggestion [data-inline="ignore"]').click()
             page.wait_for_timeout(200)
 
-            # L3-4 默认 manual；面板明示模式与关闭入口；localStorage 不记 auto。
+            # L3-4（WP5.2 / D2 拍板）：权限模式默认 direct（直改）；面板明示模式；localStorage 不记偏好（默认不落键）。
             page.locator("#more-toggle").click()
             page.locator("#ai-panel-toggle").click()
             page.wait_for_timeout(200)
             page.locator("#editor").click()
             s = state(page)
-            assert s["modeLabel"] == "逐条确认" and s["modeToggle"] == "修改权限：逐条确认", s
-            assert s["modePressed"] == "false", s
+            assert s["modeLabel"] == "直改" and s["modeToggle"] == "修改权限：直改", s
+            assert s["modeDirect"] == "true" and s["modeConfirmed"] == "false", s
+            assert s["legacyModes"] == [["direct", "auto"], ["confirmed", "manual"]], s["legacyModes"]
             assert page.evaluate("() => localStorage.getItem('inkstone.applyMode')") is None
-            cases.append("L3-4 权限模式默认 manual：面板明示逐条确认，localStorage 未记 auto")
+            cases.append("L3-4 权限模式默认直改（direct）：面板明示直改，兼容钩子保留，localStorage 不记默认")
 
-            # L3-5 开启 auto：审阅提案生成即经同一流水线写入；一次撤销整体回退。
-            page.locator("#ai-apply-mode-btn").click()
-            page.locator('#ai-apply-mode-menu [data-apply-mode="auto"]').click()
-            page.wait_for_timeout(150)
+            # L3-5 默认直改：审阅提案生成即经同一流水线写入；一次撤销整体回退。
             s = state(page)
-            assert s["modeLabel"] == "自动应用" and s["modePressed"] == "true", s
-            assert page.evaluate("() => localStorage.getItem('inkstone.applyMode')") == "auto"
+            assert s["modeLabel"] == "直改", s
             page.evaluate("""(selNew) => { window.__fakeAI.review = () => ({ ok: true, review: { items: [
               { position: '第一段', original: '实验数据表明效果很好。', suggested: selNew, reason: '用数据支撑结论' },
               { position: '第二段', original: '因此可以谨慎推广。', suggested: '在样本范围内可以谨慎推广。', reason: '收敛表述' } ] } }); }""", SEL_NEW)
@@ -236,22 +235,29 @@ try:
             page.keyboard.press("Control+z")
             markdown_settled(page, DOC)
             assert state(page)["md"] == DOC
-            cases.append("L3-5 auto：审阅提案生成即写入文档（同一流水线、两条一个撤销项），Ctrl+Z 整体回退")
+            cases.append("L3-5 直改：审阅提案生成即写入文档（同一流水线、两条一个撤销项），Ctrl+Z 整体回退")
 
-            # L3-6 关闭 auto 回到逐条确认：提案只入库、不写正文。
+            # L3-6 切到「先确认再应用」：提案只入库、不写正文；切回直改后 localStorage 不残留。
             page.locator("#ai-apply-mode-btn").click()
-            page.locator('#ai-apply-mode-menu [data-apply-mode="manual"]').click()
+            page.locator('#ai-apply-mode-menu [data-apply-mode="confirmed"]').click()
             page.wait_for_timeout(150)
             s = state(page)
-            assert s["modePressed"] == "false" and s["modeLabel"] == "逐条确认", s
-            assert page.evaluate("() => localStorage.getItem('inkstone.applyMode')") is None
+            assert s["modeLabel"] == "先确认" and s["modeToggle"] == "修改权限：先确认", s
+            assert s["modeConfirmed"] == "true" and s["modeDirect"] == "false", s
+            assert page.evaluate("() => localStorage.getItem('inkstone.applyMode')") == "confirmed"
             page.locator("#ai-task-goal").fill("再改一段")
             page.locator("#ai-task-start").click()
             page.wait_for_timeout(400)
             s = state(page)
             assert s["md"] == DOC, s["md"]
             assert len(s["cards"]) == 2 and s["bar"] == "已选 0/2", s
-            cases.append("L3-6 关闭 auto：回到逐条确认，提案只进仓库不写正文")
+            page.locator("#ai-apply-mode-btn").click()
+            page.locator('#ai-apply-mode-menu [data-apply-mode="direct"]').click()
+            page.wait_for_timeout(120)
+            s = state(page)
+            assert s["modeLabel"] == "直改" and s["modeDirect"] == "true", s
+            assert page.evaluate("() => localStorage.getItem('inkstone.applyMode')") is None
+            cases.append("L3-6 先确认再应用：提案只进仓库不写正文；切回直改后偏好键清除")
 
             # L3-7 分析 tab 诚实性：空态可见；分析后切走再切回内容保留；改动标过期；重新分析清除。
             set_ai_mode(page, "analysis", wait=150)

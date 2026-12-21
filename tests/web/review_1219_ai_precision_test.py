@@ -362,8 +362,10 @@ try:
                     oldEls: document.querySelectorAll('#ai-apply-mode-toggle, #ai-apply-mode-label, .ai-apply-mode').length };
                 }"""
             )
-            assert apply0["short"] == "逐条确认" and apply0["icon"] == "shield", apply0
-            assert apply0["tip"] == apply0["aria"] == "修改权限：逐条确认" and apply0["menuHidden"] and apply0["expanded"] == "false", apply0
+            # WP5.2（D2 拍板）：默认权限从逐条确认改为直改（direct），图标闪电 + 短词「直改」；
+            # 另一项是「先确认再应用」（confirmed），旧钩子 data-apply-legacy 保留。
+            assert apply0["short"] == "直改" and apply0["icon"] == "zap", apply0
+            assert apply0["tip"] == apply0["aria"] == "修改权限：直改" and apply0["menuHidden"] and apply0["expanded"] == "false", apply0
             assert apply0["stored"] is None and apply0["oldEls"] == 0, apply0
             page.locator("#ai-apply-mode-btn").click()
             page.wait_for_timeout(100)
@@ -377,10 +379,11 @@ try:
                 })"""
             )
             assert menu["hidden"] is False and menu["expanded"] == "true", menu
-            assert [i["mode"] for i in menu["items"]] == ["manual", "auto"], menu
+            assert [i["mode"] for i in menu["items"]] == ["direct", "confirmed"], menu
             assert all(i["role"] == "menuitemradio" and i["title"] and i["desc"] for i in menu["items"]), menu
             assert menu["items"][0]["checked"] == "true" and menu["items"][1]["checked"] == "false", menu
-            assert "逐条采纳" in menu["items"][0]["desc"] and "仍可一次撤销" in menu["items"][1]["desc"], menu
+            assert menu["items"][0]["title"] == "直改" and menu["items"][1]["title"] == "先确认再应用", menu
+            assert "变更集" in menu["items"][0]["desc"] and "逐条采纳" in menu["items"][1]["desc"], menu
             page.keyboard.press("Escape")
             page.wait_for_timeout(100)
             esc = page.evaluate(
@@ -390,9 +393,9 @@ try:
             )
             assert esc == {"hidden": True, "expanded": "false", "active": "ai-apply-mode-btn"}, esc
             page.locator("#ai-apply-mode-btn").click()
-            page.locator('#ai-apply-mode-menu [data-apply-mode="auto"]').click()
+            page.locator('#ai-apply-mode-menu [data-apply-mode="confirmed"]').click()
             page.wait_for_timeout(150)
-            auto = page.evaluate(
+            confirmed = page.evaluate(
                 """() => {
                   const b = document.getElementById('ai-apply-mode-btn');
                   return { short: document.getElementById('ai-apply-mode-short').textContent, icon: b.dataset.icon,
@@ -401,24 +404,25 @@ try:
                     menuHidden: document.getElementById('ai-apply-mode-menu').hidden, active: document.activeElement?.id || '' };
                 }"""
             )
-            assert auto["short"] == "自动应用" and auto["icon"] == "zap" and auto["tip"] == "修改权限：自动应用", auto
-            assert auto["checked"] == [["manual", "false"], ["auto", "true"]] and auto["stored"] == "auto", auto
-            assert auto["menuHidden"] is True and auto["active"] == "ai-apply-mode-btn", auto
+            assert confirmed["short"] == "先确认" and confirmed["icon"] == "shield" and confirmed["tip"] == "修改权限：先确认", confirmed
+            assert confirmed["checked"] == [["direct", "false"], ["confirmed", "true"]] and confirmed["stored"] == "confirmed", confirmed
+            assert confirmed["menuHidden"] is True and confirmed["active"] == "ai-apply-mode-btn", confirmed
             page.locator("#ai-apply-mode-btn").click()
             page.locator("#editor").click(position={"x": 200, "y": 200})
             page.wait_for_timeout(100)
             assert page.locator("#ai-apply-mode-menu").evaluate("el => el.hidden") is True
             page.locator("#ai-apply-mode-btn").click()
-            page.locator('#ai-apply-mode-menu [data-apply-mode="manual"]').click()
+            page.locator('#ai-apply-mode-menu [data-apply-mode="direct"]').click()
             page.wait_for_timeout(150)
-            manual = page.evaluate(
+            direct = page.evaluate(
                 """() => ({ short: document.getElementById('ai-apply-mode-short').textContent,
                   stored: localStorage.getItem('inkstone.applyMode'),
-                  checked: document.querySelector('#ai-apply-mode-menu [data-apply-mode="manual"]').getAttribute('aria-checked') })"""
+                  checked: document.querySelector('#ai-apply-mode-menu [data-apply-mode="direct"]').getAttribute('aria-checked'),
+                  legacyChecked: document.querySelector('#ai-apply-mode-menu [data-apply-mode="direct"]').dataset.applyLegacy })"""
             )
-            assert manual["short"] == "逐条确认" and manual["stored"] is None and manual["checked"] == "true", manual
+            assert direct["short"] == "直改" and direct["stored"] is None and direct["checked"] == "true" and direct["legacyChecked"] == "auto", direct
             ctx.close()
-            cases.append("P4 权限模式进头部：盾牌/闪电+短词，两项菜单带说明与 aria-checked；切换写 localStorage，Esc/外点关闭并还焦点")
+            cases.append("P4 权限模式进头部（D2）：默认直改（闪电+直改），两项菜单带说明与 aria-checked；切换写 localStorage，Esc/外点关闭并还焦点")
             print("PASS", cases[-1], flush=True)
 
             # ================= P5 意图胶囊 6 模式 =================

@@ -62,16 +62,27 @@
 </section>
 <div class="work-row" id="work-row">
 <div class="doc-drawer" id="doc-drawer">
-<div class="doc-drawer-head" id="doc-drawer-head"><span class="doc-drawer-title" id="doc-drawer-title"></span><button type="button" id="doc-drawer-collapse" data-icon="chevron-right" data-tip="收起文档侧页" aria-label="收起文档侧页" aria-expanded="true"></button></div>
-<div class="doc-drawer-gutter" id="doc-drawer-gutter" role="separator" aria-orientation="vertical" aria-label="拖拽调整文档侧页宽度，双击收起" data-tip="拖拽调宽 · 双击收起" tabindex="0"></div>
+<div class="doc-drawer-head" id="doc-drawer-head"><button type="button" id="console-files-toggle" data-icon="panel-left" data-tip="收起文件列表" aria-label="收起文件列表" aria-expanded="true" aria-controls="console-docs"></button><span class="doc-drawer-title" id="doc-drawer-title"></span><button type="button" id="doc-drawer-collapse" data-icon="chevron-right" data-tip="收起文档侧页" aria-label="收起文档侧页" aria-expanded="true"></button></div>
+<div class="doc-drawer-gutter" id="doc-drawer-gutter" role="separator" aria-orientation="vertical" aria-label="拖拽调整文档工作区宽度，双击复位" data-tip="拖拽调宽 · 双击复位" tabindex="0"></div>
+<div class="console-docs" id="console-docs" aria-label="工作区文件"></div>
 <div class="paper-scroll" id="paper-scroll">
 <article id="editor" contenteditable="true" spellcheck="false" autocapitalize="off" autocorrect="off" role="textbox" aria-label="Markdown 编辑区" aria-multiline="true"></article>
 <textarea id="source" aria-label="Markdown 源码" spellcheck="false" autocapitalize="off" autocorrect="off" hidden></textarea>
 </div>
 </div>
 <section class="console-shell" id="console-shell" aria-label="任务控制台">
-<div class="console-rail" id="console-rail" aria-label="任务列表" tabindex="0"></div>
-<div class="console-detail" id="console-detail" aria-label="任务详情"></div>
+<div class="console-rail" id="console-rail" aria-label="会话列表" tabindex="0"></div>
+<div class="console-main" id="console-main">
+<div class="console-detail" id="console-detail" aria-label="会话与执行流"></div>
+<div class="console-composer" id="console-composer" role="group" aria-label="发起会话">
+<div class="console-composer-row ai-mention-host">
+<span class="console-intent" id="console-intent" data-tip="当前意图：任务" aria-label="当前意图：任务">任务</span>
+<div class="ai-mention-wrap"><div class="ai-mention-chips" aria-label="已引用条目"></div><input type="text" id="console-task-goal" placeholder="描述要让 Agent 做的事，如「找出文档里的逻辑漏洞并给出修改建议」…" aria-label="会话目标" autocomplete="off"></div>
+<button type="button" id="console-task-send" class="console-send" data-icon="send" data-tip="开始任务" aria-label="开始任务"><span class="btn-label">发送</span></button>
+</div>
+<div class="console-notice" id="console-notice" aria-live="polite" hidden></div>
+</div>
+</div>
 </section>
 </div>
 <footer><div><span class="status-dot"></span><span id="status" aria-live="polite">草稿已就绪</span></div><div><span id="wordcount">0 字符</span><span id="readtime">约 1 分钟</span><span id="blockcount">0 块</span><span class="mvp"></span></div></footer>

@@ -66,7 +66,8 @@ PROBE = r"""() => {
     collapseHidden: document.querySelector('.agent-collapse') ? document.querySelector('.agent-collapse').hidden : null,
     expandHidden: document.querySelector('.agent-expand') ? document.querySelector('.agent-expand').hidden : null,
     rail: rect(rail), detail: rect(detail),
-    railText: rail ? rail.textContent.trim().slice(0, 50) : '',
+    // D3（WP5.3）：左栏新增「新建会话 / 导入文件夹」入口，空态/列表文本变长，截取上限从 50 放宽到 400。
+    railText: rail ? rail.textContent.trim().slice(0, 400) : '',
     focus: document.activeElement ? (document.activeElement.id || document.activeElement.className || null) : null,
     switchInToolbar: document.querySelectorAll('.toolbar .agent-switch').length,
     pressed, docScrollW: document.documentElement.scrollWidth,
@@ -256,7 +257,8 @@ with sync_playwright() as playwright:
     assert s["mode"] == "console", s
     assert s["docScrollW"] <= s["vw"], s["docScrollW"]
     assert s["rail"]["left"] >= 0 and s["detail"]["right"] <= s["vw"], (s["rail"], s["detail"])
-    assert "还没有任务" in s["railText"], s["railText"]
+    # D3 拍板（2026-12-19）：控制台左栏语义升为「会话」，空态改为引导在中栏就地新建会话。
+    assert "还没有会话" in s["railText"] and "新建会话" in s["railText"], s["railText"]
     assert s["focus"] == "console-rail", s["focus"]
     cases.append("C1 760 控制台空态：侧栏/详情不溢出，空态文案在位，焦点落侧栏")
 

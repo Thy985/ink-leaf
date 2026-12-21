@@ -232,6 +232,19 @@ function validTaskId(value) {
   if (typeof value !== 'string' || !TASK_ID_PATTERN.test(value)) throw new Error('无效的任务标识');
   return value;
 }
+// WP5.5：任务归属文件夹（可选）。undefined 放行旧行为；null 明确不归属；
+// 字符串只做类型/长度/NUL 校验，是否已导入由主进程按 sessionState 复核。
+// 与 desktop/ai/task-runtime.cjs 的 validTaskFolder 同口径，由单测一致性用例锁定。
+const TASK_FOLDER_MAX = 4096;
+function validTaskFolder(value) {
+  if (value === undefined) return undefined;
+  if (value === null) return null;
+  if (typeof value !== 'string') throw new Error('无效的任务归属文件夹');
+  if (!value.trim()) throw new Error('任务归属文件夹不能为空');
+  if (value.length > TASK_FOLDER_MAX) throw new Error('任务归属文件夹超过 4096 字限制');
+  if (value.includes('\0')) throw new Error('任务归属文件夹包含无效字符');
+  return value;
+}
 // 条目 22：标题校验与 desktop/ai/task-store.cjs 的 validTitle 同口径，
 // 由 tests/task-store.test.cjs 的一致性用例锁定两处结论。
 const TASK_TITLE_MAX = 80;
@@ -330,6 +343,166 @@ function validTaskEvent(payload) {
     return null;
   }
 }
+// D2 变更集持久化（WP5.1，R10）：沙箱 preload require 不到本地模块，所以这里与
+// desktop/ai/changeset-store.cjs 各写一份同口径校验；两处结论由 tests/changeset-store.test.cjs
+// 的一致性用例锁定，改一处必须改另一处。只校验结构化记录 / 标识，不接收任意路径。
+const CHANGESET_STORE_VERSION = 1;
+const CHANGESET_MAX_ENTRIES = 50;
+const CHANGESET_FIELD_MAX = 4000;
+const CHANGESET_INSTRUCTION_MAX = 4000;
+const CHANGESET_LABEL_MAX = 100;
+const CHANGESET_FILENAME_MAX = 200;
+const CHANGESET_DOC_KEY_MAX = 2048;
+const CHANGESET_PATH_MAX = 4096;
+const CHANGESET_BLOCK_IDS_MAX = 100;
+const CHANGESET_FINGERPRINT_HASH_MAX = 200;
+const CHANGESET_ID_PATTERN = /^c_[a-z0-9]{6,40}$/;
+const CHANGESET_TASK_ID_PATTERN = /^t_[a-z0-9]{6,40}$/;
+const CHANGESET_SOURCES = new Set(['selection', 'review', 'task']);
+const CHANGESET_MODES = new Set(['direct', 'confirmed']);
+const CHANGESET_STATUSES = new Set(['applied', 'rolledBack']);
+const CHANGESET_CREDENTIAL_KEYS = new Set([
+  'apikey', 'api_key', 'token', 'accesstoken', 'access_token', 'refreshtoken', 'refresh_token',
+  'secret', 'password', 'authorization', 'credential', 'credentials', 'bearer',
+]);
+const CHANGESET_RECORD_KEYS = ['id', 'version', 'doc', 'source', 'mode', 'instruction', 'scope', 'entries', 'fingerprint', 'taskId', 'status', 'createdAt', 'appliedAt', 'rolledBackAt'];
+const CHANGESET_DOC_KEYS = ['docKey', 'documentPath', 'filename'];
+const CHANGESET_ENTRY_KEYS = ['start', 'end', 'blockIds', 'original', 'suggested', 'label', 'truncated'];
+const CHANGESET_FINGERPRINT_KEYS = ['size', 'mtimeMs', 'hash', 'oversized'];
+const CHANGESET_PATCH_KEYS = ['status', 'rolledBackAt'];
+function changesetIsoOrNull(value) {
+  if (typeof value !== 'string') return null;
+  const time = Date.parse(value);
+  if (Number.isNaN(time)) return null;
+  return new Date(time).toISOString();
+}
+function changesetAssertObject(value, label) {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new Error(`无效的${label}`);
+}
+function changesetAssertKnownKeys(value, allowed, label) {
+  changesetAssertObject(value, label);
+  for (const key of Object.keys(value)) {
+    if (CHANGESET_CREDENTIAL_KEYS.has(key.toLowerCase())) throw new Error(`变更集不得包含凭据字段：${key}`);
+    if (!allowed.includes(key)) throw new Error(`变更集包含未知字段：${key}`);
+  }
+}
+function validChangesetId(value) {
+  if (typeof value !== 'string' || !CHANGESET_ID_PATTERN.test(value)) throw new Error('无效的变更集标识');
+  return value;
+}
+function validChangesetDocKey(value) {
+  if (typeof value !== 'string' || !value.trim() || value.length > CHANGESET_DOC_KEY_MAX || /[\0]/.test(value)) throw new Error('无效的文档标识');
+  return value;
+}
+function changesetIsAbsoluteDocumentPath(value) {
+  if (typeof value !== 'string' || !value || value.length > CHANGESET_PATH_MAX || /[\0]/.test(value)) return false;
+  if (!/^(?:[A-Za-z]:[\\/]|\\\\|\/)/.test(value)) return false;
+  return /\.(?:md|markdown|txt)$/i.test(value);
+}
+function changesetValidScope(value) {
+  if (value === undefined || value === null) return { document: true, folders: false };
+  changesetAssertObject(value, '变更集范围');
+  const out = { document: true, folders: false };
+  for (const key of Object.keys(value)) {
+    if (key !== 'document' && key !== 'folders') throw new Error('无效的变更集范围');
+    if (typeof value[key] !== 'boolean') throw new Error('无效的变更集范围');
+    out[key] = value[key];
+  }
+  if (!out.document && !out.folders) throw new Error('变更集范围不能为空');
+  return out;
+}
+function changesetValidFingerprint(value) {
+  if (value === undefined || value === null) return null;
+  changesetAssertKnownKeys(value, CHANGESET_FINGERPRINT_KEYS, '文档指纹');
+  if (!Number.isInteger(value.size) || value.size < 0) throw new Error('无效的文档指纹');
+  if (typeof value.mtimeMs !== 'number' || !Number.isFinite(value.mtimeMs) || value.mtimeMs < 0) throw new Error('无效的文档指纹');
+  if (value.hash !== null && (typeof value.hash !== 'string' || value.hash.length > CHANGESET_FINGERPRINT_HASH_MAX)) throw new Error('无效的文档指纹');
+  if (value.hash === null && value.oversized !== true) throw new Error('无效的文档指纹');
+  const out = { size: value.size, mtimeMs: value.mtimeMs, hash: value.hash };
+  if (value.oversized === true) out.oversized = true;
+  return out;
+}
+function changesetValidDoc(value) {
+  changesetAssertKnownKeys(value, CHANGESET_DOC_KEYS, '变更集文档信息');
+  const docKey = validChangesetDocKey(value.docKey);
+  let documentPath = null;
+  if (value.documentPath !== undefined && value.documentPath !== null) {
+    if (!changesetIsAbsoluteDocumentPath(value.documentPath)) throw new Error('无效的变更集文档路径');
+    documentPath = value.documentPath;
+  }
+  if (typeof value.filename !== 'string' || !value.filename.trim() || value.filename.trim().length > CHANGESET_FILENAME_MAX || /[\\/\0]/.test(value.filename)) throw new Error('无效的变更集文档名');
+  return { docKey, documentPath, filename: value.filename.trim() };
+}
+function changesetValidEntry(value) {
+  changesetAssertKnownKeys(value, CHANGESET_ENTRY_KEYS, '变更集条目');
+  if (!Number.isInteger(value.start) || value.start < 0 || value.start > Number.MAX_SAFE_INTEGER) throw new Error('变更集条目位置无效');
+  if (!Number.isInteger(value.end) || value.end < value.start || value.end > Number.MAX_SAFE_INTEGER) throw new Error('变更集条目位置无效');
+  if (typeof value.original !== 'string' || value.original.length > CHANGESET_FIELD_MAX) throw new Error('变更集条目原文无效');
+  if (typeof value.suggested !== 'string' || value.suggested.length > CHANGESET_FIELD_MAX) throw new Error('变更集条目建议无效');
+  if (!value.original && !value.suggested) throw new Error('变更集条目不能为空');
+  const blockIds = [];
+  if (value.blockIds !== undefined && value.blockIds !== null) {
+    if (!Array.isArray(value.blockIds) || value.blockIds.length > CHANGESET_BLOCK_IDS_MAX) throw new Error('变更集条目块标识无效');
+    for (const id of value.blockIds) {
+      if (typeof id !== 'string' || !id || id.length > 100) throw new Error('变更集条目块标识无效');
+      blockIds.push(id);
+    }
+  }
+  let label = '';
+  if (value.label !== undefined && value.label !== null) {
+    if (typeof value.label !== 'string' || value.label.length > CHANGESET_LABEL_MAX) throw new Error('变更集条目标签无效');
+    label = value.label;
+  }
+  if (value.truncated !== undefined && typeof value.truncated !== 'boolean') throw new Error('变更集条目截断标记无效');
+  return { start: value.start, end: value.end, blockIds, original: value.original, suggested: value.suggested, label, truncated: value.truncated === true };
+}
+function validChangeset(input) {
+  changesetAssertKnownKeys(input, CHANGESET_RECORD_KEYS, '变更集记录');
+  const id = validChangesetId(input.id);
+  if (input.version !== CHANGESET_STORE_VERSION) throw new Error('无效的变更集版本');
+  const doc = changesetValidDoc(input.doc);
+  if (!CHANGESET_SOURCES.has(input.source)) throw new Error('无效的变更集来源');
+  if (!CHANGESET_MODES.has(input.mode)) throw new Error('无效的变更集模式');
+  if (typeof input.instruction !== 'string' || input.instruction.length > CHANGESET_INSTRUCTION_MAX) throw new Error('变更集指令摘要无效');
+  const scope = changesetValidScope(input.scope);
+  if (!Array.isArray(input.entries) || !input.entries.length || input.entries.length > CHANGESET_MAX_ENTRIES) throw new Error('变更集条目数量无效');
+  const entries = input.entries.map(changesetValidEntry);
+  const fingerprint = changesetValidFingerprint(input.fingerprint);
+  let taskId = null;
+  if (input.taskId !== undefined && input.taskId !== null) {
+    if (typeof input.taskId !== 'string' || !CHANGESET_TASK_ID_PATTERN.test(input.taskId)) throw new Error('无效的关联任务标识');
+    taskId = input.taskId;
+  }
+  if (!CHANGESET_STATUSES.has(input.status)) throw new Error('无效的变更集状态');
+  const createdAt = typeof input.createdAt === 'string' ? changesetIsoOrNull(input.createdAt) : null;
+  if (!createdAt) throw new Error('无效的变更集时间');
+  const appliedAt = input.appliedAt === undefined || input.appliedAt === null ? null : changesetIsoOrNull(input.appliedAt);
+  if (input.appliedAt !== undefined && input.appliedAt !== null && !appliedAt) throw new Error('无效的变更集应用时间');
+  const rolledBackAt = input.rolledBackAt === undefined || input.rolledBackAt === null ? null : changesetIsoOrNull(input.rolledBackAt);
+  if (input.rolledBackAt !== undefined && input.rolledBackAt !== null && !rolledBackAt) throw new Error('无效的变更集回退时间');
+  return {
+    id,
+    version: CHANGESET_STORE_VERSION,
+    doc,
+    source: input.source,
+    mode: input.mode,
+    instruction: input.instruction,
+    scope,
+    entries,
+    fingerprint,
+    taskId,
+    status: input.status,
+    createdAt,
+    appliedAt,
+    rolledBackAt,
+  };
+}
+function validChangesetPatch(patch) {
+  changesetAssertKnownKeys(patch, CHANGESET_PATCH_KEYS, '变更集更新');
+  if (!CHANGESET_STATUSES.has(patch.status)) throw new Error('无效的变更集状态');
+  if (patch.rolledBackAt !== undefined && patch.rolledBackAt !== null && !changesetIsoOrNull(patch.rolledBackAt)) throw new Error('无效的变更集回退时间');
+  return patch;
+}
 contextBridge.exposeInMainWorld('desktop', Object.freeze({
   perform(action, snapshot, params) { return ipcRenderer.invoke('desktop:perform', validAction(action), snapshot, validParams(params)); },
   search(query, options) { return ipcRenderer.invoke('desktop:search', validSearchQuery(query), validSearchOptions(options)); },
@@ -386,7 +559,8 @@ contextBridge.exposeInMainWorld('desktop', Object.freeze({
     saveProvider(config) { return ipcRenderer.invoke('ai:provider:save', validProviderConfig(config)); },
     clearProvider() { return ipcRenderer.invoke('ai:provider:clear'); },
     // 任务（17C）：goal ≤ 4000 字；scope 只认两个布尔开关；回调只收经 schema 校验的事件。
-    taskStart(goal, scope, document) { return ipcRenderer.invoke('ai:task:start', validTaskGoal(goal), validTaskScope(scope), scope?.document === false ? null : validAiDocument(document)); },
+    // WP5.5：第四参 folder 为可选归属意图（undefined 旧逻辑 / null 不归属 / 非空字符串路径由主进程复核白名单）。
+    taskStart(goal, scope, document, folder) { return ipcRenderer.invoke('ai:task:start', validTaskGoal(goal), validTaskScope(scope), scope?.document === false ? null : validAiDocument(document), validTaskFolder(folder)); },
     taskCancel(taskId) { return ipcRenderer.invoke('ai:task:cancel', validTaskId(taskId)); },
     // 任务历史（条目 22）：只读写元数据，渲染层拿不到路径之外的任何文档内容。
     taskList() { return ipcRenderer.invoke('ai:task:list'); },
@@ -411,6 +585,10 @@ contextBridge.exposeInMainWorld('desktop', Object.freeze({
       ipcRenderer.on('ai:task:event', listener);
       return () => ipcRenderer.removeListener('ai:task:event', listener);
     },
+    // D2 变更集（WP5.1）：只读 / 追加 / 状态更新三个最小通道；回退动作在渲染层走编辑器流水线。
+    changesetList(docKey) { return ipcRenderer.invoke('ai:changeset:list', docKey === undefined || docKey === null ? undefined : validChangesetDocKey(docKey)); },
+    changesetAdd(record) { return ipcRenderer.invoke('ai:changeset:add', validChangeset(record)); },
+    changesetUpdate(id, patch) { return ipcRenderer.invoke('ai:changeset:update', validChangesetId(id), validChangesetPatch(patch)); },
   }),
   update: Object.freeze({
     check() { return ipcRenderer.invoke('update:check'); },

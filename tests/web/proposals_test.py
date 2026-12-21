@@ -107,7 +107,9 @@ def boot(browser):
     page.on("pageerror", lambda e: errors.append(str(e)))
     page.goto(URL)
     app_ready(page)
-    page.evaluate("() => { localStorage.clear(); sessionStorage.clear(); }")
+    # WP5.2（D2 拍板）：默认权限已改为 direct（直改）；本套用例专验提案仓库契约（V5–V8），
+    # 在启动前把偏好设为 confirmed（「先确认再应用」），提案才会留在仓库等待勾选。
+    page.evaluate("() => { localStorage.clear(); sessionStorage.clear(); localStorage.setItem('inkstone.applyMode', 'confirmed'); }")
     page.reload()
     app_ready(page)
     ink_load(page, DOC, name="提案同源.md")

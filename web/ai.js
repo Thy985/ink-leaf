@@ -2,7 +2,7 @@
 // 渲染层组件，通过 desktop.ai 调用主进程 AI 能力层。
 
 import { getAgentPanel, setAgentPanel, toggleAgentPanel, rememberedAgentPanel, setViewMode, readSession, writeSession, setAgentCollapsed, syncAgentDock } from './agent-panel-state.js';
-import { addProposal, setProposalStatus, getProposals, clearProposals, moveProposals, subscribe, planEdits, blockRanges, blocksIn, isValidApplyMode, DEFAULT_APPLY_MODE } from './proposals.js';
+import { addProposal, setProposalStatus, getProposals, clearProposals, moveProposals, subscribe, planEdits, blockRanges, blocksIn, isValidApplyMode, normalizeApplyMode, DEFAULT_APPLY_MODE } from './proposals.js';
 import { createInlineSuggestion, INLINE_MAX_CANDIDATES, INLINE_BATCH_SIZE } from './inline-suggestion.js';
 import { folderOptions, describeScope, parseMentions } from './ai-scope.js';
 import { createDraft } from './drafts.js';
@@ -21,21 +21,21 @@ const aiProposalSelections = new Map();
 let aiDocKey = '(untitled)';
 let reviewProposalSeq = 0;
 
-// 权限模式（17A：成果形态是权限模式而非禁令）。manual 是默认；auto 默认关闭，只能由用户在
-// 面板里显式开启。持久化走 localStorage——不写 session.json、不新增桥接通道。
-// auto 只是把「确认触发者」从点击换成事件，写入仍走 planEdits → inkstoneReplaceRanges，
-// 多条合成一次替换、一个撤销项，因此天然可撤销；写盘仍只经保存入口。
+// 权限模式（D2，条目 27）：默认 direct（直改）——提案生成后立即经同一套编辑器流水线落入文档，
+// 并落一条持久化变更集；confirmed（「先确认再应用」）保留为可选开关、默认关。
+// 持久化走 localStorage——不写 session.json、不新增桥接通道。旧键值 manual/auto 由
+// normalizeApplyMode 映射为 confirmed/direct（只迁移，不再写回旧值）。
 const APPLY_MODE_KEY = 'inkstone.applyMode';
 function readApplyMode() {
-  try { return localStorage.getItem(APPLY_MODE_KEY) === 'auto' ? 'auto' : DEFAULT_APPLY_MODE; }
+  try { return normalizeApplyMode(localStorage.getItem(APPLY_MODE_KEY)); }
   catch { return DEFAULT_APPLY_MODE; }
 }
 let applyMode = readApplyMode();
 function persistApplyMode(mode) {
   try {
-    if (mode === 'auto') localStorage.setItem(APPLY_MODE_KEY, 'auto');
+    if (mode === 'confirmed') localStorage.setItem(APPLY_MODE_KEY, 'confirmed');
     else localStorage.removeItem(APPLY_MODE_KEY);
-  } catch { /* 隐私模式禁用存储：回落 manual，不记忆 */ }
+  } catch { /* 隐私模式禁用存储：回落 direct，不记忆 */ }
 }
 function setApplyMode(mode) {
   if (!isValidApplyMode(mode)) throw new Error(`未知权限模式：${mode}`);
@@ -43,6 +43,388 @@ function setApplyMode(mode) {
   persistApplyMode(mode);
   renderApplyModeControl();
 }
+
+// ---------------------------------------------------------------------------
+// D2 变更集（WP5.2）：已落入文档的 AI 批次持久化回执 + diff 审阅 + 一键回退。
+// - 记录只由主进程写 changesets.json（三个最小通道 ai:changeset:list/add/update）；
+// - 回退只在渲染层经 window.inkstoneReplaceRanges 改内存文本并产生一个 undo 步，绝不直接写盘；
+// - 指纹 = 应用后内存文本的 SHA-256 + UTF-8 字节数（渲染层取不到磁盘 stat，不为此新增通道）；
+//   回退时当前文本指纹一致 → 按偏移还原；不一致 / 截断条目 → 按已写入片段在当前全文唯一定位；
+// - 提案仓库保持活态内存语义，本块只是新增的历史层，不改提案组件。
+// ---------------------------------------------------------------------------
+const CHANGESET_FIELD_MAX = 4000;
+const CHANGESET_ENTRY_MAX = 50;
+const CHANGESET_LABEL_MAX = 100;
+const CHANGESET_SOURCE_LABELS = { selection: '选区', review: '审阅', task: '任务' };
+const CHANGESET_MODE_LABELS = { direct: '直改', confirmed: '先确认再应用' };
+let aiChangesets = [];
+const changesetPartial = new Map(); // id -> { skipped: [{ index, reason }] }，仅内存标注「部分冲突」
+const changesetOpenIds = new Set();
+const changesetUiOpen = new Set();
+let changesetLoadSeq = 0;
+// 「未保存前」起点：打开文档 / 成功保存时重置；只回退此后创建的 applied 变更集（R5）。
+let changesetSaveMarker = Date.now();
+let lastChangesetRevert = null; // { id, beforeText, afterText }，供 undo/redo 同步回退状态（设计稿 8.3）
+
+function changesetAvailable() {
+  return typeof window.desktop?.ai?.changesetList === 'function' && typeof window.desktop?.ai?.changesetAdd === 'function' && typeof window.desktop?.ai?.changesetUpdate === 'function';
+}
+
+function clipText(value, max) {
+  let text = String(value ?? '').slice(0, max);
+  const last = text.charCodeAt(text.length - 1);
+  if (last >= 0xd800 && last <= 0xdbff) text = text.slice(0, -1);
+  return text;
+}
+
+function newChangesetId() {
+  return `c_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+}
+
+async function sha256Hex(text) {
+  try {
+    const data = new TextEncoder().encode(text);
+    const buffer = await crypto.subtle.digest('SHA-256', data);
+    return [...new Uint8Array(buffer)].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+  } catch { return null; }
+}
+
+async function computeDocumentFingerprint(text) {
+  const hash = await sha256Hex(text);
+  if (!hash) return null;
+  return { size: new TextEncoder().encode(text).length, mtimeMs: Date.now(), hash };
+}
+
+function sameDocumentFingerprint(recorded, current) {
+  if (!recorded || !current) return false;
+  return recorded.size === current.size && recorded.hash === current.hash;
+}
+
+function normalizedDocPath(value) {
+  return String(value || '').replace(/\\/g, '/').replace(/^\/\/\?\//, '').replace(/\/+$/, '').toLowerCase();
+}
+
+function changesetIsDangling(record) {
+  if (!record.doc?.documentPath) return false;
+  const current = currentDocumentPath();
+  if (!current) return true;
+  return normalizedDocPath(record.doc.documentPath) !== normalizedDocPath(current);
+}
+
+async function loadChangesets(docKey = aiDocKey) {
+  if (!changesetAvailable()) return;
+  const seq = ++changesetLoadSeq;
+  try {
+    const result = await window.desktop.ai.changesetList(docKey);
+    if (seq !== changesetLoadSeq || docKey !== aiDocKey) return;
+    if (result?.ok && Array.isArray(result.changesets)) {
+      aiChangesets = result.changesets;
+      renderChangesets();
+    }
+  } catch { /* 读取失败保持空列表；不阻断编辑 */ }
+}
+
+function changesetStatusOf(record) {
+  if (record.status === 'rolledBack') return { key: 'rolledBack', label: '已回退' };
+  if (changesetPartial.has(record.id)) return { key: 'partial', label: '部分冲突' };
+  return { key: 'applied', label: '已应用' };
+}
+
+function summarizeSkippedReasons(skipped) {
+  const counts = new Map();
+  for (const item of skipped || []) counts.set(item.reason, (counts.get(item.reason) || 0) + 1);
+  return [...counts.entries()].map(([reason, count]) => `${reason} ${count} 条`).join('；');
+}
+
+// 记录一批已经成功落入文档的 AI 修改。文本已生效而落盘失败时不回滚文本，如实交给调用方提示。
+async function recordChangeset({ entries, source, mode, instruction = '', taskId = null, postText }) {
+  if (!changesetAvailable() || !Array.isArray(entries) || !entries.length) return { ok: false, skipped: true };
+  const docKey = aiDocKey;
+  const documentPath = currentDocumentPath();
+  const filename = clipText(String(getFilename() || '未命名.md').replace(/[\\/]/g, '_'), 200) || '未命名.md';
+  const normalized = [];
+  for (const entry of entries.slice(0, CHANGESET_ENTRY_MAX)) {
+    if (!entry || !Number.isInteger(entry.start) || !Number.isInteger(entry.end) || entry.end < entry.start || entry.start < 0) continue;
+    let original = String(entry.original ?? '');
+    let suggested = String(entry.suggested ?? '');
+    let truncated = entry.truncated === true;
+    if (original.length > CHANGESET_FIELD_MAX) { original = clipText(original, CHANGESET_FIELD_MAX); truncated = true; }
+    if (suggested.length > CHANGESET_FIELD_MAX) { suggested = clipText(suggested, CHANGESET_FIELD_MAX); truncated = true; }
+    if (!original && !suggested) continue;
+    const blockIds = Array.isArray(entry.blockIds) ? entry.blockIds.filter((id) => typeof id === 'string' && id).slice(0, 100) : [];
+    normalized.push({ start: entry.start, end: entry.end, blockIds, original, suggested, label: clipText(entry.label || '', CHANGESET_LABEL_MAX), truncated });
+  }
+  if (!normalized.length) return { ok: false, skipped: true };
+  const nowIso = new Date().toISOString();
+  const record = {
+    id: newChangesetId(),
+    version: 1,
+    doc: {
+      docKey: String(docKey || filename),
+      documentPath: /^(?:[A-Za-z]:[\\/]|\\\\|\/)/.test(documentPath) && /\.(?:md|markdown|txt)$/i.test(documentPath) ? documentPath : null,
+      filename,
+    },
+    source: ['selection', 'review', 'task'].includes(source) ? source : 'selection',
+    mode: mode === 'confirmed' ? 'confirmed' : 'direct',
+    instruction: clipText(instruction, CHANGESET_FIELD_MAX),
+    scope: { document: true, folders: false },
+    entries: normalized,
+    fingerprint: await computeDocumentFingerprint(typeof postText === 'string' ? postText : getText()),
+    taskId: typeof taskId === 'string' && /^t_[a-z0-9]{6,40}$/.test(taskId) ? taskId : null,
+    status: 'applied',
+    createdAt: nowIso,
+    appliedAt: nowIso,
+    rolledBackAt: null,
+  };
+  try {
+    const result = await window.desktop.ai.changesetAdd(record);
+    if (!result?.ok) throw new Error(result?.message || '保存失败');
+    if (docKey === aiDocKey) {
+      const saved = result.changeset || record;
+      aiChangesets = [saved, ...aiChangesets.filter((item) => item.id !== saved.id)];
+      renderChangesets();
+    }
+    return { ok: true, changeset: result.changeset || record };
+  } catch (error) {
+    return { ok: false, message: friendlyError(error, '未知原因') };
+  }
+}
+
+function rangeOverlaps(a, b) {
+  if (a.start === a.end && b.start === b.end) return a.start === b.start;
+  if (a.start === a.end) return b.start < a.start && a.start < b.end;
+  if (b.start === b.end) return a.start < b.start && b.start < a.end;
+  return a.start < b.end && b.start < a.end;
+}
+
+// 计算一批条目在当前全文上的还原位置（仅内存计算，不写盘）。
+// 指纹一致且无截断 → 按应用前偏移 + 前序条目位移差还原；否则按已写入片段（suggested）在当前全文唯一定位；
+// 缺失 / 多处命中 / 位置重叠一律跳过并给出原因，不猜测性还原。
+function planChangesetRevert(record, text, fingerprintSame) {
+  const hasTruncated = record.entries.some((entry) => entry.truncated === true);
+  const canOffset = fingerprintSame && !hasTruncated;
+  const offsetPositions = [];
+  if (canOffset) {
+    const order = record.entries.map((entry, index) => ({ entry, index })).sort((a, b) => a.entry.start - b.entry.start || a.index - b.index);
+    let delta = 0;
+    for (const { entry, index } of order) {
+      offsetPositions[index] = entry.start + delta;
+      delta += entry.suggested.length - (entry.end - entry.start);
+    }
+  }
+  const targets = [];
+  const skipped = [];
+  for (let index = 0; index < record.entries.length; index += 1) {
+    const entry = record.entries[index];
+    let range = null;
+    if (canOffset) {
+      const pos = offsetPositions[index];
+      const len = entry.suggested.length;
+      if (Number.isInteger(pos) && pos >= 0 && pos + len <= text.length && text.slice(pos, pos + len) === entry.suggested) {
+        range = { start: pos, end: pos + len };
+      }
+    }
+    if (!range) {
+      const needle = entry.suggested;
+      if (!needle) { skipped.push({ index, reason: '原文已不存在' }); continue; }
+      const at = text.indexOf(needle);
+      if (at === -1) { skipped.push({ index, reason: '原文已不存在' }); continue; }
+      // 从 at+1 找第二处：必须覆盖重叠命中（例如 4000 个「新」位于 4200 个「新」里）。
+      if (text.indexOf(needle, at + 1) !== -1) { skipped.push({ index, reason: '原文多处出现' }); continue; }
+      range = { start: at, end: at + needle.length };
+    }
+    if (targets.some((target) => rangeOverlaps(range, target))) { skipped.push({ index, reason: '条目位置重叠' }); continue; }
+    targets.push({ ...range, value: entry.original, index });
+  }
+  return { targets, skipped };
+}
+
+async function revertChangesetById(id, options = {}) {
+  const record = aiChangesets.find((item) => item.id === id);
+  if (!record || record.status !== 'applied') {
+    if (!options.silent) toast('该变更集已回退或不存在');
+    return { ok: false, reverted: 0, skipped: [] };
+  }
+  const text = getText();
+  const fingerprint = await computeDocumentFingerprint(text);
+  const fingerprintSame = sameDocumentFingerprint(record.fingerprint, fingerprint);
+  const { targets, skipped } = planChangesetRevert(record, text, fingerprintSame);
+  let reverted = 0;
+  if (targets.length) {
+    const edits = targets.slice().sort((a, b) => b.start - a.start).map(({ start, end, value }) => ({ start, end, value }));
+    let ok = false;
+    try { ok = window.inkstoneReplaceRanges(edits); }
+    catch (error) {
+      if (!options.silent) toast(friendlyError(error, '回退 AI 修改失败'));
+      return { ok: false, reverted: 0, skipped };
+    }
+    if (!ok) {
+      if (!options.silent) toast('回退 AI 修改失败：修改范围已失效，请重试');
+      return { ok: false, reverted: 0, skipped };
+    }
+    reverted = targets.length;
+  }
+  const afterText = getText();
+  let statusSynced = true;
+  if (reverted > 0 && skipped.length === 0) {
+    try {
+      const result = await window.desktop.ai.changesetUpdate(id, { status: 'rolledBack', rolledBackAt: new Date().toISOString() });
+      if (!result?.ok || !result.changeset) throw new Error(result?.message || '状态更新失败');
+      const index = aiChangesets.findIndex((item) => item.id === id);
+      if (index >= 0) aiChangesets[index] = result.changeset;
+      changesetPartial.delete(id);
+      lastChangesetRevert = { id, beforeText: text, afterText };
+    } catch (error) {
+      statusSynced = false;
+      if (!options.silent) toast(`文本已回退，但变更集状态未能更新（${friendlyError(error, '未知原因')}）`);
+    }
+  } else if (skipped.length) {
+    changesetPartial.set(id, { skipped });
+  }
+  renderChangesets();
+  if (!options.silent) {
+    if (!skipped.length && reverted) toast(`已回退此变更（${reverted} 条），可用撤销恢复`);
+    else if (skipped.length) toast(`已回退 ${reverted} 条，跳过 ${skipped.length} 条：${summarizeSkippedReasons(skipped)}；冲突条目保留已应用，可处理后重试`);
+  }
+  return { ok: true, reverted, skipped, statusSynced };
+}
+
+// R5：批量回退起点是上次保存（savedText）——只回退此后创建且仍 applied 的变更集，按时间逆序，冲突跳过。
+async function revertAllUnsavedChangesets() {
+  if (!aiChangesets.length) { toast('当前文档没有可回退的 AI 变更'); return; }
+  const marker = changesetSaveMarker;
+  const candidates = aiChangesets
+    .filter((item) => item.status === 'applied' && Date.parse(item.createdAt) >= marker)
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || (a.id < b.id ? 1 : -1));
+  if (!candidates.length) { toast('上次保存之后没有仍已应用的 AI 变更'); return; }
+  let revertedBatches = 0;
+  let revertedEntries = 0;
+  const allSkipped = [];
+  for (const item of candidates) {
+    const result = await revertChangesetById(item.id, { silent: true });
+    if (!result.ok) continue;
+    if (result.reverted > 0) { revertedBatches += 1; revertedEntries += result.reverted; }
+    if (result.skipped.length) allSkipped.push(...result.skipped);
+  }
+  if (!allSkipped.length && revertedBatches) toast(`已按时间逆序回退 ${revertedBatches} 条变更集（${revertedEntries} 个修改），可用撤销逐步恢复`);
+  else if (revertedBatches || revertedEntries) toast(`已回退 ${revertedBatches} 条变更集（${revertedEntries} 个修改），跳过 ${allSkipped.length} 条：${summarizeSkippedReasons(allSkipped)}`);
+  else toast(`未能回退：跳过 ${allSkipped.length} 条：${summarizeSkippedReasons(allSkipped)}`);
+  renderChangesets();
+}
+
+// 设计稿 8.3：撤销刚才的回退（或重做回退）时同步变更集状态；文本已偏离则不动，不猜测。
+export async function handleDocumentHistoryChange(direction, beforeText, afterText) {
+  const last = lastChangesetRevert;
+  if (!last || typeof beforeText !== 'string' || typeof afterText !== 'string') return;
+  let targetStatus = null;
+  if (direction === 'undo' && beforeText === last.afterText && afterText === last.beforeText) targetStatus = 'applied';
+  else if (direction === 'redo' && beforeText === last.beforeText && afterText === last.afterText) targetStatus = 'rolledBack';
+  if (!targetStatus) return;
+  const record = aiChangesets.find((item) => item.id === last.id);
+  if (!record || record.status === targetStatus) return;
+  try {
+    const patch = targetStatus === 'rolledBack' ? { status: 'rolledBack', rolledBackAt: new Date().toISOString() } : { status: 'applied', rolledBackAt: null };
+    const result = await window.desktop.ai.changesetUpdate(last.id, patch);
+    if (!result?.ok || !result.changeset) return;
+    const index = aiChangesets.findIndex((item) => item.id === last.id);
+    if (index >= 0) aiChangesets[index] = result.changeset;
+    if (targetStatus === 'applied') changesetPartial.delete(last.id);
+    renderChangesets();
+  } catch { /* 同步失败保持现有展示，不打断编辑 */ }
+}
+
+function instructionSummary(record) {
+  const raw = String(record.instruction || '').trim();
+  if (!raw) return '（无指令摘要）';
+  return raw.length > 80 ? `${raw.slice(0, 80)}…` : raw;
+}
+
+function buildChangesetCard(record) {
+  const status = changesetStatusOf(record);
+  const skipped = changesetPartial.get(record.id)?.skipped || [];
+  const open = changesetOpenIds.has(record.id);
+  const dangling = changesetIsDangling(record);
+  const entriesHtml = record.entries.map((entry, index) => {
+    const long = entry.original.length > 240 || entry.suggested.length > 240;
+    const key = `${record.id}:${index}`;
+    const expanded = changesetUiOpen.has(key);
+    const conflict = skipped.find((item) => item.index === index);
+    return `<div class="ai-changeset-entry${long ? ' is-long' : ''}${expanded ? ' is-open' : ''}" data-entry-index="${index}">
+      <div class="ai-changeset-entry-head"><span class="ai-changeset-entry-label">${escapeHtml(entry.label || `条目 ${index + 1}`)}</span>${entry.truncated ? '<span class="ai-changeset-truncated">片段超长已截断</span>' : ''}${conflict ? `<span class="ai-changeset-conflict">冲突：${escapeHtml(conflict.reason)}</span>` : ''}</div>
+      <div class="ai-changeset-row ai-changeset-before"><span class="ai-changeset-tag">修改前</span><s>${escapeHtml(entry.original || '（空）')}</s></div>
+      <div class="ai-changeset-row ai-changeset-after"><span class="ai-changeset-tag">修改后</span><ins>${escapeHtml(entry.suggested || '（空）')}</ins></div>
+      ${long ? `<button type="button" class="ai-changeset-expand" data-changeset-expand="${escapeAttr(key)}" aria-expanded="${expanded}">${expanded ? '收起' : '展开全文'}</button>` : ''}
+    </div>`;
+  }).join('');
+  return `<article class="ai-changeset-card" data-changeset="${escapeAttr(record.id)}" data-status="${status.key}">
+    <div class="ai-changeset-card-head">
+      <span class="ai-changeset-source">${escapeHtml(CHANGESET_SOURCE_LABELS[record.source] || record.source)}</span>
+      <span class="ai-changeset-time">${escapeHtml(formatTaskTime(record.createdAt))}</span>
+      <span class="ai-changeset-status" data-status="${status.key}">${status.label}</span>
+    </div>
+    <div class="ai-changeset-instruction" data-tip="${escapeAttr(String(record.instruction || '').slice(0, 200))}">${escapeHtml(instructionSummary(record))}</div>
+    <div class="ai-changeset-meta">${record.entries.length} 条 · ${escapeHtml(CHANGESET_MODE_LABELS[record.mode] || record.mode)} · ${escapeHtml(record.doc.filename)}${dangling ? ' · <span class="ai-changeset-dangling">文档已不在原位置</span>' : ''}</div>
+    ${skipped.length ? `<div class="ai-changeset-partial">部分冲突：跳过 ${skipped.length} 条（${escapeHtml(summarizeSkippedReasons(skipped))}）；其余修改已回退</div>` : ''}
+    <div class="ai-changeset-actions">
+      <button type="button" class="ai-changeset-toggle" data-changeset-toggle="${escapeAttr(record.id)}" aria-expanded="${open}">${open ? '收起 diff' : '查看 diff'}</button>
+      ${record.status === 'applied' ? `<button type="button" class="ai-changeset-revert is-danger" data-changeset-revert="${escapeAttr(record.id)}">回退此条</button>` : ''}
+    </div>
+    <div class="ai-changeset-diff"${open ? '' : ' hidden'}>${entriesHtml}</div>
+  </article>`;
+}
+
+// 面板对话流与控制台中栏「成果」共用同一份变更集渲染（WG5.3）：DOM 结构一致，
+// 点击统一走 onChangesetClick 代理，避免两套状态口径漂移。
+function renderChangesetsInto(container) {
+  if (!container) return;
+  if (!changesetAvailable() || !aiChangesets.length) { container.innerHTML = ''; return; }
+  const marker = changesetSaveMarker;
+  const eligible = aiChangesets.filter((item) => item.status === 'applied' && Date.parse(item.createdAt) >= marker).length;
+  const ordered = aiChangesets.slice().sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt) || (a.id < b.id ? 1 : -1));
+  container.innerHTML = `<div class="ai-changesets-head">
+      <span class="ai-changesets-title">AI 变更集</span>
+      <button type="button" ${container.id === 'ai-changesets' ? 'id="ai-revert-unsaved"' : ''} class="ai-changeset-batch is-danger" data-changeset-revert-all ${eligible ? '' : 'disabled'} data-tip="回退上次保存之后仍已应用的全部 AI 变更（按时间逆序，冲突条目跳过）" aria-label="回退全部未保存前的 AI 变更">回退全部未保存前的 AI 变更</button>
+    </div>${ordered.map((record) => buildChangesetCard(record)).join('')}`;
+}
+
+function renderChangesets() {
+  const panel = document.getElementById('ai-changesets');
+  if (panel) renderChangesetsInto(panel);
+  // 中栏卡片容器只在中栏已渲染时存在；变更集变化（切文档、应用、回退）时同步重绘。
+  const consoleHost = document.getElementById('console-changesets');
+  if (consoleHost) renderChangesetsInto(consoleHost);
+}
+
+function onChangesetClick(event) {
+  const expand = event.target.closest('[data-changeset-expand]');
+  if (expand) {
+    const key = expand.dataset.changesetExpand;
+    const entry = expand.closest('.ai-changeset-entry');
+    const open = !changesetUiOpen.has(key);
+    if (open) changesetUiOpen.add(key); else changesetUiOpen.delete(key);
+    entry?.classList.toggle('is-open', open);
+    expand.textContent = open ? '收起' : '展开全文';
+    expand.setAttribute('aria-expanded', String(open));
+    return;
+  }
+  const toggle = event.target.closest('[data-changeset-toggle]');
+  if (toggle) {
+    const id = toggle.dataset.changesetToggle;
+    if (changesetOpenIds.has(id)) changesetOpenIds.delete(id); else changesetOpenIds.add(id);
+    renderChangesets();
+    return;
+  }
+  const revert = event.target.closest('[data-changeset-revert]');
+  if (revert) { revertChangesetById(revert.dataset.changesetRevert); return; }
+  const batch = event.target.closest('[data-changeset-revert-all]');
+  if (batch && !batch.disabled) { revertAllUnsavedChangesets(); return; }
+}
+
+// 保存成功时重置「未保存前」起点：批量回退只覆盖上次保存之后的 AI 变更。
+document.addEventListener('inkleaf:document-saved', () => {
+  changesetSaveMarker = Date.now();
+  renderChangesets();
+});
 
 // 行内建议（阶段 L2）。候选只在内存里：spec 要求「候选数组不落库，只有采纳的那一条成为提案」。
 // 代价是 L2 期间正文没有 data-proposal 标记（那是仓库快照画的）——这是有意的，
@@ -60,6 +442,7 @@ let selectionToolbarOffsets = null;
 let selectionToolbarPinned = false;
 // 自由指令生成的提案/只读卡重新生成时仍需原始指令；提案仓库不保存扩展字段，放在本层映射里。
 const aiProposalInstructions = new Map();
+const aiProposalTaskIds = new Map(); // 任务来源提案 → 所属 taskId（R6：变更集挂 taskId，非任务来源 null）
 // D4 的单一对话流：所有结果都落在 #ai-stream 里滚动，各结果区自身不再滚动。
 function scrollAIToBottom() {
   const stream = document.getElementById('ai-stream');
@@ -115,6 +498,7 @@ export function resetAIContext(docKey) {
   aiConversation = [];
   aiProposalSelections.clear();
   aiProposalInstructions.clear();
+  aiProposalTaskIds.clear();
   selectionToolbarText = '';
   selectionToolbarOffsets = null;
   selectionToolbarPinned = false;
@@ -129,6 +513,16 @@ export function resetAIContext(docKey) {
     if (el) { el.hidden = true; el.replaceChildren(); }
   }
   if (typeof docKey === 'string' && docKey) aiDocKey = docKey;
+  // D2 变更集按 docKey 隔离：切文档先清空当前缓存再按新键拉取，旧文档的卡片不会串过来。
+  aiChangesets = [];
+  changesetPartial.clear();
+  changesetOpenIds.clear();
+  changesetUiOpen.clear();
+  lastChangesetRevert = null;
+  changesetSaveMarker = Date.now();
+  changesetLoadSeq += 1;
+  renderChangesets();
+  if (changesetAvailable()) loadChangesets(aiDocKey);
   aiAnalysisSnapshot = null;
   aiAnalysisMode = null;
   setAnalysisStale(false);
@@ -157,6 +551,15 @@ export function moveAIContext(nextKey) {
   const previous = aiDocKey;
   aiDocKey = nextKey;
   moveProposals(previous, nextKey);
+  // 变更集按 docKey 存储：换键后按新键重新拉取（首版不做旧键记录的自动搬迁或重定位）。
+  aiChangesets = [];
+  changesetPartial.clear();
+  changesetOpenIds.clear();
+  changesetUiOpen.clear();
+  changesetSaveMarker = Date.now();
+  changesetLoadSeq += 1;
+  renderChangesets();
+  if (changesetAvailable()) loadChangesets(nextKey);
 }
 
 // 文档内容变化时由 app.js 调用：与最近一次分析的内容不一致就标记过期，
@@ -217,6 +620,7 @@ export async function initAI() {
   // 面板创建失败不能影响编辑器主流程：AI 只是可选能力。
   try {
     createAIPanel();
+    setupConsoleComposer();
     createSelectionToolbar();
     createProviderSettingsDialog();
     updateAIUI();
@@ -250,10 +654,10 @@ function createAIPanel() {
       <div class="ai-panel-actions">
         <button type="button" class="ai-panel-action" id="ai-history-btn" data-icon="history" aria-haspopup="dialog" aria-expanded="false" aria-label="历史任务" data-tip="历史任务">${iconSvg('history')}<span class="ai-badge" id="ai-history-count" hidden></span></button>
         <div class="ai-head-menu-wrap">
-          <button type="button" class="ai-panel-action ai-apply-trigger" id="ai-apply-mode-btn" aria-haspopup="menu" aria-expanded="false" data-icon="shield" aria-label="修改权限：逐条确认" data-tip="修改权限：逐条确认">${iconSvg('shield')}<span class="ai-apply-short" id="ai-apply-mode-short">逐条确认</span>${iconSvg('chevron-down')}</button>
+          <button type="button" class="ai-panel-action ai-apply-trigger" id="ai-apply-mode-btn" aria-haspopup="menu" aria-expanded="false" data-icon="zap" aria-label="修改权限：直改" data-tip="修改权限：直改">${iconSvg('zap')}<span class="ai-apply-short" id="ai-apply-mode-short">直改</span>${iconSvg('chevron-down')}</button>
           <div class="ai-menu ai-apply-menu" id="ai-apply-mode-menu" role="menu" aria-label="AI 修改权限" hidden>
-            <button type="button" class="ai-menu-item" role="menuitemradio" data-apply-mode="manual" aria-checked="true"><span class="ai-menu-title">逐条确认</span><span class="ai-menu-desc">提案需逐条采纳后才进入文档</span></button>
-            <button type="button" class="ai-menu-item" role="menuitemradio" data-apply-mode="auto" aria-checked="false"><span class="ai-menu-title">自动应用</span><span class="ai-menu-desc">提案生成后即写入文档，仍可一次撤销回退</span></button>
+            <button type="button" class="ai-menu-item" role="menuitemradio" data-apply-mode="direct" data-apply-legacy="auto" aria-checked="true"><span class="ai-menu-title">直改</span><span class="ai-menu-desc">AI 修改直接写入当前文档，并记录为可回退的变更集</span></button>
+            <button type="button" class="ai-menu-item" role="menuitemradio" data-apply-mode="confirmed" data-apply-legacy="manual" aria-checked="false"><span class="ai-menu-title">先确认再应用</span><span class="ai-menu-desc">提案需逐条采纳后才进入文档，采纳后同样记录变更集</span></button>
           </div>
         </div>
         <div class="ai-head-menu-wrap">
@@ -268,6 +672,7 @@ function createAIPanel() {
     </div>
     <div class="ai-panel-body">
       <div class="ai-stream" id="ai-stream">
+        <div class="ai-changesets" id="ai-changesets"></div>
         <div class="ai-proposals" id="ai-review-messages"></div>
         <div class="ai-messages" id="ai-messages"></div>
         <div class="ai-messages ai-task-messages" id="ai-task-messages"></div>
@@ -328,6 +733,10 @@ function createAIPanel() {
   mountAgentSwitch(panel.querySelector('.ai-panel-header'));
   panel.querySelector('#ai-apply-selected').onclick = () => applySelectedProposals();
   subscribe(() => { renderProposalCards(); updateConfirmBar(); });
+  // D2 变更集卡片的事件代理：查看 diff / 回退此条 / 长片段展开 / 批量回退。
+  panel.querySelector('#ai-changesets')?.addEventListener('click', onChangesetClick);
+  renderChangesets();
+  if (changesetAvailable()) loadChangesets(aiDocKey);
 
   panel.querySelector('.ai-panel-close').onclick = () => toggleAIPanel(false);
   // 抽屉态下全屏覆盖：显式「返回文档」入口，与 × 同一个关闭路径，不新增开关通道。
@@ -547,15 +956,15 @@ async function loadContextLimits() {
 // 渲染层不新增字段、不回传任意磁盘路径；真正读哪些、读多少字仍由主进程复核与截断。
 let aiWorkspace = null;
 
-function mentionedChips() {
-  const state = mentionPickers.get('ai-task-goal');
+function mentionedChips(inputId = 'ai-task-goal') {
+  const state = mentionPickers.get(inputId);
   return Array.isArray(state?.chips) ? state.chips : [];
 }
 
-function mentionedFolderRoots() {
+function mentionedFolderRoots(inputId = 'ai-task-goal') {
   const allowed = new Set(folderOptions(aiWorkspace).map((option) => option.root));
   const roots = [];
-  for (const chip of mentionedChips()) {
+  for (const chip of mentionedChips(inputId)) {
     if (!chip || typeof chip.root !== 'string' || !chip.root) continue;
     // 白名单复核：只认 workspace 已导入文件夹的 root；工作区尚未加载时 chips 也只可能来自白名单候选。
     if (allowed.size && !allowed.has(chip.root)) continue;
@@ -568,8 +977,8 @@ function selectedComposerScope() {
   return { document: true, folders: mentionedFolderRoots() };
 }
 
-function taskScopeFromComposer() {
-  return { document: true, folders: mentionedFolderRoots().length > 0 };
+function taskScopeFromComposer(inputId = 'ai-task-goal') {
+  return { document: true, folders: mentionedFolderRoots(inputId).length > 0 };
 }
 
 // WP4.1 极简发送范围告知：
@@ -582,10 +991,11 @@ function composerNoticeText() {
   const length = getText().length;
   const limit = aiContextLimits.document;
   const long = length > limit;
+  // D2 拍板：默认直改会直接写入文档并记入变更集；告知口径随权限模式如实变化。
+  const direct = applyMode !== 'confirmed';
   if (mode === 'review') {
-    return long
-      ? `审阅固定读当前文档；文档较长（${length} 字），仅发送开头 ${limit} 字`
-      : '审阅固定读当前文档，只提出修改建议';
+    if (long) return `审阅固定读当前文档；文档较长（${length} 字），仅发送开头 ${limit} 字`;
+    return direct ? '审阅固定读当前文档，直改模式下建议直接写入并记入变更集' : '审阅固定读当前文档，只提出修改建议';
   }
   if (mode === 'analysis') {
     return long
@@ -593,9 +1003,8 @@ function composerNoticeText() {
       : '分析固定读当前文档，结果只显示在面板';
   }
   if (mode === 'task') {
-    return long
-      ? `任务只读所选范围、只提议不改文档，可随时中断；文档较长仅发送开头 ${limit} 字`
-      : '任务只读所选范围、只提议不改文档，可随时中断';
+    const base = direct ? '任务只读所选范围，直改模式下修改直接写入并记入变更集，可随时中断' : '任务只读所选范围、只提议不改文档，可随时中断';
+    return long ? `${base}；文档较长仅发送开头 ${limit} 字` : base;
   }
   if (mode === 'generate' || mode === 'organize') {
     return long ? `文档较长（${length} 字），仅发送开头 ${limit} 字` : '';
@@ -605,6 +1014,7 @@ function composerNoticeText() {
 }
 
 function refreshContextNotice() {
+  refreshConsoleNotice();
   const notice = document.querySelector('#ai-context-notice');
   if (!notice) return;
   if (!aiProviderConfigured) {
@@ -632,9 +1042,9 @@ function refreshContextNotice() {
 function renderApplyModeControl() {
   const button = document.getElementById('ai-apply-mode-btn');
   if (!button) return;
-  const auto = applyMode === 'auto';
-  const short = auto ? '自动应用' : '逐条确认';
-  const icon = auto ? 'zap' : 'shield';
+  const confirmed = applyMode === 'confirmed';
+  const short = confirmed ? '先确认' : '直改';
+  const icon = confirmed ? 'shield' : 'zap';
   const tip = `修改权限：${short}`;
   button.innerHTML = `${iconSvg(icon)}<span class="ai-apply-short" id="ai-apply-mode-short">${short}</span>${iconSvg('chevron-down')}`;
   button.dataset.icon = icon;
@@ -777,8 +1187,8 @@ async function loadChatScopeOptions() {
     aiWorkspace = result?.workspace || null;
   } catch { aiWorkspace = null; }
   // 工作区白名单只用于 @ 候选与 root 复核；若输入框里已有 @ 文本，重新解析成 chip。
-  const state = mentionPickers.get('ai-task-goal');
-  if (state) {
+  // 面板与中栏会话 composer 各自持一个 picker，这里统一回填。
+  for (const state of mentionPickers.values()) {
     for (const picked of parseMentions(state.input.value, aiWorkspace)) {
       const key = `${picked.kind}:${picked.root || ''}:${picked.path || ''}:${picked.name || picked.title}`;
       if (!state.chips.some((c) => `${c.kind}:${c.root || ''}:${c.path || ''}:${c.name}` === key)) {
@@ -1638,38 +2048,69 @@ function updateConfirmBar() {
   document.getElementById('ai-apply-selected').disabled = selected === 0;
 }
 
-// auto 权限模式：审阅提案入库后立即进入文档。边界与 manual 完全相同——
-// 仍走 planEdits → inkstoneReplaceRanges，多条合成一次替换、一个撤销项，可整体回退；
-// 不另开写入通道、不绕过编辑器流水线。定位失败则整体不动（planEdits 已保证）。
-function autoApplyReviewProposals(ids) {
-  if (!Array.isArray(ids) || !ids.length || applyMode !== 'auto') return;
+// D2 直改（默认）：审阅 / 整理 / 任务提案入库后立即进入文档——边界与「先确认再应用」完全相同：
+// 仍走 planEdits → inkstoneReplaceRanges，多条合成一次替换、一个撤销项，可整体回退，
+// 并在成功后记录一条持久化变更集；不另开写入通道、不绕过编辑器流水线。定位失败则整体不动。
+// 返回实际应用的条数（0 = 未自动应用）。
+function autoApplyReviewProposals(ids, meta = {}) {
+  if (!Array.isArray(ids) || !ids.length || applyMode === 'confirmed') return 0;
+  let selected = 0;
   for (const id of ids) {
-    try { setProposalStatus(aiDocKey, id, 'selected'); } catch { /* 已终态等：跳过该条 */ }
+    try { setProposalStatus(aiDocKey, id, 'selected'); selected += 1; } catch { /* 已终态等：跳过该条 */ }
   }
-  applySelectedProposals();
+  if (!selected) return 0;
+  return applySelectedProposals({ ...meta, mode: 'direct' });
 }
 
 // 应用所选：一次合成新文本、一次进撤销栈（整体可回退）；任一条定位失败则整体不动。
-function applySelectedProposals() {
+// 文本写入成功后记录一条变更集（source / mode / instruction / taskId 如实填）；
+// 若记录落盘失败，不回滚已生效文本，只如实提示「本批修改已生效，但变更集记录未能保存」。
+function applySelectedProposals(options = {}) {
   if (!window.inkstoneReplaceRanges) {
     toast('当前环境不支持写入文档');
-    return;
+    return 0;
   }
-  const plan = planEdits(getProposals(aiDocKey), resolveProposalRange);
+  const proposals = getProposals(aiDocKey);
+  const plan = planEdits(proposals, resolveProposalRange);
   if (!plan.ok) {
     toast(plan.overlap ? '所选修改互相重叠，请只保留其中一条' : '文档已变化，无法定位原选区，请重新选中后再试');
-    return;
+    return 0;
   }
+  const proposalsById = new Map(proposals.map((proposal) => [proposal.id, proposal]));
+  const entries = [];
+  const sources = new Set();
+  const instructions = new Set();
+  const taskIds = new Set();
+  for (const edit of plan.edits) {
+    const proposal = proposalsById.get(edit.id);
+    const fromMeta = aiProposalInstructions.get(edit.id) || '';
+    if (fromMeta) instructions.add(fromMeta);
+    if (proposal?.source) sources.add(proposal.source);
+    const proposalTaskId = aiProposalTaskIds.get(edit.id);
+    if (proposalTaskId) taskIds.add(proposalTaskId);
+    entries.push({
+      start: edit.start,
+      end: edit.end,
+      blockIds: window.inkstoneBlockIdsForRange?.(edit.start, edit.end) || [],
+      original: proposal?.original?.text ?? getText().slice(edit.start, edit.end),
+      suggested: edit.value,
+      label: proposal?.label || '',
+      truncated: false,
+    });
+  }
+  // 记录按文档顺序（start 升序）排列，卡片 diff 读起来与正文一致；应用仍由 plan.edits 降序替换。
   const edits = plan.edits.map(({ start, end, value }) => ({ start, end, value }));
+  entries.sort((a, b) => a.start - b.start || a.end - b.end);
   try {
     if (!window.inkstoneReplaceRanges(edits)) {
       toast('应用 AI 修改失败：修改范围无效');
-      return;
+      return 0;
     }
   } catch (error) {
     toast(friendlyError(error, '应用 AI 修改失败'));
-    return;
+    return 0;
   }
+  const postText = getText();
   // 写入已经成功：置终态若失败（如并发下该提案已被另一路标成终态）不能报成「应用失败」，
   // 正文确实改了。如实区分：改动生效，只是卡的状态可能没更新。
   let unmarked = 0;
@@ -1680,8 +2121,17 @@ function applySelectedProposals() {
       unmarked += 1;
     }
     aiProposalSelections.delete(edit.id);
+    aiProposalTaskIds.delete(edit.id);
   }
+  const onlyTask = sources.size === 1 && sources.has('task') && taskIds.size === 1;
+  const source = options.source || (onlyTask ? 'task' : sources.has('review') ? 'review' : sources.has('selection') ? 'selection' : 'review');
+  const taskId = options.taskId || (onlyTask ? [...taskIds][0] : null);
+  const instruction = options.instruction || [...instructions].join('；');
+  recordChangeset({ entries, source, mode: options.mode || (applyMode === 'confirmed' ? 'confirmed' : 'direct'), instruction, taskId, postText }).then((result) => {
+    if (!result.ok && !result.skipped) toast(`本批修改已生效，但变更集记录未能保存（${result.message}）`);
+  });
   toast(unmarked ? `已应用 ${edits.length} 条 AI 修改，其中 ${unmarked} 条的状态未能更新，请忽略面板残留的卡` : `已应用 ${edits.length} 条 AI 修改`);
+  return edits.length;
 }
 
 function acceptAIProposal(proposal) {
@@ -1694,6 +2144,9 @@ function acceptAIProposal(proposal) {
     toast('文档已变化，无法定位原选区，请重新选中后再试');
     return;
   }
+  const blockIds = window.inkstoneBlockIdsForRange?.(range.start, range.end) || [];
+  const instruction = aiProposalInstructions.get(proposal.id) || '';
+  const taskId = aiProposalTaskIds.get(proposal.id) || null;
   try {
     // 走模型层替换：同步更新大纲、字数、撤销栈与预览，而不是直接改 DOM。
     window.inkstoneReplaceRange(range.start, range.end, proposal.suggested);
@@ -1701,7 +2154,9 @@ function acceptAIProposal(proposal) {
     toast(friendlyError(error, '应用 AI 修改失败'));
     return;
   }
+  const postText = getText();
   aiProposalSelections.delete(proposal.id);
+  aiProposalTaskIds.delete(proposal.id);
   // 写入成功与状态更新分开报：正文已改，状态没更新只是面板残留。
   try {
     setProposalStatus(aiDocKey, proposal.id, 'applied');
@@ -1709,6 +2164,24 @@ function acceptAIProposal(proposal) {
   } catch (error) {
     toast(`已接受 AI 修改，但提案状态未能更新（${friendlyError(error, '未知原因')}），请忽略面板残留的卡`);
   }
+  recordChangeset({
+    entries: [{
+      start: range.start,
+      end: range.end,
+      blockIds,
+      original: proposal.original?.text ?? '',
+      suggested: proposal.suggested,
+      label: proposal.label || '',
+      truncated: false,
+    }],
+    source: proposal.source || 'selection',
+    mode: applyMode === 'confirmed' ? 'confirmed' : 'direct',
+    instruction,
+    taskId,
+    postText,
+  }).then((result) => {
+    if (!result.ok && !result.skipped) toast(`本批修改已生效，但变更集记录未能保存（${result.message}）`);
+  });
 }
 
 // 拒绝 = 终态：面板卡与正文标记同时消失，两处都从同一快照来。
@@ -1789,7 +2262,7 @@ async function sendAIReview() {
     const review = result.review || {};
     // 结构化成功就逐条展示；模型没按格式回答时退化为纯文本，不让功能整个失败。
     if (Array.isArray(review.items) && review.items.length) {
-      renderReviewItems(container, review.items);
+      renderReviewItems(container, review.items, { source: 'review', instruction });
     } else if (review.text) {
       addAIMessage(container, 'assistant', review.text);
     } else {
@@ -1939,7 +2412,7 @@ async function sendAIOrganize() {
     if (mode === 'outline') {
       const items = Array.isArray(result.items) ? result.items : [];
       // 章节补全进提案仓库，卡片统一渲染在同一个流里的待审阅区。
-      if (items.length) renderReviewItems(document.getElementById('ai-review-messages'), items, { source: 'review', labelPrefix: '整理建议' });
+      if (items.length) renderReviewItems(document.getElementById('ai-review-messages'), items, { source: 'review', labelPrefix: '整理建议', instruction: '章节补全' });
       else addAIMessage(container, 'assistant', '这次没有提出章节补充建议。');
     } else {
       if (!result.draft) throw new Error('AI 未返回可整理的内容');
@@ -2347,6 +2820,7 @@ function setTaskRunning(running) {
   // 发送按钮本身保持可点——运行中它就是「中断」，由 syncComposerSend 统一图标/文案/提示。
   setAIBusy(running);
   syncComposerSend();
+  syncConsoleComposer();
 }
 
 // 窄条圆点状态：状态只从既有任务事件流推导；sync 只写 DOM 属性，不发任何桥接调用。
@@ -2370,11 +2844,15 @@ function formatDuration(ms) {
 
 // 任务启动核心：只负责 IPC 与版本校验，不碰面板 DOM。
 // startAITask（面板按钮）与 escalateToTask（升级入口）共用同一条通道与同一道守卫。
-async function runTaskCore(goal, scope, doc) {
+async function runTaskCore(goal, scope, doc, folder) {
   const version = aiContextVersion;
   let started;
   try {
-    started = await window.desktop.ai.taskStart(goal, scope, doc);
+    // IDE 侧仍只传三个参数（文件夹由主进程按当前文档推导）；控制台显式传第四个参数：
+    // 真实文件夹路径 = 强制归属该文件夹，null = 明确不归属（未归档）。
+    started = folder === undefined
+      ? await window.desktop.ai.taskStart(goal, scope, doc)
+      : await window.desktop.ai.taskStart(goal, scope, doc, folder);
   } catch (error) {
     return { ok: false, message: friendlyError(error, '任务启动失败') };
   }
@@ -2421,6 +2899,8 @@ async function startAITask() {
   const waitingEl = run.querySelector('#ai-task-status');
   aiTask = {
     id: started.taskId,
+    goal,
+    origin: 'panel',
     version: aiContextVersion,
     run,
     startedAt,
@@ -2440,13 +2920,15 @@ function finishAITaskUI(task, state, status, text) {
   clearInterval(task.timer);
   setTaskRunning(false);
   const { run } = task;
-  if (!run?.isConnected) return;
-  run.dataset.state = state;
-  const statusEl = run.querySelector('#ai-task-status');
-  if (statusEl) statusEl.textContent = status;
-  const textEl = run.querySelector('#ai-task-text');
-  if (textEl && text) textEl.innerHTML = escapeHtml(text).replace(/\n/g, '<br>');
-  scrollAIToBottom();
+  // 控制台发起的任务没有面板 run 节点（run 为 null），终态仍要刷新历史让中栏/左栏翻面。
+  if (run?.isConnected) {
+    run.dataset.state = state;
+    const statusEl = run.querySelector('#ai-task-status');
+    if (statusEl) statusEl.textContent = status;
+    const textEl = run.querySelector('#ai-task-text');
+    if (textEl && text) textEl.innerHTML = escapeHtml(text).replace(/\n/g, '<br>');
+    scrollAIToBottom();
+  }
   // 主进程在发终态事件前已经落盘，这里刷新拿到的就是终态；用户主动中断的
   // 情况可能还停在 running，随后的 ai:task:changed 会再刷一次。
   refreshTaskHistory();
@@ -2457,6 +2939,7 @@ function cancelAITask(reason) {
   const task = aiTask;
   if (!task) return;
   aiTask = null;
+  if (consoleLive && consoleLive.taskId === task.id) consoleLive = null;
   setRailStatus('none');
   finishAITaskUI(task, 'cancelled', reason || `已中断 · 保留 ${task.steps} 步`);
   try {
@@ -2707,6 +3190,11 @@ function pathBaseName(value) { return String(value || '').split(/[\\/]/).filter(
 // scope 与当前文档的耦合留到后续切片，先验证「以任务为主界面」到底有没有人用。
 
 let consoleTaskId = null;
+let consoleNewSession = false;
+// WP5.4：左栏当前选中的文件夹作用域（folderPath；null = 未归档/未选，右栏列全部已导入文件夹）。
+// consoleScopeTaskId 记录最近一次跟随任务同步作用域的 taskId，避免用户点文件夹后又被历史刷新改回。
+let consoleFolderScope = null;
+let consoleScopeTaskId = null;
 // 运行中任务的实时轨迹：只在控制台正在看这个任务时累积。事件仍按 taskId + 文档版本双重校验，
 // 与面板里的 handleAITaskEvent 同一口径，避免串台。
 let consoleLive = null; // { taskId, version, steps: [] }
@@ -2860,6 +3348,81 @@ const DOC_DRAWER_STEP = 24;
 // 收起再展开必须回到用户拖出来的宽度，否则每次收起都在丢信息。
 let docDrawer = readDocDrawer();
 
+// WP5.4：控制台右栏（文件列表 + 文档）是独立于 IDE 文档侧页的工作区，宽度、收起、文件列表收起
+// 都记在 localStorage 的独立键里；IDE 侧页仍用上面的 sessionStorage inkstone.docDrawer（默认 320）。
+const CONSOLE_WORKSPACE_KEY = 'inkstone.consoleWorkspace';
+const CONSOLE_WORKSPACE_MIN = 360;
+const CONSOLE_WORKSPACE_MAX = 760;
+const CONSOLE_WORKSPACE_MIN_MAIN = 280;
+const CONSOLE_WORKSPACE_RATIO = 0.38;
+const CONSOLE_WORKSPACE_DEFAULT_MIN = 440;
+// 宽屏控制台留给左栏与中栏对话的最小宽度；窄于此上限时宁可让右栏收窄，也不把中栏挤没。
+const CONSOLE_WORKSPACE_RESERVE_RAIL = 280;
+
+function consoleWorkspaceRange() {
+  const vw = window.innerWidth || 0;
+  const max = Math.max(CONSOLE_WORKSPACE_MIN, Math.min(CONSOLE_WORKSPACE_MAX, Math.round(vw - CONSOLE_WORKSPACE_RESERVE_RAIL - CONSOLE_WORKSPACE_MIN_MAIN)));
+  return { min: CONSOLE_WORKSPACE_MIN, max };
+}
+
+function consoleWorkspaceDefaultWidth() {
+  const vw = window.innerWidth || 0;
+  const { min, max } = consoleWorkspaceRange();
+  const raw = Math.min(CONSOLE_WORKSPACE_MAX, Math.max(CONSOLE_WORKSPACE_DEFAULT_MIN, Math.round(vw * CONSOLE_WORKSPACE_RATIO)));
+  return Math.min(max, Math.max(min, raw));
+}
+
+function clampConsoleWorkspaceWidth(value) {
+  if (!Number.isFinite(value)) return null;
+  const { min, max } = consoleWorkspaceRange();
+  return Math.min(max, Math.max(min, Math.round(value)));
+}
+
+function readConsoleWorkspace() {
+  try {
+    const raw = localStorage.getItem(CONSOLE_WORKSPACE_KEY);
+    const data = raw ? JSON.parse(raw) : null;
+    if (!data || typeof data !== 'object') return { width: null, collapsed: false, filesCollapsed: null };
+    return {
+      width: Number.isFinite(data.width) && data.width > 0 ? data.width : null,
+      collapsed: data.collapsed === true,
+      filesCollapsed: typeof data.filesCollapsed === 'boolean' ? data.filesCollapsed : null,
+    };
+  } catch { return { width: null, collapsed: false, filesCollapsed: null }; }
+}
+
+let consoleWorkspace = readConsoleWorkspace();
+
+function persistConsoleWorkspace() {
+  try {
+    localStorage.setItem(CONSOLE_WORKSPACE_KEY, JSON.stringify({
+      width: consoleWorkspace.width,
+      collapsed: consoleWorkspace.collapsed,
+      filesCollapsed: consoleWorkspace.filesCollapsed,
+    }));
+  } catch { /* 隐私模式不记忆 */ }
+}
+
+function consoleWorkspaceWidth() {
+  if (consoleWorkspace.width !== null) {
+    const clamped = clampConsoleWorkspaceWidth(consoleWorkspace.width);
+    if (clamped !== null) return clamped;
+  }
+  return consoleWorkspaceDefaultWidth();
+}
+
+// 中间宽度（900–1199）未显式选择时默认收起文件列表，把空间留给文档预览；宽屏默认展开。
+// 窄于 900 走既有 drawer 档 28px 窄条（CSS 强制收起并保留用户记忆）。
+function consoleFilesAutoCollapsed() {
+  const vw = window.innerWidth || 0;
+  return vw >= 900 && vw < 1200;
+}
+
+function consoleFilesCollapsed() {
+  if (typeof consoleWorkspace.filesCollapsed === 'boolean') return consoleWorkspace.filesCollapsed;
+  return consoleFilesAutoCollapsed();
+}
+
 function docDrawerRange() {
   const vw = window.innerWidth || 0;
   const min = Math.max(DOC_DRAWER_MIN, Math.round(vw * DOC_DRAWER_MIN_RATIO));
@@ -2901,35 +3464,71 @@ function syncDocDrawerTitle() {
 function applyDocDrawer() {
   const box = document.getElementById('doc-drawer');
   if (!box) return;
+  const consoleMode = consoleAvailable();
+  // IDE 侧页宽度始终由 docDrawer 独立计算，控制台不改写它（反之亦然）。
   box.style.setProperty('--doc-drawer-w', `${docDrawerWidth()}px`);
-  if (docDrawer.collapsed) box.dataset.collapsed = '';
-  else delete box.dataset.collapsed;
+  if (consoleMode) {
+    box.style.setProperty('--console-workspace-w', `${consoleWorkspaceWidth()}px`);
+    if (consoleWorkspace.collapsed) box.dataset.collapsed = '';
+    else delete box.dataset.collapsed;
+    if (consoleFilesCollapsed()) box.dataset.filesCollapsed = '';
+    else delete box.dataset.filesCollapsed;
+  } else {
+    box.style.removeProperty('--console-workspace-w');
+    if (docDrawer.collapsed) box.dataset.collapsed = '';
+    else delete box.dataset.collapsed;
+    delete box.dataset.filesCollapsed;
+  }
+  const collapsed = consoleMode ? consoleWorkspace.collapsed : docDrawer.collapsed;
   const button = document.getElementById('doc-drawer-collapse');
   if (button) {
-    const label = docDrawer.collapsed ? '展开文档侧页' : '收起文档侧页';
-    const icon = docDrawer.collapsed ? 'chevron-left' : 'chevron-right';
+    const label = collapsed ? '展开文档侧页' : '收起文档侧页';
+    const icon = collapsed ? 'chevron-left' : 'chevron-right';
     // D7：图标按钮 + 统一浮层提示（data-tip 与 aria-label 同源），不写原生 title，也不再塞文字箭头。
     button.innerHTML = iconSvg(icon);
     button.dataset.icon = icon;
     button.dataset.tip = label;
     button.setAttribute('aria-label', label);
     button.removeAttribute('title');
-    button.setAttribute('aria-expanded', String(!docDrawer.collapsed));
+    button.setAttribute('aria-expanded', String(!collapsed));
+  }
+  const filesButton = document.getElementById('console-files-toggle');
+  if (filesButton) {
+    const filesCollapsed = consoleMode && consoleFilesCollapsed();
+    const label = filesCollapsed ? '展开文件列表' : '收起文件列表';
+    filesButton.innerHTML = iconSvg('panel-left');
+    filesButton.dataset.icon = 'panel-left';
+    filesButton.dataset.tip = label;
+    filesButton.setAttribute('aria-label', label);
+    filesButton.removeAttribute('title');
+    filesButton.setAttribute('aria-expanded', String(!filesCollapsed));
   }
   syncDocDrawerTitle();
 }
 
 function toggleDocDrawerCollapsed(force) {
+  if (consoleAvailable()) {
+    consoleWorkspace.collapsed = typeof force === 'boolean' ? force : !consoleWorkspace.collapsed;
+    applyDocDrawer();
+    persistConsoleWorkspace();
+    return;
+  }
   docDrawer.collapsed = typeof force === 'boolean' ? force : !docDrawer.collapsed;
   applyDocDrawer();
   writeSession(DOC_DRAWER_KEY, JSON.stringify({ width: docDrawer.width, collapsed: docDrawer.collapsed }));
+}
+
+function toggleConsoleFilesCollapsed() {
+  consoleWorkspace.filesCollapsed = !consoleFilesCollapsed();
+  applyDocDrawer();
+  persistConsoleWorkspace();
 }
 
 // 侧页能不能看见正文：形态 + 用户收起态 + 抽屉态三者都满足才算。
 // 抽屉态由 CSS 强制收起，但记忆里可能仍是展开——所以这里必须按 dock 判断，不能只看 collapsed。
 function docDrawerVisible() {
   if (!consoleAvailable()) return false;
-  if (docDrawer.collapsed) return false;
+  if (consoleWorkspace.collapsed) return false;
   if (document.body.dataset.dock === 'drawer') return false;
   const paper = document.getElementById('paper-scroll');
   return Boolean(paper && paper.getBoundingClientRect().width > 0);
@@ -2943,11 +3542,15 @@ function onDrawerPointerDown(event) {
   if (document.body.dataset.dock === 'drawer') return;
   // 用户手动收起的 28px 窄条：gutter 命中区压在折叠钮左上角上，收起态再启动拖拽会抢走
   // 折叠钮的命中（pointer capture 先把拐角按压当成拖拽开始）。收起态 gutter 不参与拖拽。
-  if (docDrawer.collapsed) return;
+  if (consoleWorkspace.collapsed) return;
   const paper = document.getElementById('paper-scroll');
   if (!paper) return;
   event.preventDefault();
-  drawerDrag = { startX: event.clientX, startWidth: paper.getBoundingClientRect().width, pointerId: event.pointerId };
+  drawerDrag = {
+    startX: event.clientX,
+    startWidth: consoleAvailable() ? consoleWorkspaceWidth() : docDrawerWidth(),
+    pointerId: event.pointerId,
+  };
   event.currentTarget.setPointerCapture?.(event.pointerId);
   document.body.classList.add('doc-drawer-resizing');
 }
@@ -2955,9 +3558,16 @@ function onDrawerPointerDown(event) {
 function onDrawerPointerMove(event) {
   if (!drawerDrag || event.pointerId !== drawerDrag.pointerId) return;
   // 侧页在右：指针左移变宽，所以减号是「指针位移」而不是「宽度增量」。
-  const next = clampDocDrawerWidth(drawerDrag.startWidth - (event.clientX - drawerDrag.startX));
-  if (next === null || next === docDrawer.width) return;
-  docDrawer.width = next;
+  const raw = drawerDrag.startWidth - (event.clientX - drawerDrag.startX);
+  if (consoleAvailable()) {
+    const next = clampConsoleWorkspaceWidth(raw);
+    if (next === null || next === consoleWorkspace.width) return;
+    consoleWorkspace.width = next;
+  } else {
+    const next = clampDocDrawerWidth(raw);
+    if (next === null || next === docDrawer.width) return;
+    docDrawer.width = next;
+  }
   applyDocDrawer();
 }
 
@@ -2965,17 +3575,32 @@ function onDrawerPointerUp(event) {
   if (!drawerDrag || event.pointerId !== drawerDrag.pointerId) return;
   drawerDrag = null;
   document.body.classList.remove('doc-drawer-resizing');
-  writeSession(DOC_DRAWER_KEY, JSON.stringify({ width: docDrawer.width, collapsed: docDrawer.collapsed }));
+  if (consoleAvailable()) persistConsoleWorkspace();
+  else writeSession(DOC_DRAWER_KEY, JSON.stringify({ width: docDrawer.width, collapsed: docDrawer.collapsed }));
   // 拖拽中 app.js 跳过了提案标记重算（每帧 getBoundingClientRect 会强制同步布局），收手后补一次。
   document.dispatchEvent(new CustomEvent('inkleaf:doc-drawer-resized'));
 }
 
 function nudgeDocDrawer(delta) {
+  if (consoleAvailable()) {
+    const next = clampConsoleWorkspaceWidth(consoleWorkspaceWidth() + delta);
+    if (next === null || next === consoleWorkspace.width) return;
+    consoleWorkspace.width = next;
+    applyDocDrawer();
+    persistConsoleWorkspace();
+    return;
+  }
   const next = clampDocDrawerWidth(docDrawerWidth() + delta);
   if (next === null || next === docDrawer.width) return;
   docDrawer.width = next;
   applyDocDrawer();
   writeSession(DOC_DRAWER_KEY, JSON.stringify({ width: docDrawer.width, collapsed: docDrawer.collapsed }));
+}
+
+function resetConsoleWorkspaceWidth() {
+  consoleWorkspace.width = null;
+  applyDocDrawer();
+  persistConsoleWorkspace();
 }
 
 {
@@ -2985,14 +3610,22 @@ function nudgeDocDrawer(delta) {
     gutter.addEventListener('pointermove', onDrawerPointerMove);
     gutter.addEventListener('pointerup', onDrawerPointerUp);
     gutter.addEventListener('pointercancel', onDrawerPointerUp);
-    gutter.addEventListener('dblclick', () => toggleDocDrawerCollapsed(true));
+    gutter.addEventListener('dblclick', () => {
+      // 控制台：双击复位默认宽度；IDE 侧页维持既有「双击收起」语义。
+      if (consoleAvailable()) resetConsoleWorkspaceWidth();
+      else toggleDocDrawerCollapsed(true);
+    });
     gutter.addEventListener('keydown', (event) => {
       if (event.key === 'ArrowLeft') { event.preventDefault(); nudgeDocDrawer(DOC_DRAWER_STEP); }
       else if (event.key === 'ArrowRight') { event.preventDefault(); nudgeDocDrawer(-DOC_DRAWER_STEP); }
       else if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); toggleDocDrawerCollapsed(); }
+      else if (event.key === 'Home' && consoleAvailable()) { event.preventDefault(); resetConsoleWorkspaceWidth(); }
     });
   }
   document.getElementById('doc-drawer-collapse')?.addEventListener('click', () => toggleDocDrawerCollapsed());
+  document.getElementById('console-files-toggle')?.addEventListener('click', () => {
+    if (consoleAvailable()) toggleConsoleFilesCollapsed();
+  });
   // 文件名会随切文档、重命名变化，侧页标题跟着走；直接观察那个节点，不新增第二个写入点。
   const filename = document.getElementById('filename');
   if (filename && typeof MutationObserver === 'function') {
@@ -3000,9 +3633,16 @@ function nudgeDocDrawer(delta) {
   }
   // 视口变窄会把记忆宽度挤出范围：只在真的越界时写，避免每次 resize 都动 DOM。
   window.addEventListener('resize', () => {
-    if (docDrawer.width === null) { applyDocDrawer(); return; }
-    const next = clampDocDrawerWidth(docDrawer.width);
-    if (next !== docDrawer.width) { docDrawer.width = next; applyDocDrawer(); }
+    if (docDrawer.width === null) { applyDocDrawer(); } else {
+      const next = clampDocDrawerWidth(docDrawer.width);
+      if (next !== docDrawer.width) docDrawer.width = next;
+      applyDocDrawer();
+    }
+    if (consoleWorkspace.width !== null) {
+      const nextConsole = clampConsoleWorkspaceWidth(consoleWorkspace.width);
+      if (nextConsole !== null) consoleWorkspace.width = nextConsole;
+    }
+    applyDocDrawer();
   });
   applyDocDrawer();
 }
@@ -3066,10 +3706,27 @@ function setConsoleGroupCollapsed(key, collapsed) {
   writeSession(CONSOLE_COLLAPSE_KEY, JSON.stringify([...set].slice(0, CONSOLE_COLLAPSE_MAX)));
 }
 
+// 已导入文件夹（保留导入顺序）：既用于左栏顶层「项目/文件夹」，也用于右栏范围。
+function consoleImportedFolders() {
+  const api = window.inkstoneConsoleFolders;
+  if (!api || typeof api.list !== 'function') return consoleDocs.folders.slice();
+  try {
+    const info = api.list();
+    const folders = Array.isArray(info?.folders) ? info.folders.filter((item) => typeof item === 'string' && item) : [];
+    return folders.length ? folders : consoleDocs.folders.slice();
+  } catch { return consoleDocs.folders.slice(); }
+}
+
 // 分组键就是 folderPath（tasks.json 已有，不需要 schema 迁移）；为空归「未归档」。
-// 状态不参与分组，只做每组内的计数——两种维度混用会让列表顺序不可预测。
-function consoleGroups(tasks) {
+// WP5.4：分组集合 = 已导入文件夹 ∪ 任务历史里的 folderPath —— 没跑过任务的已导入文件夹也要在左栏出现。
+function consoleGroups(tasks, importedFolders = consoleImportedFolders()) {
   const map = new Map();
+  const order = new Map();
+  for (const folder of importedFolders) {
+    if (typeof folder !== 'string' || !folder || map.has(folder)) continue;
+    order.set(folder, order.size);
+    map.set(folder, []);
+  }
   for (const task of tasks) {
     const key = typeof task.folderPath === 'string' ? task.folderPath : '';
     if (!map.has(key)) map.set(key, []);
@@ -3078,17 +3735,28 @@ function consoleGroups(tasks) {
   const groups = [...map.entries()].map(([key, items]) => ({
     key,
     name: pathBaseName(key) || '未归档',
+    imported: key ? order.has(key) : false,
+    order: order.has(key) ? order.get(key) : Number.MAX_SAFE_INTEGER,
     items,
     latest: items.reduce((max, task) => Math.max(max, Date.parse(task.createdAt) || 0), 0),
     running: items.some((task) => task.status === 'running'),
   }));
-  // 组顺序：有运行中任务的组置顶（用户要知道现在在跑什么），其余按组内最近活动倒序。
-  // 「未归档」固定最后：它不是一个文件夹，跟着活动时间上下浮动会让人找不到自己的归档任务。
+  // 组顺序：运行中置顶；有会话的组按最近活动倒序；无会话的已导入文件夹排在有会话的后面，
+  // 按导入顺序/名称稳定排序；「未归档」固定最后。
   groups.sort((a, b) => {
     if (a.key === '' && b.key !== '') return 1;
     if (b.key === '' && a.key !== '') return -1;
     if (a.running !== b.running) return a.running ? -1 : 1;
-    return b.latest - a.latest;
+    const aHas = a.items.length > 0;
+    const bHas = b.items.length > 0;
+    if (aHas !== bHas) return aHas ? -1 : 1;
+    if (aHas && bHas && b.latest !== a.latest) return b.latest - a.latest;
+    if (!aHas && !bHas) {
+      if (a.order !== b.order) return a.order - b.order;
+      return a.name.localeCompare(b.name, 'zh-Hans-CN');
+    }
+    if (a.order !== b.order) return a.order - b.order;
+    return a.name.localeCompare(b.name, 'zh-Hans-CN');
   });
   for (const group of groups) {
     group.items.sort((a, b) => (Date.parse(b.createdAt) || 0) - (Date.parse(a.createdAt) || 0));
@@ -3096,39 +3764,79 @@ function consoleGroups(tasks) {
   return groups;
 }
 
+function consoleGroupCurrent(group) {
+  if (group.key === '') {
+    if (consoleNewSession || !consoleTaskId) return false;
+    const selected = aiTaskHistory.find((task) => task.id === consoleTaskId);
+    return consoleFolderScope === null && !!selected && !selected.folderPath;
+  }
+  return consoleFolderScope === group.key;
+}
+
 function consoleGroupHead(group, collapsed) {
   const running = group.items.filter((task) => task.status === 'running').length;
   const count = [group.items.length, running ? `运行中 ${running}` : ''].filter(Boolean).join(' · ');
-  return `<button type="button" class="console-group-head" data-console-group="${escapeAttr(group.key)}" aria-expanded="${collapsed ? 'false' : 'true'}">
-    <span class="console-group-caret" aria-hidden="true">${collapsed ? '›' : '⌄'}</span>
-    <b class="console-group-name">${escapeHtml(group.name)}</b>
-    <span class="console-group-count">${count}</span>
-  </button>`;
+  const current = consoleGroupCurrent(group);
+  const label = `折叠或展开 ${group.name} 会话`;
+  return `<div class="console-group-head">
+    <button type="button" class="console-group-toggle" data-console-group-toggle="${escapeAttr(group.key)}" aria-expanded="${collapsed ? 'false' : 'true'}" data-tip="${collapsed ? '展开' : '折叠'} ${escapeAttr(group.name)} 会话" aria-label="${escapeAttr(label)}"><span class="console-group-caret" aria-hidden="true">${collapsed ? '›' : '⌄'}</span></button>
+    <button type="button" class="console-group-select" data-console-group="${escapeAttr(group.key)}" aria-current="${current ? 'true' : 'false'}" data-tip="${group.key ? '查看该文件夹的会话与文档' : '查看未归档会话'}">
+      <b class="console-group-name">${escapeHtml(group.name)}</b>
+      <span class="console-group-count">${count}</span>
+    </button>
+  </div>`;
+}
+
+function consoleRailActions(groupCount) {
+  return `<div class="console-rail-head"><span class="console-rail-title">项目</span><span class="console-rail-count">${groupCount}</span></div>
+    <div class="console-rail-actions">
+      <button type="button" class="console-new-task" data-icon="plus" data-console-new-task data-tip="新建会话" aria-label="新建会话">${iconSvg('plus')}<span class="btn-label">新建会话</span></button>
+      <button type="button" class="console-import-folder" data-icon="folder" data-console-import-folder data-tip="导入本地文件夹到工作区" aria-label="导入文件夹">${iconSvg('folder')}<span class="btn-label">导入文件夹</span></button>
+    </div>`;
 }
 
 function renderConsoleRail() {
   const rail = document.getElementById('console-rail');
   if (!rail) return;
   if (!taskHistoryAvailable()) {
-    rail.innerHTML = '<p class="console-empty">任务控制台仅在桌面版可用。桌面版可在 AI 面板选择「任务」快捷动作发起任务。</p>';
+    rail.innerHTML = '<p class="console-empty">会话控制台仅在桌面版可用。桌面版可在中栏新建会话，或在 AI 面板选择「任务」快捷动作发起任务。</p>';
     return;
   }
-  if (!aiTaskHistory.length) {
-    rail.innerHTML = '<p class="console-empty">还没有任务。在 IDE 形态的 AI 面板选择「任务」快捷动作发起一个任务。</p>';
+  // 控制台发起、历史尚未刷新回来的任务：不能让列表回落选中别的会话。
+  const hasLiveConsoleTask = !!(consoleLive && aiTask && aiTask.id === consoleLive.taskId && aiTask.origin === 'console');
+  const imported = consoleImportedFolders();
+  const groups = consoleGroups(aiTaskHistory, imported);
+  if (!aiTaskHistory.length && !imported.length) {
+    rail.innerHTML = `${consoleRailActions(0)}<p class="console-empty">还没有会话，也还没有导入文件夹。点「新建会话」直接描述目标，或点「导入文件夹」把本地项目加入工作区。</p>`;
     return;
   }
-  // 选中的任务可能已被删除：回落到列表第一条（组顺序已排好，第一条就是最该看的那条）。
-  const groups = consoleGroups(aiTaskHistory);
-  if (!aiTaskHistory.some((task) => task.id === consoleTaskId)) {
-    consoleTaskId = groups[0]?.items[0]?.id ?? null;
+  // 选中的任务可能已被删除：回落到第一个有会话的组（组顺序已排好）。
+  if (!consoleNewSession && !hasLiveConsoleTask && !aiTaskHistory.some((task) => task.id === consoleTaskId)) {
+    const firstWithTask = groups.find((group) => group.items.length);
+    const fallback = firstWithTask?.items[0] ?? null;
+    consoleTaskId = fallback?.id ?? null;
+    if (fallback) consoleFolderScope = fallback.folderPath || null;
+  }
+  // 选中某个会话时作用域跟随该会话的 folderPath（未归档 → null）。
+  const selectedTask = aiTaskHistory.find((task) => task.id === consoleTaskId);
+  if (selectedTask && selectedTask.id !== consoleScopeTaskId) {
+    consoleScopeTaskId = selectedTask.id;
+    consoleFolderScope = selectedTask.folderPath || null;
+  } else if (!selectedTask && !consoleNewSession && !hasLiveConsoleTask) {
+    consoleScopeTaskId = null;
   }
   const collapsed = consoleCollapsedGroups();
   const body = groups.map((group) => {
     const folded = collapsed.has(group.key);
-    const items = folded ? '' : `<ul class="console-task-list">${group.items.map(consoleRailItem).join('')}</ul>`;
-    return `<section class="console-group" data-group-key="${escapeAttr(group.key)}">${consoleGroupHead(group, folded)}${items}</section>`;
+    let content = '';
+    if (!folded) {
+      content = group.items.length
+        ? `<ul class="console-task-list">${group.items.map(consoleRailItem).join('')}</ul>`
+        : '<p class="console-group-empty">暂无会话</p>';
+    }
+    return `<section class="console-group" data-group-key="${escapeAttr(group.key)}">${consoleGroupHead(group, folded)}${content}</section>`;
   }).join('');
-  rail.innerHTML = `<div class="console-rail-head"><span class="console-rail-title">任务</span><button type="button" class="console-new-task" data-icon="plus" data-console-new-task data-tip="新建任务" aria-label="新建任务">${iconSvg('plus')}<span class="btn-label">新建任务</span></button><span class="console-rail-count">${aiTaskHistory.length}</span></div>${body}`;
+  rail.innerHTML = `${consoleRailActions(groups.length)}${body}`;
 }
 
 function consoleOpenDocumentButton(task) {
@@ -3139,6 +3847,7 @@ function consoleOpenDocumentButton(task) {
 }
 
 function consoleOutcomes(task) {
+  if (task.status === 'running') return '<p class="console-outcome-note">任务运行中，完成后这里列出成果与变更集。</p>';
   const proposals = consoleTaskProposals();
   if (proposals.length) {
     const items = proposals.map((proposal) => `<div class="console-outcome">
@@ -3160,13 +3869,7 @@ function consoleOutcomes(task) {
   return '<p class="console-outcome-note">这个任务没有提出可定位到文档的修改建议。</p>';
 }
 
-function renderConsoleDetail() {
-  const detail = document.getElementById('console-detail');
-  if (!detail) return;
-  if (!taskHistoryAvailable()) { detail.innerHTML = ''; return; }
-  const task = aiTaskHistory.find((item) => item.id === consoleTaskId);
-  if (!task) { detail.innerHTML = '<p class="console-empty">选择一个任务查看详情。</p>'; return; }
-  ensureConsoleLive(task);
+function consoleDetailMarkup(task) {
   const steps = consoleStepsFor(task);
   const stepItems = taskStepItems(steps);
   const chips = [
@@ -3177,9 +3880,12 @@ function renderConsoleDetail() {
   const cancelButton = task.status === 'running'
     ? '<button type="button" class="console-cancel" data-console-cancel="' + escapeAttr(task.id) + '">中断任务</button>'
     : '';
-  detail.innerHTML = `<div class="console-detail-head">
+  // 终态会话只读（R8）：展示目标、轨迹、结论与成果；追问不向已终态任务追加轮次，点「新建会话」发起新任务。
+  const readonlyBadge = task.status === 'running' ? '' : '<span class="console-readonly">历史会话 · 只读</span>';
+  return `<div class="console-detail-head">
       <h2 class="console-detail-title">${escapeHtml(task.title)}</h2>
       <span class="console-status" data-status="${escapeAttr(task.status)}">${escapeHtml(TASK_STATUS_LABELS[task.status] || task.status)}</span>
+      ${readonlyBadge}
       ${cancelButton}
     </div>
     <div class="console-chips">${chips}</div>
@@ -3189,13 +3895,436 @@ function renderConsoleDetail() {
     <div class="console-section-label">结论</div>
     <p class="console-summary">${task.summary ? escapeHtml(task.summary) : '这个任务没有留下结论'}</p>
     <div class="console-section-label">成果</div>
-    ${consoleOutcomes(task)}`;
+    ${consoleOutcomes(task)}
+    <div class="ai-changesets console-changesets" id="console-changesets" aria-label="当前文档的 AI 变更集"></div>`;
+}
+
+function renderConsoleDetail() {
+  const detail = document.getElementById('console-detail');
+  if (!detail) return;
+  if (!taskHistoryAvailable()) { detail.innerHTML = ''; return; }
+  const task = aiTaskHistory.find((item) => item.id === consoleTaskId);
+  if (!task && consoleLive && aiTask && aiTask.id === consoleLive.taskId && aiTask.origin === 'console') {
+    // 控制台刚发起的任务：历史记录尚未刷新回来时先用内存实时态渲染，避免中栏闪回空态。
+    const pseudo = {
+      id: aiTask.id,
+      title: String(consoleLive.goal || '').split('\n')[0].trim().slice(0, 60) || '新会话',
+      goal: consoleLive.goal || '',
+      status: 'running',
+      steps: consoleLive.steps.filter(Boolean),
+      scope: { document: true, folders: false },
+      summary: '',
+      proposalCount: 0,
+      createdAt: '',
+    };
+    detail.dataset.taskId = pseudo.id;
+    detail.innerHTML = consoleDetailMarkup(pseudo);
+    detail.querySelector('.console-goal')?.classList.add('console-goal-pending');
+    renderChangesetsInto(document.getElementById('console-changesets'));
+    return;
+  }
+  if (consoleNewSession || !task) {
+    detail.dataset.taskId = '';
+    let emptyText = '在下方输入要让 Agent 做的事并发送。默认只读当前文档，修改按当前权限模式写入并记入「AI 变更集」；同一时间只运行一个任务。';
+    if (consoleFolderScope) {
+      const folderName = pathBaseName(consoleFolderScope) || consoleFolderScope;
+      const folderTasks = aiTaskHistory.filter((item) => item.folderPath === consoleFolderScope);
+      emptyText = folderTasks.length
+        ? `在 ${folderName} 中新建会话：在下方输入目标并发送。默认只读当前文档，修改按当前权限模式写入并记入「AI 变更集」。`
+        : `${folderName} 还没有会话，在下方输入开始新会话。`;
+    }
+    detail.innerHTML = `<div class="console-detail-head"><h2 class="console-detail-title">新建会话</h2></div>
+      <p class="console-empty">${escapeHtml(emptyText)}</p>`;
+    return;
+  }
+  ensureConsoleLive(task);
+  detail.dataset.taskId = task.id;
+  detail.innerHTML = consoleDetailMarkup(task);
+  // D2 变更集卡片（当前文档）：来源/时间/指令/条目数/状态 + diff + 回退，中栏「成果」直接可审阅可回退。
+  renderChangesetsInto(document.getElementById('console-changesets'));
 }
 
 export function renderConsole() {
   if (!consoleAvailable()) return;
   renderConsoleRail();
   renderConsoleDetail();
+  renderConsoleDocs();
+  syncConsoleComposer();
+}
+
+// ── D3 中栏 composer（WP5.3）────────────────────────────────────────────────
+// 沿用 WP4.1 极简口径：意图固定「任务」胶囊 + 输入框（@ 引用）+ 发送/中断；
+// 默认只读当前文档时零常驻文字，仅未配置 / 长文档 / 引用了文件夹时显示一行 11px 提示。
+// 发送走既有 ai:task:start（runTaskCore），不新增通道；单任务串行由 aiTask 闸门保证。
+function consoleNoticeText() {
+  const roots = mentionedFolderRoots('console-task-goal');
+  const length = getText().length;
+  const limit = aiContextLimits.document;
+  const long = length > limit;
+  const direct = applyMode !== 'confirmed';
+  if (roots.length) {
+    return long
+      ? `将只读检索当前文档（较长，仅前 ${limit} 字）与已引用的 ${roots.length} 个文件夹`
+      : `将只读检索当前文档与已引用的 ${roots.length} 个文件夹`;
+  }
+  if (long) {
+    return direct
+      ? `当前文档较长（${length} 字），任务只读前 ${limit} 字；直改模式下修改直接写入并记入变更集`
+      : `当前文档较长（${length} 字），任务只读前 ${limit} 字`;
+  }
+  return '';
+}
+
+function consoleReadOnlyTask() {
+  if (consoleNewSession) return null;
+  const task = aiTaskHistory.find((item) => item.id === consoleTaskId);
+  return task && task.status !== 'running' ? task : null;
+}
+
+function refreshConsoleNotice() {
+  const notice = document.getElementById('console-notice');
+  if (!notice) return;
+  const readonly = !aiTask && !!consoleReadOnlyTask();
+  let text = '';
+  let warning = false;
+  if (readonly) {
+    text = '历史会话只读：这里展示目标、轨迹与结论；点「新建会话」发起新任务';
+  } else if (!aiProviderConfigured) {
+    text = '⚠ 尚未配置 AI 服务，请先在「AI → AI 服务设置」中配置。';
+    warning = true;
+  } else {
+    text = consoleNoticeText();
+  }
+  notice.classList.toggle('ai-notice-warning', warning);
+  notice.classList.toggle('is-readonly', readonly);
+  notice.textContent = text;
+  notice.hidden = !text;
+  if (text) {
+    notice.dataset.tip = text;
+    notice.setAttribute('aria-label', text);
+  } else {
+    delete notice.dataset.tip;
+    notice.removeAttribute('aria-label');
+  }
+}
+
+function syncConsoleComposer() {
+  const input = document.getElementById('console-task-goal');
+  const button = document.getElementById('console-task-send');
+  if (!input || !button) return;
+  if (aiTask) {
+    input.disabled = true;
+    button.disabled = false;
+    button.dataset.running = 'true';
+    button.dataset.icon = 'stop';
+    button.dataset.tip = '中断任务';
+    button.setAttribute('aria-label', '中断任务');
+    button.removeAttribute('title');
+    button.innerHTML = `${iconSvg('stop')}<span class="btn-label">中断</span>`;
+  } else {
+    const readonly = !!consoleReadOnlyTask();
+    input.disabled = readonly;
+    button.disabled = readonly;
+    button.dataset.running = 'false';
+    button.dataset.icon = 'send';
+    button.dataset.tip = '开始任务';
+    button.setAttribute('aria-label', '开始任务');
+    button.removeAttribute('title');
+    button.innerHTML = `${iconSvg('send')}<span class="btn-label">发送</span>`;
+  }
+  refreshConsoleNotice();
+}
+
+function onConsoleSendClick() {
+  if (aiTask) { consoleCancelTask(aiTask.id); return; }
+  startConsoleTask();
+}
+
+function setupConsoleComposer() {
+  const input = document.getElementById('console-task-goal');
+  const button = document.getElementById('console-task-send');
+  if (!input || !button) return;
+  attachMentionPicker(input);
+  button.addEventListener('click', onConsoleSendClick);
+  input.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' || event.isComposing || event.keyCode === 229) return;
+    if (mentionPickers.get('console-task-goal')?.open) return;
+    event.preventDefault();
+    onConsoleSendClick();
+  });
+  syncConsoleComposer();
+  // 启动时已经处于控制台形态（restoreViewMode 早于 initAI）：补一次渲染与只读扫描。
+  if (consoleAvailable()) {
+    applyDocDrawer();
+    renderConsole();
+    refreshConsoleWorkspace(false);
+  }
+}
+
+async function startConsoleTask() {
+  const input = document.getElementById('console-task-goal');
+  const raw = input?.value.trim() || '';
+  const suffix = mentionSuffixFor(input);
+  const goal = [raw, suffix].filter(Boolean).join(' ');
+  if (!raw || aiTask || aiBusy) return;
+  if (!aiProviderConfigured) {
+    toast('请先配置 AI 服务');
+    return;
+  }
+  const scope = taskScopeFromComposer('console-task-goal');
+  const doc = scope.document ? { text: getText(), filename: getFilename() } : null;
+  // WP5.5：左栏文件夹作用域强制归属任务记录——选中已导入文件夹传其路径，未归档/无作用域传 null。
+  const started = await runTaskCore(goal, scope, doc, consoleFolderScope || null);
+  if (started.stale) return;
+  if (!started.ok) {
+    toast(started.message || '任务启动失败');
+    return;
+  }
+  input.value = '';
+  clearMentionsFor(input);
+  consoleNewSession = false;
+  consoleTaskId = started.taskId;
+  consoleLive = { taskId: started.taskId, version: aiContextVersion, steps: [], goal };
+  const startedAt = Date.now();
+  aiTask = {
+    id: started.taskId,
+    goal,
+    origin: 'console',
+    version: aiContextVersion,
+    run: null,
+    startedAt,
+    waiting: true,
+    steps: 0,
+    stepEls: new Map(),
+    timer: null,
+  };
+  setRailStatus('running');
+  setTaskRunning(true);
+  renderConsole();
+  // 主进程在 ai:task:start 内已落 running 记录；刷新后左栏出现本次会话并保持选中。
+  refreshTaskHistory();
+}
+
+// ── D3 右栏工作区文档树（WP5.3）─────────────────────────────────────────────
+// 数据只来自既有 folderScan（只读扫描）与已导入文件夹白名单；打开走 folderOpen，
+// 由主进程 resolveSafeInFolder 复核路径仍在已导入文件夹内，渲染层不构造绝对路径、不新增写盘通道。
+// WP5.4：文件树折叠状态持久化。默认只展开文件夹根，子目录默认折叠；与 WP3 的
+// inkstone.folderCollapsed（只记折叠、默认展开）语义相反，不能同源，改用带上限的新键。
+// 结构：{ expanded: { [folder]: [已展开的相对目录路径...] }, collapsedRoots: [已折叠的文件夹根...] }
+const CONSOLE_FOLD_KEY = 'inkstone.consoleDocsFold';
+const CONSOLE_FOLD_MAX_FOLDERS = 100;
+const CONSOLE_FOLD_MAX_DIRS = 500;
+
+function readConsoleFold() {
+  const empty = { expanded: {}, collapsedRoots: [] };
+  try {
+    const raw = localStorage.getItem(CONSOLE_FOLD_KEY);
+    const data = raw ? JSON.parse(raw) : null;
+    if (!data || typeof data !== 'object') return empty;
+    const expanded = {};
+    if (data.expanded && typeof data.expanded === 'object') {
+      let total = 0;
+      for (const [folder, list] of Object.entries(data.expanded)) {
+        if (typeof folder !== 'string' || !folder || !Array.isArray(list)) continue;
+        if (Object.keys(expanded).length >= CONSOLE_FOLD_MAX_FOLDERS) break;
+        const dirs = [];
+        for (const dir of list) {
+          if (typeof dir !== 'string' || !dir || dirs.includes(dir)) continue;
+          if (total >= CONSOLE_FOLD_MAX_DIRS) break;
+          dirs.push(dir);
+          total += 1;
+        }
+        expanded[folder] = dirs;
+      }
+    }
+    const collapsedRoots = Array.isArray(data.collapsedRoots)
+      ? [...new Set(data.collapsedRoots.filter((item) => typeof item === 'string' && item))].slice(0, CONSOLE_FOLD_MAX_FOLDERS)
+      : [];
+    return { expanded, collapsedRoots };
+  } catch { return empty; }
+}
+
+let consoleFold = readConsoleFold();
+
+function persistConsoleFold() {
+  try { localStorage.setItem(CONSOLE_FOLD_KEY, JSON.stringify(consoleFold)); } catch { /* 隐私模式不记忆 */ }
+}
+
+function isConsoleRootCollapsed(folder) {
+  return consoleFold.collapsedRoots.includes(folder);
+}
+
+function setConsoleRootCollapsed(folder, collapsed) {
+  const next = new Set(consoleFold.collapsedRoots);
+  if (collapsed) next.add(folder); else next.delete(folder);
+  consoleFold.collapsedRoots = [...next].slice(0, CONSOLE_FOLD_MAX_FOLDERS);
+  persistConsoleFold();
+}
+
+function isConsoleDirCollapsed(folder, dirPath) {
+  const list = consoleFold.expanded[folder];
+  return !(Array.isArray(list) && list.includes(dirPath));
+}
+
+function setConsoleDirCollapsed(folder, dirPath, collapsed) {
+  const current = Array.isArray(consoleFold.expanded[folder]) ? consoleFold.expanded[folder] : [];
+  const next = new Set(collapsed ? current.filter((item) => item !== dirPath) : [...current, dirPath]);
+  const folders = Object.keys(consoleFold.expanded);
+  if (!folders.includes(folder) && folders.length >= CONSOLE_FOLD_MAX_FOLDERS) return;
+  consoleFold.expanded[folder] = [...next].slice(0, CONSOLE_FOLD_MAX_DIRS);
+  persistConsoleFold();
+}
+
+const consoleDocs = {
+  initialized: false,
+  loading: false,
+  token: 0,
+  folders: [],
+  scans: new Map(),
+};
+
+function consoleSamePath(a, b) {
+  const norm = (value) => String(value || '').replace(/\\/g, '/').replace(/\/+/g, '/').replace(/\/+$/, '').toLowerCase();
+  return !!norm(a) && norm(a) === norm(b);
+}
+
+function consoleDocFullPath(folder, relPath) {
+  return `${String(folder || '').replace(/[\\/]+$/, '')}/${String(relPath || '').replace(/^[\\/]+/, '')}`;
+}
+
+function consoleTreeMarkup(node, folder, depth) {
+  if (!node) return '';
+  const docs = Array.isArray(node.docs) ? node.docs : [];
+  const dirs = Array.isArray(node.dirs) ? node.dirs : [];
+  let html = '';
+  for (const dir of dirs) {
+    if (!dir || typeof dir.path !== 'string') continue;
+    const collapsed = isConsoleDirCollapsed(folder, dir.path);
+    html += `<div class="console-doc-dir" style="padding-left:${depth * 10}px">
+      <button type="button" class="console-doc-dir-btn" data-console-doc-dir data-folder="${escapeAttr(folder)}" data-dir-path="${escapeAttr(dir.path)}" aria-expanded="${collapsed ? 'false' : 'true'}" data-tip="${collapsed ? '展开' : '折叠'}目录 ${escapeAttr(dir.name || dir.path)}"><span aria-hidden="true">${collapsed ? '›' : '⌄'}</span>${escapeHtml(dir.name || dir.path)}</button>
+      ${collapsed ? '' : consoleTreeMarkup(dir, folder, depth + 1)}
+    </div>`;
+  }
+  for (const doc of docs) {
+    if (!doc || typeof doc.path !== 'string') continue;
+    const full = consoleDocFullPath(folder, doc.path);
+    const active = consoleSamePath(currentDocumentPath(), full);
+    html += `<button type="button" class="console-doc-item${active ? ' is-active' : ''}" data-console-doc-open data-folder="${escapeAttr(folder)}" data-doc-path="${escapeAttr(doc.path)}" aria-current="${active ? 'true' : 'false'}" data-tip="打开 ${escapeAttr(doc.name || doc.path)}" aria-label="打开 ${escapeAttr(doc.name || doc.path)}" style="padding-left:${depth * 10 + 4}px">${escapeHtml(doc.name || doc.path)}</button>`;
+  }
+  return html;
+}
+
+function consoleScopedFolders() {
+  const folders = consoleDocs.folders;
+  if (!consoleFolderScope) return folders;
+  return folders.includes(consoleFolderScope) ? [consoleFolderScope] : [];
+}
+
+function renderConsoleDocs() {
+  const host = document.getElementById('console-docs');
+  if (!host) return;
+  if (!isAIAvailable() || !consoleAvailable()) { host.innerHTML = ''; return; }
+  // 文件列表头部只留一个头（「文件」+ 刷新）；导入入口只在左栏，文档标题与折叠钮在右侧文档头。
+  const head = `<div class="console-docs-head">
+    <span class="console-docs-title">文件</span>
+    <button type="button" class="console-docs-icon" data-console-docs-refresh data-icon="refresh" data-tip="刷新文件列表" aria-label="刷新文件列表">${iconSvg('refresh')}</button>
+  </div>`;
+  if (!consoleDocs.folders.length) {
+    host.innerHTML = `${head}<p class="console-empty">还没有导入文件夹。点左栏「导入文件夹」把本地项目加入工作区，这里只读列出其中的文档。</p>`;
+    return;
+  }
+  const scoped = consoleScopedFolders();
+  if (!scoped.length) {
+    const name = pathBaseName(consoleFolderScope) || consoleFolderScope;
+    host.innerHTML = `${head}<p class="console-docs-note">${escapeHtml(name)} 不在当前已导入文件夹中，无法列出文档。</p>`;
+    return;
+  }
+  const body = scoped.map((folder) => {
+    const name = pathBaseName(folder) || folder;
+    const scan = consoleDocs.scans.get(folder);
+    const collapsed = isConsoleRootCollapsed(folder);
+    const headBtn = `<button type="button" class="console-docs-folder" data-console-doc-folder data-folder="${escapeAttr(folder)}" aria-expanded="${collapsed ? 'false' : 'true'}" data-tip="${collapsed ? '展开' : '折叠'}文件夹 ${escapeAttr(name)}"><span aria-hidden="true">${collapsed ? '›' : '⌄'}</span><b>${escapeHtml(name)}</b><span class="console-docs-count">${scan && !scan.error ? `${Number.isInteger(scan.entryCount) ? scan.entryCount : ''}` : ''}</span></button>`;
+    let inner = '';
+    if (!collapsed) {
+      if (!scan) inner = '<p class="console-docs-note">正在读取工作区文档…</p>';
+      else if (scan.error) inner = `<p class="console-docs-note">扫描失败：${escapeHtml(scan.error)}</p>`;
+      else {
+        const tree = scan.tree ? consoleTreeMarkup(scan.tree, folder, 0) : '';
+        inner = tree || '<p class="console-docs-note">这个文件夹里还没有 Markdown 文档</p>';
+        if (scan.truncated) inner += '<p class="console-docs-note">扫描结果已截断，仅显示前面部分文档。</p>';
+        if (Array.isArray(scan.excluded) && scan.excluded.length) inner += `<p class="console-docs-note">另有 ${scan.excluded.length} 项未纳入（仅显示 .md / .markdown / .txt）。</p>`;
+      }
+    }
+    return `<section class="console-docs-folder-group">${headBtn}${inner}</section>`;
+  }).join('');
+  host.innerHTML = `${head}${body}`;
+}
+
+async function refreshConsoleWorkspace(force = false) {
+  if (!isAIAvailable() || !consoleAvailable()) return;
+  const api = window.inkstoneConsoleFolders;
+  if (!api || typeof api.list !== 'function' || typeof api.scan !== 'function') {
+    consoleDocs.initialized = true;
+    consoleDocs.folders = [];
+    renderConsoleRail();
+    renderConsoleDocs();
+    return;
+  }
+  const info = api.list();
+  const folders = Array.isArray(info?.folders) ? info.folders.filter((item) => typeof item === 'string' && item) : [];
+  const prev = new Set(consoleDocs.folders);
+  if (force) consoleDocs.scans.clear();
+  // 已移除的文件夹不再保留陈旧扫描；新增文件夹会第一次扫描。
+  for (const key of [...consoleDocs.scans.keys()]) {
+    if (!folders.includes(key)) consoleDocs.scans.delete(key);
+  }
+  consoleDocs.folders = folders;
+  consoleDocs.initialized = true;
+  if (!folders.length) { renderConsoleRail(); renderConsoleDocs(); return; }
+  const pending = folders.filter((folder) => !consoleDocs.scans.has(folder));
+  if (!pending.length && prev.size === folders.length) { renderConsoleRail(); renderConsoleDocs(); return; }
+  const token = ++consoleDocs.token;
+  consoleDocs.loading = true;
+  renderConsoleRail();
+  renderConsoleDocs();
+  for (const folder of pending) {
+    try {
+      const result = await api.scan(folder);
+      if (token !== consoleDocs.token) return;
+      if (result && result.tree) consoleDocs.scans.set(folder, result);
+      else consoleDocs.scans.set(folder, { error: '未返回文档树' });
+    } catch (error) {
+      if (token !== consoleDocs.token) return;
+      consoleDocs.scans.set(folder, { error: friendlyError(error, '扫描失败') });
+    }
+  }
+  consoleDocs.loading = false;
+  if (token === consoleDocs.token) { renderConsoleRail(); renderConsoleDocs(); }
+}
+
+async function importConsoleFolder() {
+  const api = window.inkstoneConsoleFolders;
+  if (!api || typeof api.add !== 'function') { toast('当前环境无法导入文件夹'); return; }
+  try {
+    const result = await api.add();
+    if (result && result.canceled) return;
+    await refreshConsoleWorkspace(true);
+    renderConsole();
+  } catch (error) {
+    toast(friendlyError(error, '导入文件夹失败'));
+  }
+}
+
+async function openConsoleWorkspaceDoc(folder, relPath) {
+  const api = window.inkstoneConsoleFolders;
+  if (!api || typeof api.open !== 'function') { toast('当前环境无法打开文档'); return; }
+  try {
+    await api.open(folder, relPath);
+    renderConsoleDocs();
+    syncConsoleComposer();
+  } catch (error) {
+    toast(friendlyError(error, '打开文档失败'));
+  }
 }
 
 // 点成果：侧页能看到正文时就地定位（滚动到提案所在块 + 短暂高亮），
@@ -3220,9 +4349,11 @@ async function openConsoleTaskDocument(taskId) {
   const task = aiTaskHistory.find((item) => item.id === taskId);
   if (!task || !task.folderPath || !task.documentPath) return;
   if (typeof window.inkstoneRunDesktop !== 'function') { toast('当前环境无法打开文档'); return; }
-  setViewMode('ide');
+  // D3：右栏就是工作区文档预览/编辑，打开任务成果文档留在控制台，不跳回 IDE；
+  // 路径来自主进程任务记录，folderOpen 侧仍由 resolveSafeInFolder 复核已在导入文件夹内。
   try {
     await window.inkstoneRunDesktop('folderOpen', { folder: task.folderPath, path: task.documentPath });
+    renderConsoleDocs();
   } catch (error) {
     toast(friendlyError(error, '打开文档失败'));
   }
@@ -3236,14 +4367,49 @@ function consoleCancelTask(taskId) {
   refreshTaskHistory();
 }
 
-// 控制台新建任务：切回 IDE 形态的任务面板并聚焦目标输入，复用既有启动流程。
+// 控制台新建会话（D3）：不再跳回 IDE，直接在中栏进入输入态；中栏 composer 已有输入框，
+// 按钮只负责切到「新会话」状态并把焦点交给输入框。
 function newTaskFromConsole() {
-  setViewMode('ide');
-  switchAITab('task');
-  document.getElementById('ai-task-goal')?.focus();
+  consoleNewSession = true;
+  consoleTaskId = null;
+  consoleScopeTaskId = null;
+  renderConsole();
+  const input = document.getElementById('console-task-goal');
+  input?.focus();
 }
 
 function onConsoleClick(event) {
+  // 中栏成果里的 D2 变更集卡片与面板共用一套点击代理（查看 diff / 展开 / 回退 / 批量回退）。
+  if (event.target.closest('.console-changesets')) { onChangesetClick(event); return; }
+  const importBtn = event.target.closest('[data-console-import-folder]');
+  if (importBtn) { importConsoleFolder(); return; }
+  const refreshDocs = event.target.closest('[data-console-docs-refresh]');
+  if (refreshDocs) { refreshConsoleWorkspace(true); return; }
+  const groupToggle = event.target.closest('[data-console-group-toggle]');
+  if (groupToggle) {
+    // 只折叠/展开，不改变当前文件夹作用域；键盘可达（原生 button + aria-expanded）。
+    const key = groupToggle.dataset.consoleGroupToggle || '';
+    setConsoleGroupCollapsed(key, groupToggle.getAttribute('aria-expanded') === 'true');
+    renderConsoleRail();
+    return;
+  }
+  const folderToggle = event.target.closest('[data-console-doc-folder]');
+  if (folderToggle) {
+    const folder = folderToggle.dataset.folder;
+    setConsoleRootCollapsed(folder, !isConsoleRootCollapsed(folder));
+    renderConsoleDocs();
+    return;
+  }
+  const docDir = event.target.closest('[data-console-doc-dir]');
+  if (docDir) {
+    const folder = docDir.dataset.folder;
+    const dirPath = docDir.dataset.dirPath;
+    setConsoleDirCollapsed(folder, dirPath, !isConsoleDirCollapsed(folder, dirPath));
+    renderConsoleDocs();
+    return;
+  }
+  const docOpen = event.target.closest('[data-console-doc-open]');
+  if (docOpen) { openConsoleWorkspaceDoc(docOpen.dataset.folder, docOpen.dataset.docPath); return; }
   const locate = event.target.closest('[data-console-locate]');
   if (locate) { locateConsoleProposal(locate.dataset.consoleLocate); return; }
   const open = event.target.closest('[data-console-open]');
@@ -3252,17 +4418,32 @@ function onConsoleClick(event) {
   if (cancel) { consoleCancelTask(cancel.dataset.consoleCancel); return; }
   const newTask = event.target.closest('[data-console-new-task]');
   if (newTask) { newTaskFromConsole(); return; }
-  // 组头的 key 可能是空串（未归档），所以按属性存在判断，不能按真值判断。
+  // 文件夹组头（选择按钮）的 key 可能是空串（未归档），所以按属性存在判断，不能按真值判断。
   const head = event.target.closest('[data-console-group]');
   if (head) {
-    // 先把折叠状态写进存储，再照 aria-expanded 的现值翻转：展开 → 折叠。
-    setConsoleGroupCollapsed(head.dataset.consoleGroup, head.getAttribute('aria-expanded') === 'true');
-    renderConsoleRail();
+    const key = head.dataset.consoleGroup || '';
+    consoleFolderScope = key || null;
+    const group = consoleGroups(aiTaskHistory).find((item) => item.key === key);
+    const first = group?.items?.[0] ?? null;
+    if (first) {
+      consoleTaskId = first.id;
+      consoleNewSession = false;
+      consoleScopeTaskId = first.id;
+    } else {
+      consoleTaskId = null;
+      consoleNewSession = true;
+      consoleScopeTaskId = null;
+    }
+    renderConsole();
     return;
   }
   const item = event.target.closest('[data-console-task]');
   if (!item) return;
   consoleTaskId = item.dataset.consoleTask;
+  consoleNewSession = false;
+  consoleScopeTaskId = consoleTaskId;
+  const selected = aiTaskHistory.find((task) => task.id === consoleTaskId);
+  consoleFolderScope = selected?.folderPath || null;
   renderConsole();
 }
 
@@ -3294,7 +4475,21 @@ function handleConsoleTaskEvent(event) {
 
 document.addEventListener('click', onConsoleClick);
 // 形态切换要重刷侧页：标题取自当前文档，收起态与宽度按记忆重算（抽屉态由 CSS 覆盖，不写记忆）。
-document.addEventListener('inkleaf:view-mode', () => { applyDocDrawer(); renderConsole(); });
+// 切入控制台时按已导入文件夹只读扫描右栏文档树（folderScan），不新增通道。
+document.addEventListener('inkleaf:view-mode', () => {
+  applyDocDrawer();
+  renderConsole();
+  if (consoleAvailable()) refreshConsoleWorkspace(false);
+});
+// 切换 / 打开文档后：高亮右栏当前文档，并刷新中栏 composer 的只读态与范围提示。
+document.addEventListener('inkleaf:document-changed', () => {
+  if (!consoleAvailable()) return;
+  renderConsoleDocs();
+  syncConsoleComposer();
+});
+document.addEventListener('inkleaf:folders-changed', () => {
+  if (consoleAvailable()) refreshConsoleWorkspace(true);
+});
 
 function handleAITaskEvent(event) {
   // 桥接层已过滤非对象；这里兜底是为了 fake / 未来桥接变化不让一条坏载荷变成未捕获 pageerror。
@@ -3303,24 +4498,28 @@ function handleAITaskEvent(event) {
   if (!task || event.taskId !== task.id || task.version !== aiContextVersion) return;
   if (task.waiting) {
     task.waiting = false;
-    const statusEl = task.run.querySelector('#ai-task-status');
+    const statusEl = task.run?.querySelector('#ai-task-status');
     if (statusEl) statusEl.textContent = '进行中';
   }
-  const traceEl = task.run.querySelector('#ai-task-trace');
+  const traceEl = task.run?.querySelector('#ai-task-trace');
   switch (event.type) {
     case 'step-start': {
       task.steps = event.stepIndex + 1;
-      const stepsEl = task.run.querySelector('#ai-task-steps');
-      if (stepsEl) stepsEl.textContent = `第 ${task.steps} 步`;
-      const li = document.createElement('li');
-      li.className = 'ai-trace-step ai-trace-step-running';
-      li.textContent = '…';
-      traceEl.appendChild(li);
-      task.stepEls.set(event.stepIndex, li);
+      if (task.run) {
+        const stepsEl = task.run.querySelector('#ai-task-steps');
+        if (stepsEl) stepsEl.textContent = `第 ${task.steps} 步`;
+        const li = document.createElement('li');
+        li.className = 'ai-trace-step ai-trace-step-running';
+        li.textContent = '…';
+        traceEl.appendChild(li);
+        task.stepEls.set(event.stepIndex, li);
+      }
       break;
     }
     case 'step-end': {
       // 面板里的轨迹不等结束：每步完成就填上动作 / 目标 / 单步耗时 / 结果条数 / 结果。
+      // 控制台发起的任务没有面板 run（run 为 null），轨迹只由中栏的 consoleLive 呈现。
+      if (!task.run) break;
       let li = task.stepEls.get(event.stepIndex);
       if (!li) {
         li = document.createElement('li');
@@ -3345,14 +4544,19 @@ function handleAITaskEvent(event) {
       let summary = `完成 · ${steps} 步 · 用时 ${seconds} 秒${event.truncated ? '（已达步数上限，可能未做完）' : ''}`;
       let text = event.notice || '';
       if (Array.isArray(event.items)) {
-        const { added, skipped } = addProposalsFromItems(event.items, { source: 'task', labelPrefix: '任务建议', onlyInDocument: true });
-        // 变更卡渲染在同一个流里的待审阅修改区（与审阅建议同一套卡），任务区只放轨迹与结论——文案要指对路。
+        const goalText = typeof task.goal === 'string' ? task.goal : '';
+        const { added, skipped, ids } = addProposalsFromItems(event.items, { source: 'task', labelPrefix: '任务建议', onlyInDocument: true, taskId: task.id, instruction: goalText });
+        // 直改（默认）下任务建议立即经编辑器流水线写入并落变更集；「先确认再应用」下留在待审阅区。
+        const autoApplied = autoApplyReviewProposals(ids, { source: 'task', instruction: goalText, taskId: task.id });
+        const lead = autoApplied
+          ? `已直接将 ${autoApplied} 条任务修改写入文档，可在「AI 变更集」查看 diff 或回退`
+          : added ? `已加入 ${added} 条修改建议，请在「待审阅修改」区勾选后点「应用所选」` : '';
         text += (text ? '\n' : '') + (added
-          ? `已加入 ${added} 条修改建议，请在「待审阅修改」区勾选后点「应用所选」${skipped ? `；另有 ${skipped} 条无法在当前文档中定位或没有给出建议，已忽略` : ''}`
+          ? `${lead}${skipped ? `；另有 ${skipped} 条无法在当前文档中定位或没有给出建议，已忽略` : ''}`
           : '任务没有提出可定位到当前文档的修改建议');
       } else if (event.text) {
         // 没有结构化条目：按回答展示；要保留为文档由用户自己另存为，Agent 不替他写盘。
-        addAIMessage(task.run.closest('.ai-messages'), 'assistant', event.text);
+        addAIMessage(task.run?.closest('.ai-messages'), 'assistant', event.text);
         text += (text ? '\n' : '') + '未返回结构化修改建议；如需保留这段内容为文档，请复制后「另存为」';
       } else {
         text += (text ? '\n' : '') + '任务已结束，没有产出';
@@ -3380,7 +4584,7 @@ function handleAITaskEvent(event) {
 
 // 结构化条目 → 提案仓库。onlyInDocument：原文在当前文档里找不到的条目不进仓库——
 // 任务成果常见「模型没读到文档就编」，编出来的原文定位不到，进仓库只会变成应用不了的卡。
-function addProposalsFromItems(items, { source, actionKey, labelPrefix, onlyInDocument = false } = {}) {
+function addProposalsFromItems(items, { source, actionKey, labelPrefix, onlyInDocument = false, taskId = null, instruction = '' } = {}) {
   let added = 0;
   let skipped = 0;
   const ids = [];
@@ -3407,6 +4611,8 @@ function addProposalsFromItems(items, { source, actionKey, labelPrefix, onlyInDo
         createdAt: Date.now() + reviewProposalSeq,
       });
       ids.push(id);
+      if (instruction) aiProposalInstructions.set(id, instruction);
+      if (taskId) aiProposalTaskIds.set(id, taskId);
     } catch (error) {
       toast(friendlyError(error, `添加${labelPrefix}失败`));
     }
@@ -3420,17 +4626,21 @@ function renderReviewItems(container, items, options = {}) {
   if (!container) return;
   const source = options.source === 'review' || options.source === 'task' ? options.source : 'review';
   const labelPrefix = typeof options.labelPrefix === 'string' && options.labelPrefix ? options.labelPrefix : '审阅建议';
+  const taskId = typeof options.taskId === 'string' && options.taskId ? options.taskId : null;
+  const instruction = typeof options.instruction === 'string' ? options.instruction : '';
   const rest = [];
-  const ids = [];
+  const editable = [];
   for (const item of items) {
     // 带原文与建议的条目是修改方案：进提案仓库，由 renderProposalCards 渲染成可勾选的变更块。
-    if (item.original && item.suggested) {
-      const result = addProposalsFromItems([item], { source, actionKey: 'review', labelPrefix });
-      ids.push(...result.ids);
-    } else rest.push(item);
+    // 批量一次入库，labelPrefix 的序号才按 1..N 递增。
+    if (item.original && item.suggested) editable.push(item);
+    else rest.push(item);
   }
-  // auto 模式下提案生成即经同一流水线写入；manual 下这里只入库，等逐条确认。
-  autoApplyReviewProposals(ids);
+  const ids = editable.length
+    ? addProposalsFromItems(editable, { source, actionKey: 'review', labelPrefix, taskId, instruction }).ids
+    : [];
+  // 直改（默认）下提案生成即经同一流水线写入并记录变更集；「先确认再应用」下只入库，等逐条确认。
+  autoApplyReviewProposals(ids, { source, instruction, taskId });
   if (!rest.length) return;
   const wrap = document.createElement('div');
   wrap.className = 'ai-review-items';
