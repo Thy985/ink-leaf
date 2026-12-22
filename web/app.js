@@ -1,5 +1,5 @@
 import { isAndroid, nativeFile, installMobileUI, compactViewport, narrowViewport } from './mobile.js';
-import { parseBlocks, serialize, renderInline, buildDocContext, scanImageRanges } from './model.js';
+import { parseBlocks, serialize, renderInline, buildDocContext, scanImageRanges, parseTable, updateTableCell, insertTableRow, escapeTableCellText } from './model.js';
 import { shouldOpenExternalLink } from './link-activation.js';
 import { previewMarkdown, needsPreview, renderDocumentHTML } from './vendor/renderer.js';
 import { beginFolderScan } from './folder-panel-state.js';
@@ -76,7 +76,7 @@ let desktopBusy = false;
 let desktopPath = null;
 // 首屏：一句话 + 一张安静的纸。能力清单不再写进默认文档（评审 P2-1：旧首屏是一张「已支持」发版表），
 // 语法与能力说明收进「帮助」。保留一张中性小表与两条公式，仅为既有桌面 e2e 启动期契约锁定的样本占位。
-const SAMPLE = "# 让文字，也让公式成形\n\n这里是 **墨页 v0.9**。继续安静地写。\n\n| 标题 | 正文 |\n| :--- | :--- |\n| 表格 | 点击回到原文编辑，移开光标恢复预览 |\n\n行内公式 $E = mc^2$，也可以自然地写在句子中。\n\n$$\n\\int_0^1 x^2\\,dx = \\frac{1}{3}\n$$\n\n草稿只保存在当前浏览器、当前网址。Ctrl / ⌘ + S 保存，Ctrl / ⌘ + Shift + S 另存；工具栏可导出离线 HTML。\n"
+const SAMPLE = "# 让文字，也让公式成形\n\n这里是 **墨页 v0.9**。继续安静地写。\n\n| 标题 | 正文 |\n| :--- | :--- |\n| 表格 | 点击任意单元格直接编辑，Tab 切换单元格 |\n\n行内公式 $E = mc^2$，也可以自然地写在句子中。\n\n$$\n\\int_0^1 x^2\\,dx = \\frac{1}{3}\n$$\n\n草稿只保存在当前浏览器、当前网址。Ctrl / ⌘ + S 保存，Ctrl / ⌘ + Shift + S 另存；工具栏可导出离线 HTML。\n"
   .replace('这里是 **墨页 v0.9**。', desktop ? `这里是 **墨页 Windows v${APP_VERSION}**。` : isAndroid ? '这里是 **墨页 Android 适配预览**。' : `这里是 **墨页 v${APP_VERSION}**。`)
   .replace('草稿只保存在当前浏览器、当前网址。Ctrl / ⌘ + S 保存，Ctrl / ⌘ + Shift + S 另存；工具栏可导出离线 HTML。', desktop ? '文字留在你的电脑。Ctrl+O 打开本地文档，Ctrl+S 保存到原文件，Ctrl+Shift+S 另存为，「文件」菜单可导出 HTML 或 PDF。截图可直接粘贴或拖入编辑器，一次可粘贴多张，图片会保存到文档目录并插入相对路径；导出时未加载的本地图片也会自动内嵌，并提示导出路径。尚未保存的内容会自动保留恢复草稿；关闭窗口时会询问是否保存。「帮助」菜单可检查更新。' : isAndroid ? '文字留在此设备。点「导入」打开 Markdown，点「导出 .md」通过系统文件选择器保存新文件；工具栏可导出 HTML。草稿在应用内自动保留；请定期导出备份。' : '草稿只保存在当前浏览器、当前网址。Ctrl / ⌘ + S 保存，Ctrl / ⌘ + Shift + S 另存；工具栏可导出离线 HTML；粘贴截图会以 data URL 内嵌进文档，一次可粘贴多张。');
 let blocks = [];
@@ -89,6 +89,15 @@ let sourceEditId = null;
 // 选区同步就不得把 activeId 改回光标所在块——否则「单击选中富块」的高亮与「编辑原文」入口
 // 会在松手瞬间消失（复审 F1 的另一半）。光标一动（点击别处 / 方向键 / 输入）即失效。
 let richSelect = null;
+// 表格 WYSIWYG：同一时刻至多一个单元格进入编辑宿主；由 restore/选区同步从模型选区派生，
+// 不是第二份独立状态。null 表示当前没有表格单元格在编辑。
+let editingCell = null;
+// 内部刷新表格 DOM 时会移除当前聚焦的 .cell-editor，浏览器同步派发 blur；这不是用户离开
+// 编辑器，若在 blur 里清 editingCell 再 set innerHTML 会与正在进行的替换重入冲突。
+let suppressBlur = 0;
+// 跨只读表格网格的选区在真实按键前会被 Chromium 收成格内空选区；preserveCollapsedSelection
+// 暂存被 selectionchange 覆盖前的非塌陷选区，供紧接着的 keydown 兜底删除/替换使用。
+let preserveCollapsedSelection = null;
 let composing = false;
 let compositionTimer;
 let mobileBusy = false;
@@ -168,10 +177,7 @@ function toast(message) {
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => $('toast').classList.remove('show'), 2500);
 }
-function readBlock(node) {
-  // Generated nodes contain only text/spans. Native BRs are normalized for fallback input paths.
-  // A full block's lone BR is a caret host, not a newline.
-  if (node.childNodes.length === 1 && node.firstChild.nodeName === 'BR') return '';
+function readNodeSource(node) {
   const walk = (n) => {
     if (n.nodeType === Node.ELEMENT_NODE) {
       if (n.classList.contains('block-preview') || n.classList.contains('block-mark')) return '';
@@ -184,6 +190,28 @@ function readBlock(node) {
     return n.nodeType === Node.TEXT_NODE ? n.data : n.nodeName === 'BR' ? (n.dataset?.filler ? '' : '\n') : [...n.childNodes].map(walk).join('');
   };
   return walk(node);
+}
+function readBlock(node) {
+  // Generated nodes contain only text/spans. Native BRs are normalized for fallback input paths.
+  // A full block's lone BR is a caret host, not a newline.
+  if (node.childNodes.length === 1 && node.firstChild.nodeName === 'BR') return '';
+  const block = blocks.find((b) => b.id === node.dataset.id);
+  if (block?.type === 'table') {
+    // WYSIWYG 表格：编辑格只回读自己的 run，再用纯模型替换该格；非编辑格保持 markdown-it
+    // 渲染结果，不能从 DOM 反推源（KaTeX/强调的渲染文本不等于 Markdown）。无编辑格时直接
+    // 返回模型 raw；只有回退态的 `.block-source` 才从 DOM 读源。
+    const run = node.querySelector('.cell-editor');
+    if (run) {
+      const ctx = cellContextFromNode(run);
+      if (ctx) {
+        const next = updateTableCell(ctx.block.raw, ctx.row, ctx.col, readNodeSource(run));
+        if (next !== null) return next;
+      }
+    }
+    if (node.querySelector('.block-source')) return readNodeSource(node);
+    return block.raw;
+  }
+  return readNodeSource(node);
 }
 // 块 DOM（按 id 找）。#55 没有这个函数，#53 有；行内标记拦截需要它。
 function blockElement(id) {
@@ -202,10 +230,22 @@ function editableRun(blockEl) {
 // 文本节点：区间直接读渲染期记录的 data-at/data-end（相对 decorate 传入的字符串），
 // 再加块前缀基址换算到块 raw 坐标系。返回值与 point() 的 p.offset 同一坐标系。
 function inlineMarkerRanges(blockEl) {
+  if (!blockEl) return [];
+  const block = blocks.find((b) => b.id === blockEl.dataset.id);
+  if (!block) return [];
+  const cellRun = block.type === 'table' ? blockEl.querySelector('.cell-editor') : null;
+  if (cellRun) {
+    // 单元格 run 的 data-at 相对格内容文本，偏移基址取该格在块 raw 中的起点。
+    const offsetBase = Number(cellRun.dataset.start);
+    const ranges = [];
+    for (const span of cellRun.querySelectorAll('.syntax-mark')) {
+      ranges.push({ span, at: offsetBase + Number(span.dataset.at), end: offsetBase + Number(span.dataset.end) });
+    }
+    return ranges;
+  }
   const run = editableRun(blockEl);
   if (!run) return [];
-  const block = blocks.find((b) => b.id === blockEl.dataset.id);
-  const offsetBase = block ? contentNode(block).start : 0;
+  const offsetBase = contentNode(block).start;
   const ranges = [];
   for (const span of run.querySelectorAll('.syntax-mark')) {
     ranges.push({
@@ -285,11 +325,7 @@ function visibleBefore(root, node, offset) {
 // 壳在 DOM 里既不占宽度也拿不到光标；任何靠壳的几何/兄弟结构反推偏移的写法都会失真
 // （实测：逐字符输入 `前**粗**后` 得到 `前**粗后**`）。这里只读渲染期记录的
 // data-at/data-end，与壳是否可见无关。
-function blockInlineMap(blockEl) {
-  const run = editableRun(blockEl);
-  const block = blockEl ? blocks.find((b) => b.id === blockEl.dataset.id) : null;
-  if (!run || !block) return null;
-  const base = contentNode(block).start;
+function inlineMapForRun(run, base, raw) {
   const markers = [...run.querySelectorAll('.syntax-mark')]
     .map((span) => ({ span, at: base + Number(span.dataset.at), end: base + Number(span.dataset.end) }))
     .filter((m) => m.end > m.at)
@@ -308,9 +344,15 @@ function blockInlineMap(blockEl) {
       }
       behind += m.end - m.at;
     }
-    return Math.min(base + visible + behind, block.raw.length);
+    return Math.min(base + visible + behind, raw.length);
   };
   return { base, markers, toSource };
+}
+function blockInlineMap(blockEl) {
+  const run = editableRun(blockEl);
+  const block = blockEl ? blocks.find((b) => b.id === blockEl.dataset.id) : null;
+  if (!run || !block) return null;
+  return inlineMapForRun(run, contentNode(block).start, block.raw);
 }
 // 光标贴着壳的哪一侧。文本节点末尾且右边是壳 → 光标在标记之前；文本开头且左边是壳 →
 // 光标在标记之后。向上爬到可编辑 run 里再找兄弟，因为壳常与 `strong`/`em` 同级。
@@ -336,6 +378,79 @@ function markerSide(node, offset, run) {
   }
   return 'before';
 }
+// 表格结构化定位：把块内 raw 偏移钳到所属单元格。落在格外的管道/换行处时选最近的
+// 前一个格（块首落在第一个格之前则选首格），绝不把光标放进只读的渲染单元格。
+function tableCellAt(block, offset) {
+  const table = parseTable(block.raw);
+  if (!table) return null;
+  let best = null;
+  for (let row = 0; row < table.rows.length; row++) {
+    for (let col = 0; col < table.rows[row].length; col++) {
+      const cell = table.rows[row][col];
+      if (offset >= cell.start && offset <= cell.end) return { row, col, cell, table };
+      if (cell.end <= offset) best = { row, col, cell, table };
+    }
+  }
+  if (best) return best;
+  const cell = table.rows[0]?.[0];
+  return cell ? { row: 0, col: 0, cell, table } : null;
+}
+function cellContextFromNode(node) {
+  const el = node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement;
+  const run = el?.closest?.('.cell-editor');
+  if (!run) return null;
+  const blockEl = run.closest('.block');
+  const block = blocks.find((b) => b.id === blockEl?.dataset.id);
+  if (!block) return null;
+  const table = parseTable(block.raw);
+  const row = Number(run.dataset.row);
+  const col = Number(run.dataset.col);
+  const cell = table?.rows?.[row]?.[col];
+  if (!cell) return null;
+  const index = blocks.indexOf(block);
+  return {
+    run, blockEl, block, table, row, col, cell, index,
+    start: cell.start,
+    end: cell.end,
+    blockStart: blockSourceStart(index),
+  };
+}
+function domRunPoint(root, remaining) {
+  let left = Math.max(0, remaining);
+  const indexIn = (parent, node) => [...parent.childNodes].indexOf(node);
+  const walk = (parent) => {
+    for (const child of parent.childNodes) {
+      if (child.nodeType === Node.TEXT_NODE) {
+        if (child.parentElement?.closest('.syntax-mark')) continue;
+        if (left <= child.data.length) {
+          if (left === child.data.length && child.nextSibling?.dataset?.filler) {
+            return [parent, indexIn(parent, child.nextSibling)];
+          }
+          return [child, left];
+        }
+        left -= child.data.length;
+      } else if (child.nodeType === Node.ELEMENT_NODE) {
+        if (child.classList.contains('syntax-mark')) {
+          const span = Number(child.dataset.end) - Number(child.dataset.at);
+          if (left <= span) return left * 2 <= span ? [parent, indexIn(parent, child)] : [parent, indexIn(parent, child) + 1];
+          left -= span;
+        } else if (child.nodeName === 'BR') {
+          if (left === 0 && child.dataset?.filler) return [parent, indexIn(parent, child)];
+        } else {
+          const hit = walk(child);
+          if (hit) return hit;
+        }
+      }
+    }
+    return null;
+  };
+  const hit = walk(root);
+  if (hit) return hit;
+  const tail = root.lastChild;
+  if (tail?.nodeType === Node.TEXT_NODE && !tail.parentElement?.closest('.syntax-mark')) return [tail, tail.data.length];
+  return [root, root.childNodes.length];
+}
+
 function point(node, offset) {
   if (!node || !editor.contains(node)) return null;
   let el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
@@ -344,7 +459,20 @@ function point(node, offset) {
     if (node === editor) return offset === 0 ? 0 : text().length;
     return null;
   }
-  if (el.closest('.block-preview')) return null;
+  if (el.closest('.block-preview')) {
+    // 只有活动单元格的 `.cell-editor` 是可编辑 run；其余预览内容仍不参与光标映射。
+    const cellRun = el.closest('.cell-editor');
+    if (!cellRun) return null;
+    const ctx = cellContextFromNode(cellRun);
+    if (!ctx) return null;
+    const index = blocks.findIndex((b) => b.id === block.dataset.id);
+    if (index < 0) return null;
+    const prior = [...editor.children].slice(0, index).reduce((n, b) => n + blockLength(b) + 1, 0);
+    const visible = visibleBefore(cellRun, node, offset);
+    if (visible === null) return null;
+    const map = inlineMapForRun(cellRun, ctx.start, ctx.block.raw);
+    return prior + map.toSource(visible, markerSide(node, offset, cellRun));
+  }
   const index = blocks.findIndex((b) => b.id === block.dataset.id);
   if (index < 0) return null;
   // Markers are not text: a caret that lands on one (or in the padding before the content) is
@@ -425,6 +553,17 @@ function locate(position) {
 function domPoint(pos) {
   const { block, offset } = locate(pos);
   const el = [...editor.children].find((n) => n.dataset.id === block.id);
+  // 表格编辑格：偏移先扣掉格内容起点，再走与普通 run 相同的文本/标记区间规则。
+  if (block.type === 'table') {
+    const run = el.querySelector('.cell-editor');
+    if (run) {
+      const ctx = cellContextFromNode(run);
+      if (ctx && ctx.block.id === block.id) {
+        const rel = Math.max(0, Math.min(offset - ctx.start, ctx.end - ctx.start));
+        return domRunPoint(run, rel);
+      }
+    }
+  }
   const bounds = contentNode(block);
   // `.block-content` is the editable run that follows the block marker; keep its wrapper, or the
   // range would swallow the marker's earlier sibling text nodes.
@@ -479,7 +618,8 @@ function domPoint(pos) {
 // 光标停进去会被浏览器丢掉——所以任何把光标放进富块的路径（方向键、查找、撤销、渲染后恢复）
 // 都要先打开原文态；光标离开富块则必须关掉原文态，否则预览回不来。
 function syncSourceEdit(block) {
-  const next = block && needsPreview(block) ? block.id : null;
+  const tableWysiwyg = block && block.type === 'table' && Boolean(blockElement(block.id)?.querySelector('.table-wysiwyg'));
+  const next = block && needsPreview(block) && !tableWysiwyg ? block.id : null;
   if (next === sourceEditId) return;
   sourceEditId = next;
   if (next) ensureSourceFiller(blockElement(next), block);
@@ -509,10 +649,14 @@ function enterSourceEdit(id, offset = 0) {
 // 退出原文态：原文重新隐藏，光标不能留在里面——挪到最近的纯文本块边界（上一块末尾 / 下一块开头）。
 function exitSourceEdit({ focus = true } = {}) {
   if (!sourceEditId) return;
+  const leavingId = sourceEditId;
   const index = blocks.findIndex((b) => b.id === sourceEditId);
   sourceEditId = null;
   richSelect = null;
+  activeId = null;
   updateActive();
+  // 离开手打/原文态后，合法表格要切回 WYSIWYG 网格；畸形表则由 decorate 继续回退双态。
+  if (blocks.find((b) => b.id === leavingId)?.type === 'table') refreshTableBlock(leavingId);
   if (index < 0) return;
   for (let i = index - 1; i >= 0; i -= 1) {
     if (needsPreview(blocks[i])) continue;
@@ -526,19 +670,76 @@ function exitSourceEdit({ focus = true } = {}) {
     return;
   }
   // 全文只有富块：没有可落脚的纯文本边界，只能放掉焦点（否则光标停在隐藏原文里）。
-  activeId = null;
-  updateActive();
   if (focus) editor.blur();
 }
-function restore(sel, { focus = true } = {}) {
+// 切换/刷新表格块的编辑格 DOM（不重建整篇文档，不打断其他块）。
+function refreshTableBlock(blockId) {
+  const node = blockElement(blockId);
+  const block = blocks.find((candidate) => candidate.id === blockId);
+  if (!node || !block) return;
+  suppressBlur += 1;
+  try { node.innerHTML = block.raw ? decorate(block) : '<span class="block-content"><br></span>'; }
+  finally { suppressBlur -= 1; }
+  node._key = blockKey(block);
+  node._stale = block.type === 'code' && block.id === activeId;
+  enhanceImages(node);
+}
+// 编辑格由模型选区派生：光标进入合法表格块就同步到所在格，离开表格/进入其他块就退出。
+// DOM 必须跟着 editingCell 刷新，否则会出现「光标在格 A、可编辑宿主在格 B」的双轨状态。
+function syncTableEditingCell(position, request = null, auto = false) {
+  let want = null;
+  if (!sourceMode && position != null) {
+    const loc = locate(position);
+    const block = loc.block;
+    const node = blockElement(block.id);
+    if (block.type === 'table' && node && node.querySelector('.table-preview') && !node.querySelector('.block-source')) {
+      const hit = tableCellAt(block, loc.offset);
+      if (hit && request && request.blockId === block.id) {
+        // 显式进入：点击单元格或 Enter/Tab 栅格导航。
+        want = { blockId: block.id, row: request.row, col: request.col };
+      } else if (hit && editingCell && editingCell.blockId === block.id) {
+        // 已有编辑格跟随光标在其内容内移动。
+        want = { blockId: block.id, row: hit.row, col: hit.col };
+      } else if (hit && auto) {
+        // restore 的非点击路径（查找跳转、源码视图往返、撤销/恢复）落到合法 WYSIWYG 表格时
+        // 自动进最近单元格，不能把合法表退回源码双态。手打合并进表格的那一步由 restore
+        // 传入 auto=false 挡住，保持源码双态继续输入。
+        want = { blockId: block.id, row: hit.row, col: hit.col };
+      }
+    }
+  }
+  const same = (!want && !editingCell)
+    || (want && editingCell && editingCell.blockId === want.blockId && editingCell.row === want.row && editingCell.col === want.col);
+  if (same) return;
+  const oldId = editingCell?.blockId;
+  editingCell = want;
+  const ids = new Set([oldId, want?.blockId].filter(Boolean));
+  ids.forEach((id) => refreshTableBlock(id));
+}
+// `reveal` pins the block the caret was just placed in: its marker stays visible for that
+// render only, so Backspace shows `## ` exactly as Typora does instead of deleting hidden text.
+function restore(sel, { focus = true, cell = null } = {}) {
   if (!sel) return;
   if (sourceMode) {
     if (focus) source.focus();
     source.setSelectionRange(sel.a, sel.f);
     return;
   }
+  const previousActive = activeId;
   const landed = locate(sel.f).block;
   activeId = landed.id;
+  // 手打表格换行后把新行并回同一表格块时，旧的活动块已被 parseBlocks 合并/删除；这一步
+  // 不能自动吸进单元格，否则管道会被当格内容转义。其余 restore 路径允许按落点自动进格。
+  const prevAlive = !previousActive || previousActive === activeId || blocks.some((b) => b.id === previousActive);
+  syncTableEditingCell(sel.f, cell, !cell && prevAlive);
+  if (previousActive && previousActive !== activeId) {
+    const prev = blocks.find((b) => b.id === previousActive);
+    // 离开手打中的表格块时重建它，恢复普通 WYSIWYG 网格。
+    if (prev?.type === 'table') refreshTableBlock(previousActive);
+  }
+  // 表格块被激活但没有显式编辑格（如刚手打成型或键盘落入）时，切到含 .block-source 的回退
+  // 模板再进原文态，保证光标有可见宿主；点击单元格的编辑格不受影响。
+  if (landed.type === 'table' && !editingCell && blockElement(activeId)?.querySelector('.table-wysiwyg')) refreshTableBlock(activeId);
   syncSourceEdit(landed);
   updateActive();
   if (focus) editor.focus({ preventScroll: true });
@@ -627,7 +828,58 @@ function marker(block) {
 // Footnote numbering is document-wide, so a block whose own text did not change can still
 // need a new number; the reference order is part of the render key. The marker flavour is too:
 // a definition gains its number when some other block first references it.
-function blockKey(block) { return block.type + ':' + block.raw + ':' + doc.order.join(' ') + ':' + (blockPrefix(block) || ''); }
+function blockKey(block) {
+  // 当前编辑格属于表格块的渲染状态：切换格必须重建该块，否则可编辑宿主会留在旧格。
+  const cell = block.type === 'table' && editingCell && editingCell.blockId === block.id
+    ? `:cell:${editingCell.row}:${editingCell.col}` : '';
+  return block.type + ':' + block.raw + ':' + doc.order.join(' ') + ':' + (blockPrefix(block) || '') + cell;
+}
+function renderedTableRows(tableEl) {
+  const rows = [];
+  for (const child of tableEl.children) {
+    if (child.tagName === 'TR') rows.push(child);
+    else if (child.tagName === 'THEAD' || child.tagName === 'TBODY' || child.tagName === 'TFOOT') {
+      rows.push(...[...child.children].filter((node) => node.tagName === 'TR'));
+    }
+  }
+  return rows;
+}
+// 合法表格的 WYSIWYG 渲染：整表仍走 markdown-it（保留非编辑格的 KaTeX、脚注、链接与
+// 对齐），只把当前编辑格替换成一个 contenteditable 的行内 run。解析或渲染对不上时返回
+// null，由 decorate 回退到旧的源码/预览双态——绝不展示一个无法映射光标的中间态。
+function tablePreviewHTML(block) {
+  const table = parseTable(block.raw);
+  if (!table) return null;
+  const preview = previewMarkdown(block.raw, 'table', { doc });
+  if (!/<table[\s>]/i.test(preview || '')) return null;
+  const template = document.createElement('template');
+  template.innerHTML = preview;
+  const tableEl = template.content.querySelector('table');
+  if (!tableEl) return null;
+  // 当前活动表格块但光标在结构位置（手打表格时的分隔行/块尾）：退回旧源码双态继续打原文。
+  if (block.id === activeId && !(editingCell && editingCell.blockId === block.id)) return null;
+  tableEl.classList.add('table-wysiwyg');
+  if (editingCell && editingCell.blockId === block.id) {
+    const { row, col } = editingCell;
+    const cellData = table.rows[row]?.[col];
+    const tr = renderedTableRows(tableEl)[row];
+    const host = tr?.children[col];
+    // 撤销/重做可能让旧编辑格（如追加的行）瞬间不存在：先渲染无编辑格的完整网格，
+    // 随后 restore 的 syncTableEditingCell 会按恢复后的模型选区重新落格；绝不因此把
+    // 合法表误判为失败而掉回源码双态。
+    if (cellData && host) {
+      const editor = document.createElement('span');
+      editor.className = 'cell-editor is-editing';
+      editor.setAttribute('contenteditable', 'true');
+      editor.dataset.row = String(row);
+      editor.dataset.col = String(col);
+      editor.dataset.start = String(cellData.start);
+      editor.innerHTML = renderInline(cellData.text, doc) || '<br data-filler="1">';
+      host.replaceChildren(editor);
+    }
+  }
+  return template.innerHTML;
+}
 
 function footnoteDefParts(block) {
   const m = FN_DEF_PREFIX_RE.exec(block.raw) || ['', '', block.raw];
@@ -643,6 +895,11 @@ function footnoteBack(number) {
 }
 function decorate(block) {
   const raw = block.raw;
+  if (block.type === 'table') {
+    // WYSIWYG 表格优先；解析或渲染校验失败才落到下面的双态回退。
+    const preview = tablePreviewHTML(block);
+    if (preview !== null) return `<div class="block-preview task-body table-preview" contenteditable="false">${preview}</div>`;
+  }
   if (needsPreview(block) && !isBlockMarker(block)) {
     let previewRaw = raw, checkbox = '', back = '', head = '';
     if (block.type === 'list') {
@@ -723,7 +980,7 @@ const notifyRender = () => {
     }
   }
 };
-function render(sel = null) {
+function render(sel = null, options = {}) {
   renderDirty = true;
   doc = buildDocContext(blocks);
   // 原文态跟着文档走：块被撤销 / 重排掉之后原文态必须收掉，否则类名会挂在一个不存在的 id 上。
@@ -737,7 +994,9 @@ function render(sel = null) {
     kept.add(node);
     const key = blockKey(block);
     if (node._key !== key) {
-      node.innerHTML = block.raw ? decorate(block) : '<span class="block-content"><br></span>';
+      suppressBlur += 1;
+      try { node.innerHTML = block.raw ? decorate(block) : '<span class="block-content"><br></span>'; }
+      finally { suppressBlur -= 1; }
       node._key = key;
     }
     node.className = `block ${TYPE_CLASS[block.type] || block.type}${needsPreview(block) ? ' rich-block' : ''}${block.id === activeId ? ' active' : ''}${block.id === sourceEditId ? ' source-editing' : ''}`;
@@ -755,7 +1014,7 @@ function render(sel = null) {
   [...editor.children].forEach((n) => { if (!kept.has(n)) n.remove(); });
   enhanceImages();
   updateUI();
-  if (sel) restore(sel);
+  if (sel) restore(sel, { cell: options.cell || null });
   syncProposalDecorations();
   // 渲染层订阅者（条目 18）：render 是文档视图的唯一重建点，文档变更经此广播；
   // 选区变更由 selectionchange 单独通知，避免每次渲染都重复推送同一选区。
@@ -1320,7 +1579,7 @@ function syncProposalDecorations() {
     layer.appendChild(marker);
   }
 }
-function apply(value, sel, kind = 'command', addHistory = true) {
+function apply(value, sel, kind = 'command', addHistory = true, options = {}) {
   const switched = kind === 'open' || kind === 'native' || kind === 'new';
   let restoredScroll = 0;
   if (switched) {
@@ -1343,9 +1602,9 @@ function apply(value, sel, kind = 'command', addHistory = true) {
   currentText = text();
   // 内容变化后标记分析结果过期；切换文档时已在 resetAIContext 中清空。
   if (!switched) markAIDocumentChanged(currentText);
-  if (sourceMode) { source.value = currentText; resizeSource(); updateUI(); if (sel) restore(sel); }
+  if (sourceMode) { source.value = currentText; resizeSource(); updateUI(); if (sel) restore(sel, options); }
   else {
-    render(sel);
+    render(sel, options);
     if (switched) requestAnimationFrame(() => {
       // 恢复滚动位置必须瞬时完成：桌面端 .paper-scroll 是 scroll-behavior:smooth，
       // 直接赋值会变成一段动画——新文档先停在顶部再滚下去，恢复到哪儿还取决于读取
@@ -1359,9 +1618,9 @@ function apply(value, sel, kind = 'command', addHistory = true) {
   }
   persist();
 }
-function replace(start, end, value, cursor = start + value.length, kind = 'command') {
+function replace(start, end, value, cursor = start + value.length, kind = 'command', options = {}) {
   const old = text();
-  apply(old.slice(0, start) + value + old.slice(end), { a: cursor, f: cursor }, kind, true);
+  apply(old.slice(0, start) + value + old.slice(end), { a: cursor, f: cursor }, kind, true, options);
 }
 function range() {
   const sel = selection() || beforeSelection || { a: text().length, f: text().length };
@@ -1495,7 +1754,7 @@ function clampToInlineMarkers(sel) {
   const clampSide = (position, isEnd) => {
     const p = locate(position);
     const el = blockElement(p.block.id);
-    if (!el || el.classList.contains('rich-block')) return position;
+    if (!el || (el.classList.contains('rich-block') && !el.querySelector('.cell-editor'))) return position;
     const blockStart = position - p.offset;
     const selectionLowInBlock = low - blockStart;
     const ranges = inlineMarkerRanges(el);
@@ -1553,7 +1812,7 @@ function format(command) {
     const snippet = lead + snippets[command] + '\n\n';
     const cursor = s.start + lead.length + (command === 'math' ? 3 : 0);
     apply(value.slice(0, s.start) + snippet + value.slice(s.end), { a: cursor, f: cursor });
-    toast('已插入' + ({table:'表格',hr:'分割线',math:'公式',html:'HTML'})[command] + '，离开当前块查看预览');
+    toast(command === 'table' ? '已插入表格，点击单元格直接编辑，Tab 切换单元格' : '已插入' + ({hr:'分割线',math:'公式',html:'HTML'})[command] + '，离开当前块查看预览');
     return;
   }
   if (command === 'link') {
@@ -1593,6 +1852,56 @@ function format(command) {
   const body = value.slice(start, end).split('\n').map((line) => prefix + line.replace(/^ {0,3}(?:#{1,6}\s+|> ?|[-+*]\s+(?:\[[ xX]\]\s+)?|\d+[.)]\s+)/, '')).join('\n');
   apply(value.slice(0, start) + body + value.slice(end), { a: start + body.length, f: start + body.length });
 }
+// 表格 Enter：不向格内写换行。已有下一行就进入同列下一格；已是末行则在下方补一个等列
+// 空行并进入该格；表头且还没有数据行时补第一条数据行。全程一次模型 replace/历史步。
+function enterTableAt(block, row, col, soft = false) {
+  if (soft) return;
+  const table = parseTable(block.raw);
+  if (!table) return;
+  const index = blocks.indexOf(block);
+  if (index < 0) return;
+  const blockStart = blockSourceStart(index);
+  if (row + 1 < table.rows.length) {
+    const target = table.rows[row + 1]?.[col];
+    if (!target) return;
+    const pos = blockStart + target.end;
+    restore({ a: pos, f: pos }, { cell: { blockId: block.id, row: row + 1, col } });
+    return;
+  }
+  const inserted = insertTableRow(block.raw, row);
+  if (!inserted) return;
+  const cell = parseTable(inserted.raw)?.rows?.[inserted.row]?.[col];
+  if (!cell) return;
+  replace(blockStart, blockStart + block.raw.length, inserted.raw, blockStart + cell.end, 'command', { cell: { blockId: block.id, row: inserted.row, col } });
+}
+// 表格 Tab/Shift+Tab：按「表头行 → 数据行」的栅格顺序移动，永远跳过分隔行；最后一格
+// 再前进时补新行并落到新行第一格；首格后退无动作。源偏移全部来自 parseTable。
+function moveTableCellAt(block, row, col, direction) {
+  const table = parseTable(block.raw);
+  if (!table) return;
+  const index = blocks.indexOf(block);
+  if (index < 0) return;
+  const blockStart = blockSourceStart(index);
+  const columns = table.rows[0]?.length || 0;
+  if (!columns) return;
+  const linear = row * columns + col + direction;
+  if (linear < 0) return;
+  if (linear >= table.rows.length * columns) {
+    if (direction < 0) return;
+    const inserted = insertTableRow(block.raw, table.rows.length - 1);
+    if (!inserted) return;
+    const cell = parseTable(inserted.raw)?.rows?.[inserted.row]?.[0];
+    if (!cell) return;
+    replace(blockStart, blockStart + block.raw.length, inserted.raw, blockStart + cell.end, 'command', { cell: { blockId: block.id, row: inserted.row, col: 0 } });
+    return;
+  }
+  const targetRow = Math.floor(linear / columns);
+  const targetCol = linear % columns;
+  const target = table.rows[targetRow]?.[targetCol];
+  if (!target) return;
+  const pos = blockStart + target.end;
+  restore({ a: pos, f: pos }, { cell: { blockId: block.id, row: targetRow, col: targetCol } });
+}
 function enter(soft = false) {
   const s = range();
   const { block, offset, index } = locate(s.start);
@@ -1631,20 +1940,19 @@ function enter(soft = false) {
   const headerLike = /^\s*\|.*\|\s*$/.test(line) && (line.match(/(?<!\\)\|/g) || []).length >= 3;
   if (block.type === 'paragraph' && headerLike) { replace(s.start, s.end, '\n'); return; }
   if (block.type === 'table') {
-    // 表格里回车的两种意图：
-    // - 表头 + 分隔行刚齐、还没有数据行 → 用户正在逐行手打，回车只换行。插占位行会和他
-    //   手打的整行 `| a | b |` 叠成 `|  |  || a | b |`（手打表格变成管道符汤）。
-    // - 已经有数据行 → 延续旧约定，补一个等列空行，光标可以直接填格子。
-    // 块内行数只能从块自己的 raw 数：`locate()` 给的块没有全文 start/end 字段，
-    // `value.slice(undefined, undefined)` 会返回整篇全文——文档里只要有别的段落，
-    // 行数就恒 > 2，手打表格立刻退回插占位行（管道符汤）。
-    const lines = block.raw.split('\n');
-    if (lines.length > 2) {
-      const cells = line.trim().replace(/^\||\|$/g, '').split(/(?<!\\)\|/).length;
-      replace(s.start, s.end, '\n| ' + Array(Math.max(1, cells)).fill(' ').join(' | ') + ' |');
+    // 合法表在 WYSIWYG 视图里回车按行下移/末行补行，不向 raw 插 `\n`。
+    const blockEl = blockElement(block.id);
+    if (blockEl && blockEl.querySelector('.cell-editor')) {
+      const table = parseTable(block.raw);
+      const hit = table && tableCellAt(block, offset);
+      if (hit) enterTableAt(block, hit.row, hit.col, soft);
       return;
     }
-    replace(s.start, s.end, '\n');
+    // 回退源码双态：只有合法表在块尾才允许续行（手打表头+分隔行后继续写数据行），
+    // 其余位置（畸形表、表头/分隔行中间）一律无动作，绝不插入畸形行或拆断表格。
+    if (s.start === s.end && offset === block.raw.length && parseTable(block.raw)) {
+      replace(s.start, s.end, '\n');
+    }
     return;
   }
   const task = line.match(/^(\s*(?:[-+*]|\d+[.)])\s+)\[[ xX]\]\s(.*)$/);
@@ -1694,6 +2002,52 @@ function caretOnBlockContainer() {
   const node = domSel.anchorNode;
   return Boolean(node && node.nodeType === Node.ELEMENT_NODE && node.classList.contains('block') && editor.contains(node));
 }
+// 单元格内删除：边界处无动作（不合并块、不删管道/分隔行）；普通退格/删除沿可见字符走，
+// 并沿用行内标记的成对解包与完整码点宽度规则。
+function deleteInCell(direction, s, ctx) {
+  const { block, blockStart, start: cellStart, end: cellEnd } = ctx;
+  if (s.start !== s.end) {
+    const from = Math.max(s.start, blockStart + cellStart);
+    const to = Math.min(s.end, blockStart + cellEnd);
+    if (from < to) replace(from, to, '', undefined, 'typing');
+    return;
+  }
+  const p = locate(s.start);
+  const offset = Math.max(cellStart, Math.min(p.offset, cellEnd));
+  const raw = block.raw;
+  const ranges = inlineMarkerRanges(blockElement(block.id));
+  if (direction < 0) {
+    if (offset <= cellStart) return;
+    const unwrap = pairForBackward(ranges, offset);
+    if (unwrap && unwrap.open.at >= cellStart && unwrap.close.end <= cellEnd) {
+      const body = raw.slice(unwrap.open.end, unwrap.close.at);
+      const from = blockStart + unwrap.open.at;
+      replace(from, blockStart + unwrap.close.end, body, from + body.length, 'typing');
+      return;
+    }
+    let at = offset - 1;
+    while (at >= cellStart && ranges.some((range) => at >= range.at && at < range.end)) at -= 1;
+    if (at < cellStart) return;
+    const prev = raw.codePointAt(at - 1);
+    const width = prev !== undefined && prev > 0xffff ? 2 : 1;
+    replace(blockStart + at - (width - 1), blockStart + at + 1, '', undefined, 'typing');
+    return;
+  }
+  if (offset >= cellEnd) return;
+  const pair = pairForForward(ranges, offset);
+  if (pair && pair.open.at >= cellStart && pair.close.end <= cellEnd) {
+    const body = raw.slice(pair.open.end, pair.close.at);
+    const from = blockStart + pair.open.at;
+    replace(from, blockStart + pair.close.end, body, from + body.length, 'typing');
+    return;
+  }
+  let at = offset;
+  while (at < cellEnd && ranges.some((range) => at >= range.at && at < range.end)) at += 1;
+  if (at >= cellEnd) return;
+  const cp = raw.codePointAt(at);
+  const width = cp > 0xffff ? 2 : 1;
+  replace(blockStart + at, blockStart + at + width, '', undefined, 'typing');
+}
 editor.addEventListener('beforeinput', (event) => {
   beforeSelection = selection();
   if (composing || event.isComposing) return;
@@ -1704,6 +2058,33 @@ editor.addEventListener('beforeinput', (event) => {
     ? n.classList?.contains('syntax-mark')
     : n.parentElement?.classList?.contains('syntax-mark')));
   const domSel = window.getSelection();
+  const cellCtx = cellContextFromNode(domSel?.anchorNode) || cellContextFromNode(domSel?.focusNode);
+  if (cellCtx) {
+    // 活动单元格是唯一可编辑宿主：所有输入先走模型，边界/结构键单独守卫，绝不让浏览器
+    // 在 contenteditable 里原生合并单元格、写换行或删除管道。
+    const type = event.inputType;
+    if (type === 'insertParagraph') { event.preventDefault(); enterTableAt(cellCtx.block, cellCtx.row, cellCtx.col, false); return; }
+    if (type === 'insertLineBreak') { event.preventDefault(); return; }
+    if (type === 'historyUndo' || type === 'historyRedo') { event.preventDefault(); undo(type === 'historyRedo'); return; }
+    if (type === 'insertText' || type === 'insertReplacementText') {
+      event.preventDefault();
+      const data = escapeTableCellText(event.data || event.dataTransfer?.getData?.('text/plain') || '');
+      if (!data) return;
+      const from = Math.max(s.start, cellCtx.blockStart + cellCtx.start);
+      const to = Math.min(s.end, cellCtx.blockStart + cellCtx.end);
+      if (from > to) return;
+      replace(from, to, data, undefined, 'typing');
+      return;
+    }
+    if (type === 'deleteContentBackward' || type.startsWith('delete') && type.endsWith('Backward')) {
+      event.preventDefault(); deleteInCell(-1, s, cellCtx); return;
+    }
+    if (type === 'deleteContentForward' || type === 'deleteByCut' || type.startsWith('delete') && type.endsWith('Forward')) {
+      event.preventDefault(); deleteInCell(1, s, cellCtx); return;
+    }
+    // 单元格内不接受浏览器原生变更（拖拽/粘贴/剪贴等由事件监听或模型接管），未列出的输入类型也拦住。
+    event.preventDefault(); return;
+  }
   const shellCaret = Boolean(domSel && s.start === s.end && (inShell(domSel.anchorNode) || inShell(domSel.focusNode)));
   // 点击壳内 + End/方向键/拖选会留下「一端（或两端）在壳内」的残余 DOM 选区，point() 把壳内端
   // 吸附后模型选区变成奇怪区间（整对标记、半个字符）。统一折叠到壳外端的吸附位置，走塌陷分支。
@@ -1842,7 +2223,14 @@ editor.addEventListener('paste', (event) => {
   const images = pickClipboardImages(event.clipboardData);
   if (images.length) { insertImages(images); return; }
   const s = range();
-  replace(s.start, s.end, event.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n'));
+  const domSel = window.getSelection();
+  const cellCtx = cellContextFromNode(domSel?.anchorNode) || cellContextFromNode(domSel?.focusNode);
+  const rawText = event.clipboardData.getData('text/plain').replace(/\r\n?/g, '\n');
+  const value = cellCtx ? escapeTableCellText(rawText) : rawText;
+  const from = cellCtx ? Math.max(s.start, cellCtx.blockStart + cellCtx.start) : s.start;
+  const to = cellCtx ? Math.min(s.end, cellCtx.blockStart + cellCtx.end) : s.end;
+  if (cellCtx && from > to) return;
+  replace(from, to, value);
 });
 editor.addEventListener('cut', (event) => {
   const s = range();
@@ -1900,6 +2288,9 @@ async function insertImages(files) {
   if (!files.length) return;
   const at = range();
   if (!at) { toast('请先把光标放进编辑器，再插入图片'); return; }
+  // 在进入异步落盘/读文件前捕获表格单元格上下文：期间选区可能被 contentEditable=false 收起。
+  const domSel = window.getSelection();
+  const imageCellCtx = cellContextFromNode(domSel?.anchorNode) || cellContextFromNode(domSel?.focusNode);
   imageBusy = true;
   const previousEditable = editor.contentEditable;
   const previousReadonly = source.readOnly;
@@ -1932,7 +2323,14 @@ async function insertImages(files) {
       // 当前段落也会一直停在源码视图（.block-preview 被 display:none）。
       editor.contentEditable = previousEditable;
       source.readOnly = previousReadonly;
-      replace(at.start, at.end, refs.join('\n\n'));
+      // 图片落进表格单元格时不能插入 \n\n（会撑断表格行），引用之间用空格。
+      if (imageCellCtx) {
+        const from = Math.max(at.start, imageCellCtx.blockStart + imageCellCtx.start);
+        const to = Math.min(at.end, imageCellCtx.blockStart + imageCellCtx.end);
+        if (from <= to) replace(from, to, refs.join(' '));
+      } else {
+        replace(at.start, at.end, refs.join('\n\n'));
+      }
       toast(refs.length > 1 ? `已插入 ${refs.length} 张图片` : desktop ? `已插入图片 ${singleName}` : '已插入内嵌图片');
     }
     if (failures.length) toast(failures[0] + (failures.length > 1 ? `（另有 ${failures.length - 1} 项失败）` : ''));
@@ -1941,11 +2339,13 @@ async function insertImages(files) {
 function indentSelection(outdent = false) {
     const s = range(), value = text(), p = locate(s.start);
     if (p.block.type === 'table') {
-      const direction = outdent ? -1 : 1;
-      let at = direction > 0 ? value.indexOf('|', s.end + 1) : value.lastIndexOf('|', s.start - 2);
-      while (at >= 0 && value[at - 1] === '\\') at = direction > 0 ? value.indexOf('|', at + 1) : value.lastIndexOf('|', at - 1);
-      const blockStart = s.start - p.offset;
-      if (at >= blockStart && at < blockStart + p.block.raw.length) restore({ a: at + 1, f: at + 1 });
+      // 只走结构化栅格导航；回退源码的畸形表不做任何移动，绝不扫裸 `|` 落到分隔行。
+      const table = parseTable(p.block.raw);
+      const blockEl = blockElement(p.block.id);
+      if (table && blockEl && blockEl.querySelector('.cell-editor')) {
+        const hit = tableCellAt(p.block, p.offset);
+        if (hit) moveTableCellAt(p.block, hit.row, hit.col, outdent ? -1 : 1);
+      }
       return;
     }
     const start = value.lastIndexOf('\n', s.start - 1) + 1;
@@ -1976,12 +2376,32 @@ editor.addEventListener('keydown', (event) => {
     // marker block would keep its `# ` and survive a typed replacement.
     const first = editor.firstElementChild;
     const last = editor.lastElementChild;
-    if (first && last) {
+    const selectAll = () => {
       const range = document.createRange();
       range.selectNodeContents(editor);
-      const s = window.getSelection();
-      s.removeAllRanges();
-      s.addRange(range);
+      const sel = window.getSelection();
+      sel.removeAllRanges();
+      sel.addRange(range);
+    };
+    if (first && last) {
+      const refill = () => requestAnimationFrame(() => {
+        const sel = window.getSelection();
+        if (editor.contains(document.activeElement) && (!sel || sel.isCollapsed)) selectAll();
+      });
+      selectAll();
+      // 活动单元格是嵌套 contenteditable：Chromium 会在真实 Ctrl+A 的默认动作末尾（含修饰键
+      // 抬起时）把跨只读表格网格的整篇选区重新收成空选区。只跟着本次 Ctrl+A 的按键抬起补选，
+      // 修饰键松开即撤听，避免后续键入的 keyup 再把选区拉回整篇。
+      refill();
+      const onKeyUp = (event) => {
+        if (event.key.toLowerCase() === 'a' || event.key === 'Control' || event.key === 'Meta') refill();
+        if (event.key !== 'a' && event.key !== 'A') {
+          window.removeEventListener('keyup', onKeyUp, true);
+          clearTimeout(timer);
+        }
+      };
+      const timer = setTimeout(() => window.removeEventListener('keyup', onKeyUp, true), 500);
+      window.addEventListener('keyup', onKeyUp, true);
     }
     return;
   }
@@ -1992,7 +2412,45 @@ editor.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && sourceEditId) { event.preventDefault(); exitSourceEdit(); return; }
   if (event.key === 'F2' && activeId && !sourceEditId) {
     const block = blocks.find((b) => b.id === activeId);
-    if (block && needsPreview(block)) { event.preventDefault(); enterSourceEdit(block.id); return; }
+    if (block && needsPreview(block) && !blockElement(block.id)?.querySelector('.table-wysiwyg')) { event.preventDefault(); enterSourceEdit(block.id); return; }
+  }
+  // WYSIWYG 表格的只读网格是 contenteditable=false：跨它全选（Ctrl+A）后浏览器不会派发
+  // beforeinput，退格/直接键入会被静默吞掉。选区端点只要落在不可编辑的预览节点上，就在
+  // 这里按模型区间直接删除/替换，不让整个文档清空失效。
+  if (event.key === 'Backspace' || event.key === 'Delete' || (event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey)) {
+    const domSel = window.getSelection();
+    const editableEndpoint = (node) => {
+      if (!node) return false;
+      const el = node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement;
+      if (!el || !editor.contains(el)) return false;
+      if (el.closest('.cell-editor, .block-source, .block-content')) return true;
+      const body = el.closest('.task-body');
+      return Boolean(body && !body.classList.contains('block-preview'));
+    };
+    let fallback = null;
+    const priorWide = preserveCollapsedSelection || beforeSelection;
+    if (!(event.key === 'Backspace' || event.key === 'Delete' || event.key.length === 1)) preserveCollapsedSelection = null;
+    if (domSel && domSel.rangeCount && !domSel.isCollapsed && (!editableEndpoint(domSel.anchorNode) || !editableEndpoint(domSel.focusNode))) {
+      const s = range();
+      if (s.start !== s.end) fallback = { start: s.start, end: s.end };
+    } else if ((!domSel || !domSel.rangeCount || domSel.isCollapsed) && editor.contains(document.activeElement)
+      && priorWide && priorWide.a !== priorWide.f) {
+      // Chromium 在真实按键的 keydown 之前就把跨不可编辑网格的选区收成空选区；用最近一次
+      // 仍有效的模型选区（preserveCollapsedSelection / beforeSelection）恢复这次删除/替换的区间。
+      fallback = { start: Math.min(priorWide.a, priorWide.f), end: Math.max(priorWide.a, priorWide.f) };
+    }
+    if (fallback) {
+      const value = event.key === 'Backspace' || event.key === 'Delete' ? ''
+        : event.key === 'Enter' ? '\n'
+        : event.key.length === 1 ? event.key : null;
+      if (value !== null) {
+        event.preventDefault();
+        preserveCollapsedSelection = null;
+        replace(fallback.start, fallback.end, value, undefined, 'typing');
+        return;
+      }
+    }
+    preserveCollapsedSelection = null;
   }
   if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
     const s = range(); const p = locate(s.f);
@@ -2066,7 +2524,9 @@ function syncEditorSelection() {
   // 失焦后 Chromium 仍会把选区留在已失焦的 contenteditable 里，并再次派发
   // selectionchange。不拦住的话，blur 刚清掉的高亮会立刻长回来，段落会一直停在
   // 源码视图（.block-preview 被 display:none），图片、表格等渲染结果都看不到。
-  if (composing || document.activeElement !== editor) return;
+  // 表格单元格是 #editor 内的嵌套编辑宿主，activeElement 可以是 .cell-editor，因此按
+  // 「焦点是否仍在编辑器子树内」判断，而不是只认 #editor 本身。
+  if (composing || !editor.contains(document.activeElement)) return;
   // Chromium 把点击/方向键后的光标留在原子壳的文本节点里，在那里输入会被浏览器直接
   // 吞掉（实测不发 beforeinput/input，任何拦截都来不及）。塌陷光标一落进壳内就立刻
   // 吸附到最近的可见边界——拖选（非塌陷）不在此列，交给 shellRemnant 在输入时收敛。
@@ -2099,6 +2559,12 @@ function syncEditorSelection() {
     pendingLineEdge = null;
     if (snapLineEdge(edge)) return;
   }
+  if (s.a !== s.f) preserveCollapsedSelection = null;
+  else if (beforeSelection && beforeSelection.a !== beforeSelection.f && !pointerSelecting) {
+    const node = window.getSelection()?.anchorNode;
+    const el = node?.nodeType === Node.ELEMENT_NODE ? node : node?.parentElement;
+    if (el?.closest('.cell-editor')) preserveCollapsedSelection = beforeSelection;
+  }
   beforeSelection = s;
   if (richSelect) {
     // 单击选中的富块仍然没有光标：只要光标没动，就不许光标块夺走高亮（松手时的那次同步）。
@@ -2115,8 +2581,11 @@ function syncEditorSelection() {
   }
   const target = locate(s.f).block;
   activeId = target.id;
+  // 非塌陷选区（如 Ctrl+A / 拖选跨格）不是一个格内光标，不能据此切换/清掉编辑格：
+  // refreshTableBlock 会重建 DOM 把选区打散。等真正落到某个塌陷位置再同步。
+  if (s.a === s.f) syncTableEditingCell(s.f);
   // 光标进富块必须先开原文态（否则光标停在隐藏的 `.block-source` 里会被浏览器丢掉）；
-  // 光标离开富块则关掉原文态，预览回来（D1）。
+  // 光标离开富块则关掉原文态，预览回来（D1）。有效表格的 WYSIWYG 网格由编辑格承载光标。
   syncSourceEdit(target);
   updateActive();
   // 渲染层订阅者：选区变更单独广播（条目 18），与文档变更（render 内）分开推送。
@@ -2133,8 +2602,7 @@ document.addEventListener('selectionchange', () => {
   syncEditorSelection();
 });
 editor.addEventListener('pointerdown', (event) => {
-  if (event.button === 0 && !composing) pointerSelecting = true;
-  pendingLineEdge = null;
+  if (event.button === 0 && !composing) { pointerSelecting = true; preserveCollapsedSelection = null; pendingLineEdge = null; }
 });
 // 松手（含拖出窗口、被系统取消）后再同步一次，块点亮与壳内端点吸附都放到这一刻。
 const endPointerSelection = () => {
@@ -2144,12 +2612,28 @@ const endPointerSelection = () => {
 };
 window.addEventListener('pointerup', endPointerSelection, true);
 window.addEventListener('pointercancel', endPointerSelection, true);
-editor.addEventListener('blur', () => {
+editor.addEventListener('blur', (event) => {
+  if (suppressBlur > 0) return;
+  // 焦点在编辑器内部从 #editor 转移到嵌套的 .cell-editor 不是离开编辑器。
+  if (event.relatedTarget && editor.contains(event.relatedTarget)) return;
+  // 组合输入中失焦不会再等 compositionend：必须就地收掉组合态与编辑格，否则残留
+  // .cell-editor + composing=true 会把后续输入全部挡掉（未提交的候选随 DOM 重建丢弃）。
+  if (composing) { clearTimeout(compositionTimer); composing = false; }
+  const oldActive = activeId;
+  const oldCell = editingCell?.blockId;
+  const oldSource = sourceEditId;
   // 失焦即退出原文态：光标不在编辑器里，不能把选区留在已隐藏的原文里。
   if (sourceEditId) exitSourceEdit({ focus: false });
   richSelect = null;
-  if (!composing) { activeId = null; updateActive(); }
-});
+  preserveCollapsedSelection = null;
+  activeId = null;
+  editingCell = null;
+  const ids = new Set([oldCell, oldActive, oldSource].filter(Boolean));
+  ids.forEach((id) => {
+    if (blocks.find((b) => b.id === id)?.type === 'table') refreshTableBlock(id);
+  });
+  updateActive();
+}, true); // 捕获阶段：焦点在嵌套 .cell-editor 上时 blur 不冒泡到 #editor
 document.querySelectorAll('[data-command]').forEach((button) => {
   button.addEventListener('pointerdown', (event) => { beforeSelection = selection() || beforeSelection; event.preventDefault(); });
   button.addEventListener('mousedown', (event) => event.preventDefault());
@@ -3188,6 +3672,25 @@ editor.addEventListener('mousedown', (event) => {
   if (composing) return;
   if (event.target.closest('.task-box')) event.preventDefault();
   if (event.target.closest('.ink-image button, .ink-image[data-ink-state="error"]')) event.preventDefault();
+  // 活动单元格内部交给浏览器原生定位光标，point()/domPoint() 负责映射回模型。
+  if (event.target.closest('.cell-editor')) return;
+  const tableCell = event.target.closest('.table-wysiwyg th, .table-wysiwyg td');
+  if (tableCell && !(event.ctrlKey || event.metaKey)) {
+    event.preventDefault();
+    const blockEl = tableCell.closest('.block');
+    const block = blocks.find((b) => b.id === blockEl?.dataset.id);
+    const table = block && parseTable(block.raw);
+    const tableEl = tableCell.closest('.table-wysiwyg');
+    const tr = tableCell.closest('tr');
+    if (!block || !table || !tableEl || !tr) return;
+    const row = renderedTableRows(tableEl).indexOf(tr);
+    const col = tableCell.cellIndex;
+    const cell = table?.rows?.[row]?.[col];
+    if (!cell) return;
+    const start = blockSourceStart(blocks.indexOf(block)) + cell.end;
+    restore({ a: start, f: start }, { cell: { blockId: block.id, row, col } });
+    return;
+  }
   const rich = event.target.closest('.rich-block');
   // 2026-12-19 D1：富块单击保持预览——不再「点一下就切原文」。
   if (!rich || rich.dataset.id === sourceEditId || event.target.closest('.block-source')) return;
@@ -3199,6 +3702,8 @@ editor.addEventListener('mousedown', (event) => {
 // 双击块体 = 显式进原文（D1 第 2 条）。
 editor.addEventListener('dblclick', (event) => {
   if (composing) return;
+  // 有效表格的双击留在单元格编辑/选词，不进入整块原文态。
+  if (event.target.closest('.table-wysiwyg')) return;
   const rich = event.target.closest('.rich-block');
   if (!rich || event.target.closest('.block-source') || interactiveInBlock(event.target)) return;
   event.preventDefault();
@@ -3735,7 +4240,7 @@ if (desktop) {
   setTip($('save'), '保存到原文件（Ctrl+S）；另存为（Ctrl+Shift+S）');
   setTip($('rename'), '另存为新名称', null);
   $('dirty').setAttribute('aria-label', '尚未保存的修改');
-  $('help-body').innerHTML = '<p>Ctrl+N 新建，Ctrl+O 打开，Ctrl+S 保存到原文件，Ctrl+Shift+S 另存为；Ctrl+F 定位查找，Ctrl+H 定位替换，Ctrl+B / I 设置格式，Ctrl+K 插入链接，Ctrl+Z 撤销，Ctrl+Y / Ctrl+Shift+Z 重做；Ctrl+/ 源码视图，F8 进入或退出沉浸写作，F11 全屏，Esc 逐级退出工具栏隐藏与沉浸写作。</p><p>表格与对齐、分割线、多级列表、任务清单、安全 HTML、转义字符与本地 KaTeX 数学排版；代码块支持离线语法高亮，Setext 标题、缩进代码块与裸 URL 可用。脚注 [^标签] 与链接引用 [文字][标签] 可用，定义写在顶层行；点击角标跳到定义。表格、代码块、公式与 HTML 点击保持预览，双击块体或点「编辑原文」按钮进入原文编辑，Esc 或点击块外返回预览；Tab / Shift+Tab 缩进列表或移动表格单元格。Ctrl+点击链接在系统浏览器打开。</p><p class="help-small"><small>截图可直接粘贴或拖入编辑器，一次可粘贴多张，自动保存为文档目录内的图片文件并插入相对路径（png / jpg / gif / webp 等常见格式，单张不超过 5 MB）。「文件 → 插入图片…」可从本地多选图片插入；图片加载完成后右上角可放大查看、替换或删除引用：替换与删除只改 Markdown，不覆盖或删除磁盘文件，删除可一步撤销。灯箱里旋转或翻转后可用「另存为…」导出新的 PNG，不改文档引用。图片 ![说明](相对路径) 显示为占位卡片，保存文档后可读取同目录图片；网络图片（仅 https）点击后加载。「文件」菜单的「导出 HTML」生成离线单文件，内嵌公式与图片（未加载的本地图片在导出时自动读取嵌入）；「导出 PDF」用同一离线管线生成打印版式 PDF，导出中状态栏提示进度，完成后提示完整保存路径。纯离线，无云端上传；恢复草稿不代替保存文件。打开 UTF-8 / UTF-8 BOM 的 .md / .markdown / .txt（不超过 10 MB）；保留原换行方式。GBK 等编码请先转为 UTF-8。支持 Windows 10/11 64 位；真实中文输入法仍需设备验证。非完整 CommonMark。开源组件许可见安装目录 THIRD-PARTY-NOTICES.txt。</small></p>';
+  $('help-body').innerHTML = '<p>Ctrl+N 新建，Ctrl+O 打开，Ctrl+S 保存到原文件，Ctrl+Shift+S 另存为；Ctrl+F 定位查找，Ctrl+H 定位替换，Ctrl+B / I 设置格式，Ctrl+K 插入链接，Ctrl+Z 撤销，Ctrl+Y / Ctrl+Shift+Z 重做；Ctrl+/ 源码视图，F8 进入或退出沉浸写作，F11 全屏，Esc 逐级退出工具栏隐藏与沉浸写作。</p><p>表格与对齐、分割线、多级列表、任务清单、安全 HTML、转义字符与本地 KaTeX 数学排版；代码块支持离线语法高亮，Setext 标题、缩进代码块与裸 URL 可用。脚注 [^标签] 与链接引用 [文字][标签] 可用，定义写在顶层行；点击角标跳到定义。表格点击任意单元格直接编辑，Tab / Shift+Tab 在单元格间移动，Enter 进入下一行同列；代码、公式、HTML 等其余复杂块点击保持预览，双击块体或点「编辑原文」按钮进入原文编辑，Esc 或点击块外返回预览；Tab / Shift+Tab 缩进列表。Ctrl+点击链接在系统浏览器打开。</p><p class="help-small"><small>截图可直接粘贴或拖入编辑器，一次可粘贴多张，自动保存为文档目录内的图片文件并插入相对路径（png / jpg / gif / webp 等常见格式，单张不超过 5 MB）。「文件 → 插入图片…」可从本地多选图片插入；图片加载完成后右上角可放大查看、替换或删除引用：替换与删除只改 Markdown，不覆盖或删除磁盘文件，删除可一步撤销。灯箱里旋转或翻转后可用「另存为…」导出新的 PNG，不改文档引用。图片 ![说明](相对路径) 显示为占位卡片，保存文档后可读取同目录图片；网络图片（仅 https）点击后加载。「文件」菜单的「导出 HTML」生成离线单文件，内嵌公式与图片（未加载的本地图片在导出时自动读取嵌入）；「导出 PDF」用同一离线管线生成打印版式 PDF，导出中状态栏提示进度，完成后提示完整保存路径。纯离线，无云端上传；恢复草稿不代替保存文件。打开 UTF-8 / UTF-8 BOM 的 .md / .markdown / .txt（不超过 10 MB）；保留原换行方式。GBK 等编码请先转为 UTF-8。支持 Windows 10/11 64 位；真实中文输入法仍需设备验证。非完整 CommonMark。开源组件许可见安装目录 THIRD-PARTY-NOTICES.txt。</small></p>';
   desktop.onCommand(nativeCommand);
   await runDesktop('restore');
   desktopReady = true;

@@ -132,9 +132,11 @@ async function reset(page) {
     await page.evaluate(() => document.activeElement.blur());
     await page.waitForTimeout(400);
     const list = await blocks(page);
+    const doc = await page.evaluate(() => window.inkstone.getMarkdown());
     assert.equal(list.length, 1, `表格被拆成 ${list.length} 块`);
     assert.equal(list[0].cls.includes('table'), true, `不是表格块：${list[0].cls}`);
-    assert.equal(list[0].source, '| 语法 | 行为 |\n| --- | --- |\n| 表格 | 手打 |', `源码不符：${JSON.stringify(list[0].source)}`);
+    assert.equal(doc, '| 语法 | 行为 |\n| --- | --- |\n| 表格 | 手打 |', `文档不符：${JSON.stringify(doc)}`);
+    assert.equal(list[0].source, null, `失焦后应渲染为 WYSIWYG 网格而不是源码双态：${JSON.stringify(list[0].source)}`);
     assert.equal(list[0].rows, 2, `渲染行数不对：${list[0].rows}`);
   });
 
@@ -158,11 +160,13 @@ async function reset(page) {
     await page.evaluate(() => document.activeElement.blur());
     await page.waitForTimeout(400);
     const list = await blocks(page);
+    const doc = await page.evaluate(() => window.inkstone.getMarkdown());
     const table = list.find((b) => b.cls.includes('table'));
     assert.ok(table, `没有生成表格块：${JSON.stringify(list)}`);
-    assert.equal(table.source, '| a | b |\n| --- | --- |\n| c | d |', `表格源码不符（可能有占位行）：${JSON.stringify(table.source)}`);
+    assert.ok(doc.endsWith('\n\n| a | b |\n| --- | --- |\n| c | d |'), `表格原文不符（可能有占位行）：${JSON.stringify(doc)}`);
+    assert.equal(table.source, null, `失焦后应渲染为 WYSIWYG 网格而不是源码双态：${JSON.stringify(table.source)}`);
     assert.equal(table.rows, 2, `渲染行数不对：${table.rows}`);
-    assert.ok(!table.source.includes('|   |   |'), `混入占位行：${JSON.stringify(table.source)}`);
+    assert.ok(!doc.includes('|   |   |'), `混入占位行：${JSON.stringify(doc)}`);
   });
 
   // 5) 中文行内强调（复核更正：解析本来正常，别在改名时改坏）
