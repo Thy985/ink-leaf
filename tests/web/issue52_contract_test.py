@@ -164,32 +164,29 @@ with sync_playwright() as playwright:
         assert md(page) == "- [x] 待办\n", repr(md(page))
         cases.append("任务项勾选可撤销往返")
 
-        # C5 — rich marked block: source-view caret offset is not shifted by the
-        # hidden decoration; typing lands in the source.
+        # C5 — heading with an inline formula stays WYSIWYG: `## ` is decoration,
+        # the formula is a rendered atom, and typing at a DOM text offset lands at
+        # the matching model offset (decoration does not swallow characters).
         load(page, "## H $x$\n\n- item $y$\n")
         blur(page)
-        # 2026-12-19 D1：单击保持预览，显式动作（双击）才进原文态。
-        page.locator("#editor .heading .block-preview").first.click()
-        page.wait_for_timeout(100)
-        assert page.locator("#editor .heading .block-source").is_hidden()
-        page.locator("#editor .heading .block-preview").first.dblclick()
-        page.wait_for_timeout(100)
-        assert page.locator("#editor .heading .block-source").is_visible()
+        heading = page.locator("#editor .heading").first
+        assert heading.locator(".block-preview").count() == 0
+        assert heading.locator(".block-source").count() == 0
+        assert heading.locator(".block-content .katex").count() >= 1
         page.evaluate(
             """() => {
-              const source = document.querySelector('#editor .heading .block-source');
-              const node = source.firstChild;
+              const run = document.querySelector('#editor .heading .block-content');
+              const node = [...run.childNodes].find((n) => n.nodeType === Node.TEXT_NODE && n.data.includes('H'));
               const r = document.createRange();
-              r.setStart(node, 4); r.collapse(true);
+              r.setStart(node, node.data.indexOf('H') + 1); r.collapse(true);
               const s = getSelection(); s.removeAllRanges(); s.addRange(r);
             }"""
         )
-        page.wait_for_timeout(60)
-        assert page.evaluate("() => window.inkstoneGetSelection().f") == 4
+        page.wait_for_timeout(80)
         page.keyboard.type("Z")
         page.wait_for_timeout(120)
         assert md(page) == "## HZ $x$\n\n- item $y$\n", repr(md(page))
-        cases.append("富块标题源码光标偏移不被装饰前缀吞掉")
+        cases.append("含公式标题装饰前缀不吞光标偏移，公式原子可编辑")
 
         # C6 — copying a decorated block yields content without the marker.
         load(page, "## 标题\n\n正文 **粗体**\n")
@@ -216,6 +213,45 @@ with sync_playwright() as playwright:
         page.wait_for_timeout(120)
         assert md(page) == "替换", repr(md(page))
         cases.append("全选替换无残留标记")
+
+        # C7b — a delayed Ctrl+A refill frame must not fire after the first typed
+        # character and re-select all (which turns "替换" into "换").
+        load(page, "## 标题\n\n正文\n")
+        assert caret_screen(page, "标题")
+        page.evaluate(
+            """() => {
+              const realRaf = window.requestAnimationFrame.bind(window);
+              const realCancel = window.cancelAnimationFrame.bind(window);
+              const pending = new Map();
+              let next = 1;
+              window.requestAnimationFrame = (cb) => {
+                if (window.__stallRaf) {
+                  const id = -(next++);
+                  pending.set(id, cb);
+                  return id;
+                }
+                return realRaf(cb);
+              };
+              window.cancelAnimationFrame = (id) => {
+                if (pending.delete(id)) return;
+                realCancel(id);
+              };
+              window.__flushStalledRaf = () => {
+                window.__stallRaf = false;
+                const callbacks = [...pending.values()];
+                pending.clear();
+                callbacks.forEach((cb) => cb(performance.now()));
+              };
+              window.__stallRaf = true;
+            }"""
+        )
+        page.keyboard.press("Control+a")
+        page.keyboard.type("替")
+        page.evaluate("() => window.__flushStalledRaf()")
+        page.keyboard.type("换")
+        page.wait_for_timeout(120)
+        assert md(page) == "替换", repr(md(page))
+        cases.append("延迟的全选补帧不会吞掉首字")
 
         # C8 — an empty block keeps a caret host; typing stays in the content.
         load(page, "## 标题\n")

@@ -1,7 +1,7 @@
 import { isAndroid, nativeFile, installMobileUI, compactViewport, narrowViewport } from './mobile.js';
-import { parseBlocks, serialize, renderInline, buildDocContext, scanImageRanges, parseTable, updateTableCell, insertTableRow, escapeTableCellText } from './model.js';
+import { parseBlocks, serialize, renderInline, buildDocContext, scanImageRanges, parseTable, updateTableCell, insertTableRow, deleteTableRow, insertTableColumn, deleteTableColumn, setTableColumnAlign, cycleTableAlign, escapeTableCellText, codeParts, mathParts } from './model.js';
 import { shouldOpenExternalLink } from './link-activation.js';
-import { previewMarkdown, needsPreview, renderDocumentHTML } from './vendor/renderer.js';
+import { previewMarkdown, needsPreview, renderDocumentHTML, renderInlineAtom } from './vendor/renderer.js';
 import { beginFolderScan } from './folder-panel-state.js';
 import { getAgentPanel, restoreAgentPanel, setAgentPanel, syncAgentDock, getViewMode, restoreViewMode, setViewMode, getAgentCollapsed, setAgentCollapsed } from './agent-panel-state.js';
 import { initAI, isAIAvailable, toggleAIPanel, handleAICommand, setupSelectionToolbar, openAISettings, resetAIContext, moveAIContext, markAIDocumentChanged, syncPanelVisibility, ensureAgentPanelShell, toggleProposalSelection, focusProposal, handleDocumentHistoryChange } from './ai.js';
@@ -85,6 +85,9 @@ let activeId = null;
 // 富块原文态（2026-12-19 D1）：只有显式动作（双击 / 「编辑原文」按钮 / 键盘）才进入，
 // 单击与活动态都保持预览。退出后原文重新隐藏，光标必须离开已隐藏的 `.block-source`。
 let sourceEditId = null;
+// M5：HTML 块显式源码子编辑态。只由块内「编辑源码」按钮 / 双击 / F2 打开，
+// 打开时只读安全预览与源码编辑区同时存在；离开块或 Esc 关闭，非编辑态不出现源码区。
+let htmlEditId = null;
 // 单击选中的富块（预览态、无光标）：记下选中那一刻的模型光标。只要光标还没动，松手时的
 // 选区同步就不得把 activeId 改回光标所在块——否则「单击选中富块」的高亮与「编辑原文」入口
 // 会在松手瞬间消失（复审 F1 的另一半）。光标一动（点击别处 / 方向键 / 输入）即失效。
@@ -181,6 +184,9 @@ function readNodeSource(node) {
   const walk = (n) => {
     if (n.nodeType === Node.ELEMENT_NODE) {
       if (n.classList.contains('block-preview') || n.classList.contains('block-mark')) return '';
+      // 行内原子（公式/图片/HTML/实体）显示的是渲染结果，源文本完整保存在 data-raw；
+      // readBlock 必须回读源文本，不能让 KaTeX/占位文案污染 Markdown。
+      if (n.classList.contains('inline-atom')) return n.dataset.raw ?? '';
       // 行内标记装饰壳：文本不属于可编辑流，但**属于源文本**——storeDOM 靠它重建 raw，
       // 缺了它一次原生合并/退格就会把 `**` 从模型里弄丢。
       if (n.classList.contains('syntax-mark')) return n.textContent;
@@ -196,6 +202,35 @@ function readBlock(node) {
   // A full block's lone BR is a caret host, not a newline.
   if (node.childNodes.length === 1 && node.firstChild.nodeName === 'BR') return '';
   const block = blocks.find((b) => b.id === node.dataset.id);
+  if (block?.type === 'code') {
+    // 代码块正文在 contenteditable 高亮宿主里；围栏与语言串始终保存在模型 raw 中。
+    const host = node.querySelector('.code-editor');
+    if (host) {
+      const parts = codeParts(block.raw);
+      let suffix = parts.suffix;
+      // 原先的空围栏（如 ```js\n```）闭合行前没有换行；一旦写入正文，必须补一个换行
+      // 把闭合围栏放回独立行，否则重建出的 ```js\nabc``` 不再是合法围栏代码块。
+      if (parts.fenced && host.textContent && suffix && !suffix.startsWith('\n') && !host.textContent.endsWith('\n')) {
+        suffix = '\n' + suffix;
+      }
+      return parts.prefix + host.textContent + suffix;
+    }
+    return block.raw;
+  }
+  if (block?.type === 'math') {
+    const host = node.querySelector('.math-editor');
+    if (host) {
+      const parts = mathParts(block.raw);
+      return parts.prefix + readNodeSource(host) + parts.suffix;
+    }
+    return block.raw;
+  }
+  if (block?.type === 'html') {
+    const host = node.querySelector('.html-editor');
+    if (host) return readNodeSource(host);
+    return block.raw;
+  }
+  if (block?.type === 'hr') return block.raw;
   if (block?.type === 'table') {
     // WYSIWYG 表格：编辑格只回读自己的 run，再用纯模型替换该格；非编辑格保持 markdown-it
     // 渲染结果，不能从 DOM 反推源（KaTeX/强调的渲染文本不等于 Markdown）。无编辑格时直接
@@ -220,10 +255,10 @@ function blockElement(id) {
 // 块内可编辑文本节点（`.block-content`，任务项是 `.task-body`）。富块走 `.block-source`，
 // 不参与行内标记逻辑。
 function editableRun(blockEl) {
-  if (!blockEl || blockEl.classList.contains('rich-block')) return null;
-  // 脚注/链接定义块的渲染是「`.syntax` 前缀 + 正文」直接铺在块上，没有独立的可编辑 run，
-  // 且前缀本身是行内标记；走 `!content` 分支由 bounds 钳位更稳。
-  if (blockEl.classList.contains('footnote-def') || blockEl.classList.contains('link-def')) return null;
+  if (!blockEl) return null;
+  const direct = blockEl.querySelector('.code-editor, .math-editor, .html-editor');
+  if (direct) return direct;
+  if (blockEl.classList.contains('rich-block')) return null;
   return blockEl.querySelector('.block-content') || blockEl.querySelector('.task-body') || blockEl;
 }
 // 行内标记装饰壳（`.syntax-mark`）在块内 raw 坐标里的区间。阶段 2 起标记是原子元素而不是
@@ -459,7 +494,7 @@ function point(node, offset) {
     if (node === editor) return offset === 0 ? 0 : text().length;
     return null;
   }
-  if (el.closest('.block-preview')) {
+  if (el.closest('.block-preview') && !el.closest('.code-editor, .math-editor, .html-editor')) {
     // 只有活动单元格的 `.cell-editor` 是可编辑 run；其余预览内容仍不参与光标映射。
     const cellRun = el.closest('.cell-editor');
     if (!cellRun) return null;
@@ -520,8 +555,26 @@ function point(node, offset) {
     const ranges = inlineMarkerRanges(block);
     const hit = ranges.find((range) => range.span === host);
     if (hit) {
-      const tn = host.firstChild;
-      const frac = node.nodeType === Node.TEXT_NODE && tn === node && tn.data.length ? offset / tn.data.length : 0.5;
+      let frac = 0.5;
+      if (host.classList.contains('inline-atom')) {
+        // 行内原子内部可能是 KaTeX 的多层 span：按整颗原子内文本的相对位置吸附到前/后边界，
+        // 行尾 End 落进最后一个文本节点时得到 end，不能在原子中间输入。
+        if (node.nodeType === Node.TEXT_NODE) {
+          const walker = document.createTreeWalker(host, NodeFilter.SHOW_TEXT);
+          let total = 0, before = 0, tn, seen = 0;
+          while ((tn = walker.nextNode())) {
+            if (tn === node) before = seen + offset;
+            seen += tn.data.length;
+          }
+          total = seen;
+          frac = total ? before / total : 0.5;
+        } else if (node === host) {
+          frac = offset >= host.childNodes.length ? 1 : 0;
+        }
+      } else {
+        const tn = host.firstChild;
+        frac = node.nodeType === Node.TEXT_NODE && tn === node && tn.data.length ? offset / tn.data.length : 0.5;
+      }
       return prior + (frac <= 0.5 ? hit.at : hit.end);
     }
   }
@@ -565,12 +618,10 @@ function domPoint(pos) {
     }
   }
   const bounds = contentNode(block);
-  // `.block-content` is the editable run that follows the block marker; keep its wrapper, or the
-  // range would swallow the marker's earlier sibling text nodes.
-  const hasRun = Boolean(el.querySelector('.block-content'));
-  const root = el.querySelector('.block-content') || el.querySelector('.block-source') || el;
-  // 目标偏移是**源**坐标（含标记字符）。root 内的源坐标要扣掉块前缀（富块从 0 起）。
-  let remaining = Math.max(0, offset - (hasRun ? bounds.start : 0));
+  const run = editableRun(el);
+  const root = run || el.querySelector('.block-content') || el.querySelector('.block-source') || el;
+  // 目标偏移是**源**坐标（含标记字符）。root 内的源坐标要扣掉块前缀或代码/公式定界符。
+  let remaining = Math.max(0, offset - (run ? bounds.start : 0));
   const indexIn = (parent, node) => [...parent.childNodes].indexOf(node);
   // 阶段 3：递归走 DOM。文本记源长、装饰壳记渲染期区间；壳可能 display:none（非活动块），
   // 所以只问「源偏移落在壳内哪一半」，不读宽度、不靠兄弟结构猜。
@@ -619,7 +670,7 @@ function domPoint(pos) {
 // 都要先打开原文态；光标离开富块则必须关掉原文态，否则预览回不来。
 function syncSourceEdit(block) {
   const tableWysiwyg = block && block.type === 'table' && Boolean(blockElement(block.id)?.querySelector('.table-wysiwyg'));
-  const next = block && needsPreview(block) && !tableWysiwyg ? block.id : null;
+  const next = block && block.type === 'table' && !tableWysiwyg ? block.id : null;
   if (next === sourceEditId) return;
   sourceEditId = next;
   if (next) ensureSourceFiller(blockElement(next), block);
@@ -743,6 +794,21 @@ function restore(sel, { focus = true, cell = null } = {}) {
   syncSourceEdit(landed);
   updateActive();
   if (focus) editor.focus({ preventScroll: true });
+  // HTML 块非源码子编辑态没有可停靠的可编辑宿主：程序化跳转/撤销落点时保持安全预览，
+  // 不把隐藏的 .block-source 打开成原文态；要编辑必须显式进入源码子模式。
+  if (landed.type === 'html' && htmlEditId !== landed.id) {
+    richSelect = { id: landed.id, a: sel.a, f: sel.f };
+    const preview = blockElement(landed.id)?.querySelector('.html-preview');
+    if (preview) {
+      const r = document.createRange();
+      r.setStart(preview, 0);
+      r.collapse(true);
+      const hs = window.getSelection();
+      hs.removeAllRanges();
+      hs.addRange(r);
+    }
+    return;
+  }
   const s = window.getSelection();
   const [a, ao] = domPoint(sel.a);
   const [f, fo] = domPoint(sel.f);
@@ -807,10 +873,13 @@ function isBlockMarker(block) { return Boolean(blockPrefix(block)) && !needsPrev
 function contentNode(block) {
   const prefix = sourcePrefix(block).length;
   const raw = block.raw;
+  // M5：代码块/公式块的可编辑流只覆盖正文，围栏、语言串与数学定界符都是装饰。
+  if (block.type === 'code') { const p = codeParts(raw); return { start: p.start, end: p.end }; }
+  if (block.type === 'math') { const p = mathParts(raw); return { start: p.start, end: p.end }; }
   // Rich blocks render their complete raw Markdown in `.block-source`; no marker is excluded.
   if (needsPreview(block)) return { start: 0, end: raw.length };
   if (block.type === 'heading') return { start: prefix, end: raw.length - (headingParts(block).suffix?.length || 0) };
-  if (block.type === 'footnoteDef' && doc?.defNumbers.get(block.id)) return { start: FN_DEF_PREFIX_RE.exec(raw)?.[1].length || 0, end: raw.length };
+  if (block.type === 'footnoteDef') return { start: FN_DEF_PREFIX_RE.exec(raw)?.[1].length || 0, end: raw.length };
   if (block.type === 'linkDef') return { start: LINK_DEF_PREFIX_RE.exec(raw)?.[1].length || 0, end: raw.length };
   return { start: prefix, end: raw.length };
 }
@@ -832,7 +901,8 @@ function blockKey(block) {
   // 当前编辑格属于表格块的渲染状态：切换格必须重建该块，否则可编辑宿主会留在旧格。
   const cell = block.type === 'table' && editingCell && editingCell.blockId === block.id
     ? `:cell:${editingCell.row}:${editingCell.col}` : '';
-  return block.type + ':' + block.raw + ':' + doc.order.join(' ') + ':' + (blockPrefix(block) || '') + cell;
+  const htmlEdit = block.type === 'html' && htmlEditId === block.id ? ':html-source' : '';
+  return block.type + ':' + block.raw + ':' + doc.order.join(' ') + ':' + (blockPrefix(block) || '') + cell + htmlEdit;
 }
 function renderedTableRows(tableEl) {
   const rows = [];
@@ -874,7 +944,7 @@ function tablePreviewHTML(block) {
       editor.dataset.row = String(row);
       editor.dataset.col = String(col);
       editor.dataset.start = String(cellData.start);
-      editor.innerHTML = renderInline(cellData.text, doc) || '<br data-filler="1">';
+      editor.innerHTML = renderInline(cellData.text, doc, renderInlineAtom) || '<br data-filler="1">';
       host.replaceChildren(editor);
     }
   }
@@ -890,6 +960,48 @@ function linkDefParts(block) {
   return { prefix: m[1], url: m[2], suffix: m[3] };
 }
 // The number is CSS-generated content so the editable DOM keeps the exact source text.
+function codeEditorHTML(block) {
+  const parts = codeParts(block.raw);
+  // 缩进代码没有围栏，raw 的每行前导空格本身就是正文结构；编辑宿主直接承载 raw，
+  // 避免点/读回按已去缩进的展示文本改写模型，导致缩进代码一编辑就退化成普通段落。
+  let preview = parts.fenced
+    ? previewMarkdown(block.raw, 'code', { highlight: true, doc })
+    : `<pre><code>${esc(parts.body)}</code></pre>`;
+  if (!/<pre\b/.test(preview)) preview = `<pre><code>${esc(parts.body)}</code></pre>`;
+  // markdown-it 的围栏渲染会在代码末尾补一个换行；编辑宿主只承载正文，必须去掉这个
+  // 展示层换行，否则光标偏移比模型多 1，点代码块会落到下一个块。
+  const template = document.createElement('template');
+  template.innerHTML = preview;
+  const codeEl = template.content.querySelector('pre code');
+  if (codeEl && codeEl.textContent === `${parts.body}\n`) {
+    const walker = document.createTreeWalker(codeEl, NodeFilter.SHOW_TEXT);
+    let last = null, tn;
+    while ((tn = walker.nextNode())) last = tn;
+    if (last) last.data = last.data.slice(0, -1);
+  }
+  preview = template.innerHTML;
+  preview = preview.replace(/<pre\b(?![^>]*class=)/, '<pre class="code-editor" contenteditable="true" spellcheck="false"');
+  if (!/<pre[^>]*class="[^"]*code-editor/.test(preview)) {
+    preview = preview.replace(/<pre\b/, '<pre class="code-editor" contenteditable="true" spellcheck="false"');
+  }
+  const needFiller = parts.body.length === 0 || (block.id === activeId && parts.body.endsWith('\n'));
+  if (needFiller) preview = preview.replace(/<\/code>\s*<\/pre>\s*$/, '<br data-filler="1"></code></pre>');
+  return `<span class="block-source">${esc(block.raw)}</span><div class="block-preview code-preview task-body" contenteditable="false">${preview}</div>`;
+}
+function mathEditorHTML(block) {
+  const parts = mathParts(block.raw);
+  const preview = previewMarkdown(block.raw, 'math', { doc });
+  const filler = parts.body.length === 0 || parts.body.endsWith('\n') ? '<br data-filler="1">' : '';
+  return `<span class="block-source">${esc(block.raw)}</span><div class="block-preview math-preview task-body" contenteditable="false">${preview}</div><pre class="math-editor" contenteditable="true" spellcheck="false">${esc(parts.body)}${filler}</pre>`;
+}
+function htmlEditorHTML(block) {
+  const editing = htmlEditId === block.id;
+  const preview = previewMarkdown(block.raw, 'html', { doc });
+  const filler = editing && (block.raw.length === 0 || block.raw.endsWith('\n')) ? '<br data-filler="1">' : '';
+  const source = editing ? `<pre class="html-editor" contenteditable="true" spellcheck="false">${esc(block.raw)}${filler}</pre>` : '';
+  const editSource = `<button class="block-edit-source" type="button" contenteditable="false" tabindex="0" aria-label="${editing ? '完成 HTML 源码编辑' : '编辑 HTML 源码'}" data-edit-source="${block.id}"></button>`;
+  return `<span class="block-source">${esc(block.raw)}</span><div class="block-preview html-preview task-body" contenteditable="false">${preview}</div>${source}${editSource}`;
+}
 function footnoteBack(number) {
   return number ? `<a class="fn-back" href="#ink-ref-${number}" data-fn="${number}." aria-label="回到引用 ${number}"></a>` : '';
 }
@@ -900,6 +1012,11 @@ function decorate(block) {
     const preview = tablePreviewHTML(block);
     if (preview !== null) return `<div class="block-preview task-body table-preview" contenteditable="false">${preview}</div>`;
   }
+  if (block.type === 'code') return codeEditorHTML(block);
+  if (block.type === 'math') return mathEditorHTML(block);
+  if (block.type === 'html') return htmlEditorHTML(block);
+  // 水平线是纯原子块：只保留渲染，不提供块内原文入口；源码视图仍可编辑整篇 Markdown。
+  if (block.type === 'hr') return `<div class="block-preview task-body" contenteditable="false">${previewMarkdown(raw, 'hr', { doc })}</div>`;
   if (needsPreview(block) && !isBlockMarker(block)) {
     let previewRaw = raw, checkbox = '', back = '', head = '';
     if (block.type === 'list') {
@@ -930,12 +1047,13 @@ function decorate(block) {
   if (block.type === 'footnoteDef') {
     const { prefix, body, number } = footnoteDefParts(block);
     // 前缀 `[^label]:` 与块级标记同理：装饰壳，不进可编辑流（readBlock 靠壳文本重建 raw）。
-    return syntaxMark(prefix, 'fn-def') + `${footnoteBack(number)}` + renderInline(body, doc);
+    // 正文单独包成可编辑 run，行内原子才能沿用正常的可见文本/源区间映射。
+    return syntaxMark(prefix, 'fn-def') + `${footnoteBack(number)}` + `<span class="block-content">${renderInline(body, doc, renderInlineAtom)}</span>`;
   }
   if (block.type === 'linkDef') {
     const { prefix, url, suffix } = linkDefParts(block);
     const safe = /^(?:https?:|mailto:)/i.test(url);
-    return syntaxMark(prefix, 'link-def') + (safe ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(url)}</a>` : esc(url)) + esc(suffix);
+    return syntaxMark(prefix, 'link-def') + `<span class="block-content">${safe ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(url)}</a>` : esc(url)}${esc(suffix)}</span>`;
   }
   if (isBlockMarker(block) || block.style === 'setext') {
     // A Setext underline is the same kind of decoration as `## `: the heading text is the content
@@ -950,14 +1068,14 @@ function decorate(block) {
       const task = body.match(/^\[([ xX])\][ \t]+/);
       if (task) {
         const checked = task[1].toLowerCase() === 'x';
-        return `<button class="task-box" contenteditable="false" tabindex="0" role="checkbox" aria-checked="${checked}" aria-label="切换任务完成状态" data-task="${block.id}"></button><span class="task-body">${renderInline(body.slice(task[0].length), doc)}</span>`;
+        return `<button class="task-box" contenteditable="false" tabindex="0" role="checkbox" aria-checked="${checked}" aria-label="切换任务完成状态" data-task="${block.id}"></button><span class="task-body">${renderInline(body.slice(task[0].length), doc, renderInlineAtom)}</span>`;
       }
     }
     const prefix = block.style === 'setext' ? '' : mark.start;
-    const content = block.style !== 'setext' && mark.empty ? '<br>' : renderInline(body, doc);
+    const content = block.style !== 'setext' && mark.empty ? '<br>' : renderInline(body, doc, renderInlineAtom);
     return prefix + `<span class="block-content">${content}</span>` + mark.suffix;
   }
-  return `<span class="block-content">${renderInline(raw, doc)}</span>`;
+  return `<span class="block-content">${renderInline(raw, doc, renderInlineAtom)}</span>`;
 }
 // 渲染层订阅者（条目 18）：render 是文档视图的唯一重建点，文档变更经此广播；
 // 声明必须在 render() 启动调用之前——const 有 TDZ，晚声明会在启动时抛 ReferenceError。
@@ -985,6 +1103,7 @@ function render(sel = null, options = {}) {
   doc = buildDocContext(blocks);
   // 原文态跟着文档走：块被撤销 / 重排掉之后原文态必须收掉，否则类名会挂在一个不存在的 id 上。
   if (sourceEditId && !blocks.some((b) => b.id === sourceEditId)) sourceEditId = null;
+  if (htmlEditId && !blocks.some((b) => b.id === htmlEditId)) htmlEditId = null;
   if (richSelect && !blocks.some((b) => b.id === richSelect.id)) richSelect = null;
   const existing = new Map([...editor.children].map((n) => [n.dataset.id, n]));
   const kept = new Set();
@@ -1176,7 +1295,9 @@ function attachImageActions(box) {
 // 渲染出的占位数不一致时（不支持的写法）一律返回 null，让调用方提示去原文修改。
 function rangeMatchesBox(range, box) {
   const template = document.createElement('template');
-  template.innerHTML = previewMarkdown(range.raw, 'paragraph', { doc, highlight: false });
+  // 校验区间用的是**编辑态同一套行内渲染**（M4 原子路径），不能用 markdown-it 预览：
+  // 两者对 alt 里的代码段/转义处理不同，会让本来合法的图片区间被误判为不支持。
+  template.innerHTML = renderInline(range.raw, doc, renderInlineAtom);
   const items = template.content.querySelectorAll('.ink-image');
   if (items.length !== 1) return false;
   const rendered = items[0];
@@ -1405,12 +1526,80 @@ function openImageViewer(box) {
   ensureImageViewer().open(start, { returnFocus: box.querySelector('.ink-image-zoom') || box });
 }
 
+function currentTableContext() {
+  if (!editingCell) return null;
+  const index = blocks.findIndex((b) => b.id === editingCell.blockId);
+  if (index < 0) return null;
+  const block = blocks[index];
+  const table = parseTable(block.raw);
+  const cell = table?.rows?.[editingCell.row]?.[editingCell.col];
+  if (!cell) return null;
+  return { block, index, table, row: editingCell.row, col: editingCell.col, cell };
+}
+function updateTableTools() {
+  const group = $('table-tools');
+  if (!group) return;
+  const ctx = currentTableContext();
+  group.hidden = !ctx;
+  if (!ctx) return;
+  const columns = ctx.table.rows[0].length;
+  const button = (command) => group.querySelector(`[data-table-command="${command}"]`);
+  button('row-above').disabled = ctx.row === 0;
+  button('row-delete').disabled = ctx.row === 0;
+  button('col-delete').disabled = columns <= 1;
+  const align = ctx.table.aligns[ctx.col] || '';
+  const labels = { '': '默认', left: '左对齐', center: '居中', right: '右对齐' };
+  const alignButton = button('align-cycle');
+  alignButton.dataset.alignment = align;
+  alignButton.textContent = `对齐：${labels[align]}`;
+  setTip(alignButton, `当前${labels[align]}，点击切换当前列对齐`, `当前${labels[align]}，切换当前列对齐`);
+}
+function applyTableCommand(command) {
+  const ctx = currentTableContext();
+  if (!ctx) return;
+  const { block, index, table, row, col } = ctx;
+  const blockStart = blockSourceStart(index);
+  const columns = table.rows[0].length;
+  let result = null;
+  let targetRow = row;
+  let targetCol = col;
+  if (command === 'row-above') {
+    if (row === 0) return;
+    result = insertTableRow(block.raw, row - 1);
+    targetRow = result?.row ?? row;
+  } else if (command === 'row-below') {
+    result = insertTableRow(block.raw, row === 0 ? -1 : row);
+    targetRow = result?.row ?? row;
+  } else if (command === 'row-delete') {
+    result = deleteTableRow(block.raw, row);
+    targetRow = result?.row ?? row;
+    targetCol = Math.min(col, columns - 1);
+  } else if (command === 'col-left') {
+    result = insertTableColumn(block.raw, col - 1);
+    targetCol = result?.col ?? col;
+  } else if (command === 'col-right') {
+    result = insertTableColumn(block.raw, col);
+    targetCol = result?.col ?? col;
+  } else if (command === 'col-delete') {
+    result = deleteTableColumn(block.raw, col);
+    targetCol = result?.col ?? col;
+  } else if (command === 'align-cycle') {
+    result = cycleTableAlign(block.raw, col);
+  }
+  if (!result) return;
+  const nextCell = parseTable(result.raw)?.rows?.[targetRow]?.[targetCol];
+  if (!nextCell) return;
+  const cell = { blockId: block.id, row: targetRow, col: targetCol };
+  replace(blockStart, blockStart + block.raw.length, result.raw, blockStart + nextCell.end, 'command', { cell });
+  if (command === 'align-cycle') toast(`当前列已切换为${{left:'左对齐',center:'居中',right:'右对齐','':'默认对齐'}[result.align]}`);
+}
 function updateActive() {
   [...editor.children].forEach((el) => {
     el.classList.toggle('active', el.dataset.id === activeId);
     el.classList.toggle('source-editing', el.dataset.id === sourceEditId);
   });
   [...$('outline').children].forEach((el) => el.classList.toggle('active', el.dataset.id === activeId));
+  updateTableTools();
 }
 function updateUI() {
   const value = text();
@@ -1620,7 +1809,18 @@ function apply(value, sel, kind = 'command', addHistory = true, options = {}) {
 }
 function replace(start, end, value, cursor = start + value.length, kind = 'command', options = {}) {
   const old = text();
-  apply(old.slice(0, start) + value + old.slice(end), { a: cursor, f: cursor }, kind, true, options);
+  let suffixGuard = '';
+  if (start === end && value && !value.endsWith('\n')) {
+    // 空围栏（```js\n```）的闭合行前没有换行；首次写入正文时补回换行，保证模型仍是合法围栏块。
+    // 光标保持在新增字符之后、补出的换行之前，下一次键入仍接在正文行尾。
+    const p = locate(start);
+    if (p.block.type === 'code') {
+      const parts = codeParts(p.block.raw);
+      if (parts.fenced && parts.suffix && !parts.suffix.startsWith('\n')
+        && p.offset === parts.start && parts.start === parts.end) suffixGuard = '\n';
+    }
+  }
+  apply(old.slice(0, start) + value + suffixGuard + old.slice(end), { a: cursor, f: cursor }, kind, true, options);
 }
 function range() {
   const sel = selection() || beforeSelection || { a: text().length, f: text().length };
@@ -1670,6 +1870,7 @@ function pairShells(ranges) {
   const pairs = [];
   for (const r of ranges) {
     const kind = r.span.dataset.mark;
+    if (r.span.classList?.contains('inline-atom')) continue;
     if (kind === 'fn-ref' || kind === 'escape') continue;
     if (kind === 'link-open' || kind === 'link-ref-open') {
       if (!opens.has(kind)) opens.set(kind, []);
@@ -1727,7 +1928,9 @@ function clampToInlineMarkers(sel) {
   const low0 = Math.min(sel.a, sel.f), high0 = Math.max(sel.a, sel.f);
   if (low0 === 0 && high0 >= text().length) return sel;
   const forward = sel.f >= sel.a;
-  const ranges = inlineMarkerRangesOf(sel);
+  // 行内原子（公式/图片/HTML/实体）是完整的可见单位，不是可成对解包的语法标记：
+  // 选区端点落在原子边界时不能把它当半截标记钳掉，交给普通选区删除/复制。
+  const ranges = inlineMarkerRangesOf(sel).filter((r) => !r.span?.classList?.contains('inline-atom'));
   // 选区整段落在同一个标记壳里（典型来源：行尾 End 后 Shift+←，原生选中一个不可编辑的
   // 原子壳；或行首 Home 后 Shift+→）：选区里没有正文，只有标记字符。此时不能扩整对
   // （会把 `**粗**` 整对删掉、替换成输入字符），要收回锚点位置——用户本来只是在原地输入。
@@ -1757,7 +1960,7 @@ function clampToInlineMarkers(sel) {
     if (!el || (el.classList.contains('rich-block') && !el.querySelector('.cell-editor'))) return position;
     const blockStart = position - p.offset;
     const selectionLowInBlock = low - blockStart;
-    const ranges = inlineMarkerRanges(el);
+    const ranges = inlineMarkerRanges(el).filter((r) => !r.span?.classList?.contains('inline-atom'));
     let at = p.offset;
     for (let i = 0; i < ranges.length; i += 1) {
       const range = ranges[i];
@@ -2000,7 +2203,11 @@ function caretOnBlockContainer() {
   const domSel = window.getSelection();
   if (!domSel || !domSel.isCollapsed) return false;
   const node = domSel.anchorNode;
-  return Boolean(node && node.nodeType === Node.ELEMENT_NODE && node.classList.contains('block') && editor.contains(node));
+  if (!node || node.nodeType !== Node.ELEMENT_NODE || !editor.contains(node)) return false;
+  // 空任务项的选区端点会落在空的 `.task-body` 宿主本身（不是 `.block`）；它同样没有行可断，
+  // 必须按整段回车处理，否则空任务项第二次回车只插入软换行、退不出列表。
+  if (node.classList.contains('task-body') && !node.textContent) return true;
+  return node.classList.contains('block');
 }
 // 单元格内删除：边界处无动作（不合并块、不删管道/分隔行）；普通退格/删除沿可见字符走，
 // 并沿用行内标记的成对解包与完整码点宽度规则。
@@ -2016,8 +2223,11 @@ function deleteInCell(direction, s, ctx) {
   const offset = Math.max(cellStart, Math.min(p.offset, cellEnd));
   const raw = block.raw;
   const ranges = inlineMarkerRanges(blockElement(block.id));
+  const atoms = ranges.filter((range) => range.span.classList?.contains('inline-atom'));
   if (direction < 0) {
     if (offset <= cellStart) return;
+    const atom = atoms.find((range) => range.end === offset && range.at >= cellStart && range.end <= cellEnd);
+    if (atom) { replace(blockStart + atom.at, blockStart + atom.end, '', undefined, 'typing'); return; }
     const unwrap = pairForBackward(ranges, offset);
     if (unwrap && unwrap.open.at >= cellStart && unwrap.close.end <= cellEnd) {
       const body = raw.slice(unwrap.open.end, unwrap.close.at);
@@ -2034,6 +2244,8 @@ function deleteInCell(direction, s, ctx) {
     return;
   }
   if (offset >= cellEnd) return;
+  const atom = atoms.find((range) => range.at === offset && range.at >= cellStart && range.end <= cellEnd);
+  if (atom) { replace(blockStart + atom.at, blockStart + atom.end, '', undefined, 'typing'); return; }
   const pair = pairForForward(ranges, offset);
   if (pair && pair.open.at >= cellStart && pair.close.end <= cellEnd) {
     const body = raw.slice(pair.open.end, pair.close.at);
@@ -2049,14 +2261,17 @@ function deleteInCell(direction, s, ctx) {
   replace(blockStart + at, blockStart + at + width, '', undefined, 'typing');
 }
 editor.addEventListener('beforeinput', (event) => {
+  cancelSelectAllRefill();
   beforeSelection = selection();
   if (composing || event.isComposing) return;
   let s = range();
   // Chromium 把点击原子壳后的光标留在壳的文本节点里（contenteditable=false 的文本），
   // 原生输入在那里会被丢弃或写进标记。统一接管：在吸附后的模型位置执行同一操作。
-  const inShell = (n) => Boolean(n && (n.nodeType === Node.ELEMENT_NODE
-    ? n.classList?.contains('syntax-mark')
-    : n.parentElement?.classList?.contains('syntax-mark')));
+  const inShell = (n) => {
+    if (!n) return false;
+    const el = n.nodeType === Node.ELEMENT_NODE ? n : n.parentElement;
+    return Boolean(el?.closest?.('.syntax-mark'));
+  };
   const domSel = window.getSelection();
   const cellCtx = cellContextFromNode(domSel?.anchorNode) || cellContextFromNode(domSel?.focusNode);
   if (cellCtx) {
@@ -2126,11 +2341,21 @@ editor.addEventListener('beforeinput', (event) => {
     return;
   } else if (event.inputType === 'deleteContentBackward' && s.start === s.end) {
     const p = locate(s.start);
+    if (p.block.type === 'code' || p.block.type === 'math' || (p.block.type === 'html' && htmlEditId === p.block.id)) {
+      if (p.offset <= contentNode(p.block).start) { event.preventDefault(); return; }
+    }
     if (isBlockMarker(p.block) && p.offset === contentNode(p.block).start) { event.preventDefault(); stripBlockMark(p.block); return; }
     // 光标右侧贴着行内标记装饰壳时，Chromium 原生退格会把**整个原子标记**删掉（实测
     // `**粗体**` 行尾退格 → `**粗体`）。接管为删除前一个「可见」字符，标记原样保留。
     // 区间与 p.offset 同为块内 raw 坐标。
     const ranges = inlineMarkerRanges(blockElement(p.block.id));
+    const atom = ranges.find((range) => range.span.classList?.contains('inline-atom') && range.end === p.offset);
+    if (atom) {
+      const blockStart = s.start - p.offset;
+      event.preventDefault();
+      replace(blockStart + atom.at, blockStart + atom.end, '', undefined, 'typing');
+      return;
+    }
     if (ranges.length) {
       const blockStart = s.start - p.offset;
       const unwrap = pairForBackward(ranges, p.offset);
@@ -2160,6 +2385,17 @@ editor.addEventListener('beforeinput', (event) => {
     if (p.offset === 0 && s.start > 0) { event.preventDefault(); replace(s.start - 1, s.start, '', undefined, 'typing'); }
   } else if (event.inputType === 'deleteContentForward') {
     const p = locate(s.start);
+    if (p.block.type === 'code' || p.block.type === 'math' || (p.block.type === 'html' && htmlEditId === p.block.id)) {
+      if (p.offset >= contentNode(p.block).end) { event.preventDefault(); return; }
+    }
+    const atomRanges = inlineMarkerRanges(blockElement(p.block.id));
+    const atom = atomRanges.find((range) => range.span.classList?.contains('inline-atom') && range.at === p.offset);
+    if (atom) {
+      const blockStart = s.start - p.offset;
+      event.preventDefault();
+      replace(blockStart + atom.at, blockStart + atom.end, '', undefined, 'typing');
+      return;
+    }
     if (p.offset === p.block.raw.length && s.start < text().length) { event.preventDefault(); replace(s.start, s.start + 1, '', undefined, 'typing'); }
     // 阶段 2：光标停在块内可见末尾、其后只剩行内标记时，原生 Delete 会先啃掉原子标记。
     // 按块末合并处理（删块后的换行），标记原样保留（C10：`**粗体**` 行尾 Delete 合并下一块）。
@@ -2358,8 +2594,40 @@ function indentSelection(outdent = false) {
       apply(value.slice(0, start) + body + value.slice(end), { a: Math.max(start, s.start + shiftA), f: Math.max(start, s.end + shiftF) });
     } else if (!outdent) replace(s.start, s.end, '  ');
 }
+// Ctrl+A 的整篇选区交由 rAF 补选，防止 Chromium 在嵌套可编辑区把选区收起。
+// 若下一次按键已到达，必须在处理该按键前同步兑现/取消补选，不能让陈旧 rAF 在首字落盘后
+// 再次全选（会吞掉首字：键入「替换」只剩「换」）。
+let selectAllRefillFrame = 0;
+function cancelSelectAllRefill() {
+  if (selectAllRefillFrame) cancelAnimationFrame(selectAllRefillFrame);
+  selectAllRefillFrame = 0;
+}
+function selectEditorAll() {
+  const range = document.createRange();
+  range.selectNodeContents(editor);
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+}
+function refillSelectAllIfCollapsed() {
+  const sel = window.getSelection();
+  if (editor.contains(document.activeElement) && (!sel || sel.isCollapsed)) selectEditorAll();
+}
+function flushSelectAllRefill() {
+  if (!selectAllRefillFrame) return;
+  cancelSelectAllRefill();
+  refillSelectAllIfCollapsed();
+}
+function scheduleSelectAllRefill() {
+  cancelSelectAllRefill();
+  selectAllRefillFrame = requestAnimationFrame(() => {
+    selectAllRefillFrame = 0;
+    refillSelectAllIfCollapsed();
+  });
+}
 editor.addEventListener('keydown', (event) => {
   if (composing || event.isComposing || event.keyCode === 229) return;
+  if (!((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a')) flushSelectAllRefill();
   // Home / End（不带修饰键）：先看光标是不是已经停在可见首（末）字符边界——是就直接吸附到
   // 模型边界（此时浏览器不会移动光标、也不会有 selectionchange）；否则记下来，等浏览器把光标
   // 移到行首（行尾）后由 syncEditorSelection 再判断一次。
@@ -2376,25 +2644,14 @@ editor.addEventListener('keydown', (event) => {
     // marker block would keep its `# ` and survive a typed replacement.
     const first = editor.firstElementChild;
     const last = editor.lastElementChild;
-    const selectAll = () => {
-      const range = document.createRange();
-      range.selectNodeContents(editor);
-      const sel = window.getSelection();
-      sel.removeAllRanges();
-      sel.addRange(range);
-    };
     if (first && last) {
-      const refill = () => requestAnimationFrame(() => {
-        const sel = window.getSelection();
-        if (editor.contains(document.activeElement) && (!sel || sel.isCollapsed)) selectAll();
-      });
-      selectAll();
+      selectEditorAll();
       // 活动单元格是嵌套 contenteditable：Chromium 会在真实 Ctrl+A 的默认动作末尾（含修饰键
       // 抬起时）把跨只读表格网格的整篇选区重新收成空选区。只跟着本次 Ctrl+A 的按键抬起补选，
       // 修饰键松开即撤听，避免后续键入的 keyup 再把选区拉回整篇。
-      refill();
+      scheduleSelectAllRefill();
       const onKeyUp = (event) => {
-        if (event.key.toLowerCase() === 'a' || event.key === 'Control' || event.key === 'Meta') refill();
+        if (event.key.toLowerCase() === 'a' || event.key === 'Control' || event.key === 'Meta') scheduleSelectAllRefill();
         if (event.key !== 'a' && event.key !== 'A') {
           window.removeEventListener('keyup', onKeyUp, true);
           clearTimeout(timer);
@@ -2410,9 +2667,11 @@ editor.addEventListener('keydown', (event) => {
     indentSelection(event.shiftKey);
   }
   if (event.key === 'Escape' && sourceEditId) { event.preventDefault(); exitSourceEdit(); return; }
+  if (event.key === 'Escape' && htmlEditId) { event.preventDefault(); toggleHtmlEdit(htmlEditId, false); return; }
   if (event.key === 'F2' && activeId && !sourceEditId) {
     const block = blocks.find((b) => b.id === activeId);
-    if (block && needsPreview(block) && !blockElement(block.id)?.querySelector('.table-wysiwyg')) { event.preventDefault(); enterSourceEdit(block.id); return; }
+    if (block?.type === 'html') { event.preventDefault(); toggleHtmlEdit(block.id); return; }
+    if (block?.type === 'table' && !blockElement(block.id)?.querySelector('.table-wysiwyg')) { event.preventDefault(); enterSourceEdit(block.id); return; }
   }
   // WYSIWYG 表格的只读网格是 contenteditable=false：跨它全选（Ctrl+A）后浏览器不会派发
   // beforeinput，退格/直接键入会被静默吞掉。选区端点只要落在不可编辑的预览节点上，就在
@@ -2428,8 +2687,23 @@ editor.addEventListener('keydown', (event) => {
       return Boolean(body && !body.classList.contains('block-preview'));
     };
     let fallback = null;
+    const isDeleteKey = event.key === 'Backspace' || event.key === 'Delete';
+    const isPrintable = event.key.length === 1 && !event.ctrlKey && !event.metaKey && !event.altKey;
+    // 光标还停在行内原子内部的渲染文本里时（End、点击刚落下、selectionchange 尚未吸附），
+    // Chromium 会吞掉按键、不发 beforeinput。先在 keydown 里按模型边界落点补上输入/删除。
+    if (domSel && domSel.isCollapsed && editor.contains(document.activeElement) && (isDeleteKey || isPrintable)) {
+      const node = domSel.anchorNode;
+      const el = node ? (node.nodeType === Node.ELEMENT_NODE ? node : node.parentElement) : null;
+      if (el && el.closest('.syntax-mark.inline-atom')) {
+        const s = range();
+        event.preventDefault();
+        if (isPrintable) { replace(s.start, s.end, event.key, undefined, 'typing'); return; }
+        editor.dispatchEvent(new InputEvent('beforeinput', { inputType: event.key === 'Backspace' ? 'deleteContentBackward' : 'deleteContentForward', bubbles: true, cancelable: true }));
+        return;
+      }
+    }
     const priorWide = preserveCollapsedSelection || beforeSelection;
-    if (!(event.key === 'Backspace' || event.key === 'Delete' || event.key.length === 1)) preserveCollapsedSelection = null;
+    if (!(isDeleteKey || event.key.length === 1)) preserveCollapsedSelection = null;
     if (domSel && domSel.rangeCount && !domSel.isCollapsed && (!editableEndpoint(domSel.anchorNode) || !editableEndpoint(domSel.focusNode))) {
       const s = range();
       if (s.start !== s.end) fallback = { start: s.start, end: s.end };
@@ -2460,6 +2734,20 @@ editor.addEventListener('keydown', (event) => {
     // 键盘越过块边界进入富块 = 显式进原文（D1 第 2 条的「键盘动作」）：预览态下原文是隐藏的，
     // 光标无处可停，必须先开原文态再放光标。
     if (s.start === s.end && neighbor && needsPreview(neighbor) && !needsPreview(p.block) && atEdge && sourceEditId !== neighbor.id) {
+      if (neighbor.type === 'code' || neighbor.type === 'math') {
+        event.preventDefault();
+        const bounds = contentNode(neighbor);
+        const startIndex = blocks.indexOf(neighbor);
+        const pos = blockSourceStart(startIndex) + (down ? bounds.start : bounds.end);
+        restore({ a: pos, f: pos });
+        return;
+      }
+      if (neighbor.type === 'html') {
+        event.preventDefault();
+        activeId = neighbor.id; richSelect = null; updateActive();
+        editor.focus({ preventScroll: true });
+        return;
+      }
       event.preventDefault();
       enterSourceEdit(neighbor.id, down ? 0 : neighbor.raw.length);
       return;
@@ -2531,9 +2819,11 @@ function syncEditorSelection() {
   // 吞掉（实测不发 beforeinput/input，任何拦截都来不及）。塌陷光标一落进壳内就立刻
   // 吸附到最近的可见边界——拖选（非塌陷）不在此列，交给 shellRemnant 在输入时收敛。
   const dom0 = window.getSelection();
-  const inShell0 = (n) => Boolean(n && (n.nodeType === Node.ELEMENT_NODE
-    ? n.classList?.contains('syntax-mark')
-    : n.parentElement?.classList?.contains('syntax-mark')));
+  const inShell0 = (n) => {
+    if (!n) return false;
+    const el = n.nodeType === Node.ELEMENT_NODE ? n : n.parentElement;
+    return Boolean(el?.closest?.('.syntax-mark'));
+  };
   if (dom0 && ((dom0.isCollapsed && inShell0(dom0.anchorNode)) || (!dom0.isCollapsed && (inShell0(dom0.anchorNode) || inShell0(dom0.focusNode))))) {
     // Chromium 把点击/拖过壳后的光标或选区端点留在壳文本里，在那里输入会被浏览器直接
     // 吞掉（不发 beforeinput）。塌陷光标吸附到最近可见边界；非塌陷选区把壳内端迁移到
@@ -2550,7 +2840,9 @@ function syncEditorSelection() {
   if (hostEl && !sourceEditId) {
     const host = hostEl.closest('.block');
     const block = blocks.find((b) => b.id === (host ? host.dataset.id : null));
-    if (block && needsPreview(block)) { sourceEditId = block.id; ensureSourceFiller(host, block); updateActive(); }
+    if (block && block.type === 'table' && !blockElement(block.id)?.querySelector('.table-wysiwyg')) {
+      sourceEditId = block.id; ensureSourceFiller(host, block); updateActive();
+    }
   }
   const s = selection();
   if (!s) { pendingLineEdge = null; return; }
@@ -2566,20 +2858,21 @@ function syncEditorSelection() {
     if (el?.closest('.cell-editor')) preserveCollapsedSelection = beforeSelection;
   }
   beforeSelection = s;
+  const target = locate(s.f).block;
+  syncHtmlEdit(target);
   if (richSelect) {
     // 单击选中的富块仍然没有光标：只要光标没动，就不许光标块夺走高亮（松手时的那次同步）。
     // 原文态仍按光标实际位置同步——点别的块必须退出原文态。
     const host = blockElement(richSelect.id);
     const anchor = window.getSelection()?.anchorNode;
     if (host && anchor && !host.contains(anchor) && s.a === richSelect.a && s.f === richSelect.f) {
-      syncSourceEdit(locate(s.f).block);
+      syncSourceEdit(target);
       updateActive();
       notifyRender();
       return;
     }
     richSelect = null;
   }
-  const target = locate(s.f).block;
   activeId = target.id;
   // 非塌陷选区（如 Ctrl+A / 拖选跨格）不是一个格内光标，不能据此切换/清掉编辑格：
   // refreshTableBlock 会重建 DOM 把选区打散。等真正落到某个塌陷位置再同步。
@@ -2602,6 +2895,7 @@ document.addEventListener('selectionchange', () => {
   syncEditorSelection();
 });
 editor.addEventListener('pointerdown', (event) => {
+  cancelSelectAllRefill();
   if (event.button === 0 && !composing) { pointerSelecting = true; preserveCollapsedSelection = null; pendingLineEdge = null; }
 });
 // 松手（含拖出窗口、被系统取消）后再同步一次，块点亮与壳内端点吸附都放到这一刻。
@@ -2613,6 +2907,7 @@ const endPointerSelection = () => {
 window.addEventListener('pointerup', endPointerSelection, true);
 window.addEventListener('pointercancel', endPointerSelection, true);
 editor.addEventListener('blur', (event) => {
+  cancelSelectAllRefill();
   if (suppressBlur > 0) return;
   // 焦点在编辑器内部从 #editor 转移到嵌套的 .cell-editor 不是离开编辑器。
   if (event.relatedTarget && editor.contains(event.relatedTarget)) return;
@@ -2622,22 +2917,30 @@ editor.addEventListener('blur', (event) => {
   const oldActive = activeId;
   const oldCell = editingCell?.blockId;
   const oldSource = sourceEditId;
+  const oldHtml = htmlEditId;
   // 失焦即退出原文态：光标不在编辑器里，不能把选区留在已隐藏的原文里。
   if (sourceEditId) exitSourceEdit({ focus: false });
   richSelect = null;
   preserveCollapsedSelection = null;
   activeId = null;
   editingCell = null;
+  htmlEditId = null;
   const ids = new Set([oldCell, oldActive, oldSource].filter(Boolean));
   ids.forEach((id) => {
     if (blocks.find((b) => b.id === id)?.type === 'table') refreshTableBlock(id);
   });
+  if (oldHtml) refreshTableBlock(oldHtml);
   updateActive();
 }, true); // 捕获阶段：焦点在嵌套 .cell-editor 上时 blur 不冒泡到 #editor
 document.querySelectorAll('[data-command]').forEach((button) => {
   button.addEventListener('pointerdown', (event) => { beforeSelection = selection() || beforeSelection; event.preventDefault(); });
   button.addEventListener('mousedown', (event) => event.preventDefault());
   button.addEventListener('click', () => format(button.dataset.command));
+});
+document.querySelectorAll('[data-table-command]').forEach((button) => {
+  button.addEventListener('pointerdown', (event) => { beforeSelection = selection() || beforeSelection; event.preventDefault(); });
+  button.addEventListener('mousedown', (event) => event.preventDefault());
+  button.addEventListener('click', () => { if (!composing) applyTableCommand(button.dataset.tableCommand); });
 });
 $('sidebar-toggle').onclick = () => {
   if (matchMedia(compactViewport).matches) {
@@ -2686,7 +2989,7 @@ $('source-toggle').onclick = () => {
   setTip($('source-toggle'), sourceMode ? '返回编辑视图' : '切换源码视图', sourceMode ? '返回编辑视图' : '切换源码视图');
   $('source-toggle').setAttribute('aria-pressed', String(sourceMode));
   if (sourceMode) { source.value = text(); resizeSource(); restore(sel); }
-  else { activeId = null; sourceEditId = null; richSelect = null; render(sel); }
+  else { activeId = null; sourceEditId = null; htmlEditId = null; richSelect = null; render(sel); }
 };
 source.addEventListener('input', () => {
   if (composing) return;
@@ -2725,7 +3028,7 @@ async function openWebFile() {
     const value = decodeUtf8(await file.arrayBuffer());
     leaveDocState();
     filename = file.name; savedText = value; webHandle = handle;
-    history = []; future = []; lastKind = ''; activeId = null; sourceEditId = null; richSelect = null;
+    history = []; future = []; lastKind = ''; activeId = null; sourceEditId = null; htmlEditId = null; richSelect = null;
     imageCache.clear();
     apply(value, { a: 0, f: 0 }, 'open', false);
     toast(`已打开 ${filename}`);
@@ -2829,7 +3132,7 @@ async function runMobileFile(action, exportName = null, exportText = null) {
       const value = result.text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n');
       leaveDocState();
       filename = result.filename || '导入文档.md'; savedText = value;
-      history = []; future = []; lastKind = ''; activeId = null; sourceEditId = null; richSelect = null;
+      history = []; future = []; lastKind = ''; activeId = null; sourceEditId = null; htmlEditId = null; richSelect = null;
       imageCache.clear();
       beforeSelection = { a: 0, f: 0 };
       // Import should not summon the keyboard behind the system file picker.
@@ -3848,12 +4151,65 @@ function selectBlock(id) {
   richSelect = { id, a: model ? model.a : null, f: model ? model.f : null };
   updateActive();
 }
+function syncHtmlEdit(block) {
+  if (!htmlEditId || block?.id === htmlEditId) return;
+  const leaving = htmlEditId;
+  htmlEditId = null;
+  refreshTableBlock(leaving);
+}
+function toggleHtmlEdit(id, force = null) {
+  const block = blocks.find((b) => b.id === id);
+  if (!block || block.type !== 'html') return;
+  const index = blocks.indexOf(block);
+  const next = force === null ? htmlEditId !== id : Boolean(force);
+  if (next) {
+    htmlEditId = id;
+    activeId = id;
+    richSelect = null;
+    refreshTableBlock(id);
+    const at = blockSourceStart(index) + block.raw.length;
+    restore({ a: at, f: at });
+  } else {
+    htmlEditId = null;
+    activeId = null;
+    refreshTableBlock(id);
+    updateActive();
+    editor.focus({ preventScroll: true });
+  }
+}
+function enterMathEditor(blockEl) {
+  const block = blocks.find((b) => b && b.id === blockEl?.dataset.id);
+  if (!block || block.type !== 'math') return;
+  const index = blocks.indexOf(block);
+  activeId = block.id;
+  richSelect = null;
+  updateActive();
+  const at = blockSourceStart(index) + mathParts(block.raw).end;
+  restore({ a: at, f: at });
+}
 editor.addEventListener('mousedown', (event) => {
   if (composing) return;
   if (event.target.closest('.task-box')) event.preventDefault();
   if (event.target.closest('.ink-image button, .ink-image[data-ink-state="error"]')) event.preventDefault();
-  // 活动单元格内部交给浏览器原生定位光标，point()/domPoint() 负责映射回模型。
-  if (event.target.closest('.cell-editor')) return;
+  // 活动单元格/直接编辑宿主内部交给浏览器原生定位光标，point()/domPoint() 负责映射回模型。
+  if (event.target.closest('.cell-editor, .code-editor, .math-editor, .html-editor')) return;
+  // 行内原子是 contenteditable=false：Chromium 点击它只会聚焦编辑器，不会移动选区，
+  // 用户看起来“点了没反应”。按点击左右半区把光标落到原子的前/后模型边界。
+  const inlineAtom = event.target.closest('.syntax-mark.inline-atom');
+  if (inlineAtom && !event.target.closest('a[href], .ink-image button') && !(event.shiftKey || event.ctrlKey || event.metaKey)) {
+    event.preventDefault();
+    const rect = inlineAtom.getBoundingClientRect();
+    const after = event.clientX >= rect.left + rect.width / 2;
+    const pos = point(inlineAtom, after ? inlineAtom.childNodes.length : 0);
+    if (pos !== null) restore({ a: pos, f: pos });
+    return;
+  }
+  const mathPreview = event.target.closest('.math-preview');
+  if (mathPreview && !(event.ctrlKey || event.metaKey)) {
+    event.preventDefault();
+    enterMathEditor(mathPreview.closest('.block'));
+    return;
+  }
   const tableCell = event.target.closest('.table-wysiwyg th, .table-wysiwyg td');
   if (tableCell && !(event.ctrlKey || event.metaKey)) {
     event.preventDefault();
@@ -3886,18 +4242,41 @@ editor.addEventListener('dblclick', (event) => {
   if (event.target.closest('.table-wysiwyg')) return;
   const rich = event.target.closest('.rich-block');
   if (!rich || event.target.closest('.block-source') || interactiveInBlock(event.target)) return;
+  const richBlock = blocks.find((b) => b.id === rich.dataset.id);
+  if (richBlock?.type === 'html') {
+    event.preventDefault();
+    toggleHtmlEdit(richBlock.id, true);
+    return;
+  }
+  if (richBlock && richBlock.type !== 'table') return;
   event.preventDefault();
   enterSourceEdit(rich.dataset.id);
 });
-// 点块外（任何位置，含工具栏 / 面板 / 其他块）退出原文态，回到预览。
+// 点块外（任何位置，含工具栏 / 面板 / 其他块）退出原文态，回到预览；HTML 源码子编辑同理。
 document.addEventListener('mousedown', (event) => {
+  if (htmlEditId) {
+    const owner = event.target.closest?.('.block');
+    if (!owner || owner.dataset.id !== htmlEditId) {
+      const leaving = htmlEditId;
+      htmlEditId = null;
+      refreshTableBlock(leaving);
+      updateActive();
+    }
+  }
   if (!sourceEditId) return;
   const block = event.target.closest?.('.block');
   if (!block || block.dataset.id !== sourceEditId) exitSourceEdit({ focus: false });
 });
 editor.addEventListener('click', (event) => {
   const editSource = event.target.closest('.block-edit-source');
-  if (editSource && !composing) { event.preventDefault(); enterSourceEdit(editSource.dataset.editSource); return; }
+  if (editSource && !composing) {
+    event.preventDefault();
+    const id = editSource.dataset.editSource;
+    const block = blocks.find((b) => b.id === id);
+    if (block?.type === 'html') toggleHtmlEdit(id);
+    else enterSourceEdit(id);
+    return;
+  }
   const task = event.target.closest('.task-box');
   if (task && !composing) {
     event.preventDefault();
@@ -4173,7 +4552,7 @@ function installNativeDocument(result, action) {
   }
   if (typeof result.text === 'string') {
     savedText = typeof result.savedText === 'string' ? result.savedText : result.text;
-    history = []; future = []; lastKind = ''; activeId = null; sourceEditId = null; richSelect = null;
+    history = []; future = []; lastKind = ''; activeId = null; sourceEditId = null; htmlEditId = null; richSelect = null;
     imageCache.clear();
     beforeSelection = { a: 0, f: 0 };
     apply(result.text, { a: 0, f: 0 }, 'native', false);
@@ -4422,7 +4801,7 @@ if (desktop) {
   setTip($('save'), '保存到原文件（Ctrl+S）；另存为（Ctrl+Shift+S）');
   setTip($('rename'), '另存为新名称', null);
   $('dirty').setAttribute('aria-label', '尚未保存的修改');
-  $('help-body').innerHTML = '<p>Ctrl+N 新建，Ctrl+O 打开，Ctrl+S 保存到原文件，Ctrl+Shift+S 另存为；Ctrl+F 定位查找，Ctrl+H 定位替换，Ctrl+B / I 设置格式，Ctrl+K 插入链接，Ctrl+Z 撤销，Ctrl+Y / Ctrl+Shift+Z 重做；Ctrl+/ 源码视图，F8 进入或退出沉浸写作，F11 全屏，Esc 逐级退出工具栏隐藏与沉浸写作。</p><p>表格与对齐、分割线、多级列表、任务清单、安全 HTML、转义字符与本地 KaTeX 数学排版；代码块支持离线语法高亮，Setext 标题、缩进代码块与裸 URL 可用。脚注 [^标签] 与链接引用 [文字][标签] 可用，定义写在顶层行；点击角标跳到定义。表格点击任意单元格直接编辑，Tab / Shift+Tab 在单元格间移动，Enter 进入下一行同列；代码、公式、HTML 等其余复杂块点击保持预览，双击块体或点「编辑原文」按钮进入原文编辑，Esc 或点击块外返回预览；Tab / Shift+Tab 缩进列表。Ctrl+点击链接在系统浏览器打开。</p><p class="help-small"><small>截图可直接粘贴或拖入编辑器，一次可粘贴多张，自动保存为文档目录内的图片文件并插入相对路径（png / jpg / gif / webp 等常见格式，单张不超过 5 MB）。「文件 → 插入图片…」可从本地多选图片插入；图片加载完成后右上角可放大查看、替换或删除引用：替换与删除只改 Markdown，不覆盖或删除磁盘文件，删除可一步撤销。灯箱里旋转或翻转后可用「另存为…」导出新的 PNG，不改文档引用。图片 ![说明](相对路径) 显示为占位卡片，保存文档后可读取同目录图片；网络图片（仅 https）点击后加载。「文件」菜单的「导出 HTML」生成离线单文件，内嵌公式与图片（未加载的本地图片在导出时自动读取嵌入）；「导出 PDF」用同一离线管线生成打印版式 PDF，导出中状态栏提示进度，完成后提示完整保存路径。纯离线，无云端上传；恢复草稿不代替保存文件。打开 UTF-8 / UTF-8 BOM 的 .md / .markdown / .txt（不超过 10 MB）；保留原换行方式。GBK 等编码请先转为 UTF-8。支持 Windows 10/11 64 位；真实中文输入法仍需设备验证。非完整 CommonMark。开源组件许可见安装目录 THIRD-PARTY-NOTICES.txt。</small></p>';
+  $('help-body').innerHTML = '<p>Ctrl+N 新建，Ctrl+O 打开，Ctrl+S 保存到原文件，Ctrl+Shift+S 另存为；Ctrl+F 定位查找，Ctrl+H 定位替换，Ctrl+B / I 设置格式，Ctrl+K 插入链接，Ctrl+Z 撤销，Ctrl+Y / Ctrl+Shift+Z 重做；Ctrl+/ 源码视图，F8 进入或退出沉浸写作，F11 全屏，Esc 逐级退出工具栏隐藏与沉浸写作。</p><p>表格与对齐、分割线、多级列表、任务清单、安全 HTML、转义字符与本地 KaTeX 数学排版；代码块支持离线语法高亮，Setext 标题、缩进代码块与裸 URL 可用。脚注 [^标签] 与链接引用 [文字][标签] 可用，定义写在顶层行；点击角标跳到定义。表格点击任意单元格直接编辑，Tab / Shift+Tab 在单元格间移动，Enter 进入下一行同列，活动表格的工具栏可插入/删除行列并循环切换对齐；代码块点击正文就地编辑并保持高亮，Enter 换行、Tab 两空格；公式块点击进入 TeX 编辑并实时预览，失焦恢复渲染；HTML 默认保持安全预览并支持 details/summary 展开，点「编辑 HTML 源码」进入显式源码子模式实时预览，Esc 或点击块外返回预览；水平线为原子渲染块。普通段落、标题与列表中的行内公式、行内图片与安全 HTML 按原子就地编辑。列表用 Tab / Shift+Tab 缩进与退级；畸形表格回退原文编辑。Ctrl+点击链接在系统浏览器打开。</p><p class="help-small"><small>截图可直接粘贴或拖入编辑器，一次可粘贴多张，自动保存为文档目录内的图片文件并插入相对路径（png / jpg / gif / webp 等常见格式，单张不超过 5 MB）。「文件 → 插入图片…」可从本地多选图片插入；图片加载完成后右上角可放大查看、替换或删除引用：替换与删除只改 Markdown，不覆盖或删除磁盘文件，删除可一步撤销。灯箱里旋转或翻转后可用「另存为…」导出新的 PNG，不改文档引用。图片 ![说明](相对路径) 显示为占位卡片，保存文档后可读取同目录图片；网络图片（仅 https）点击后加载。「文件」菜单的「导出 HTML」生成离线单文件，内嵌公式与图片（未加载的本地图片在导出时自动读取嵌入）；「导出 PDF」用同一离线管线生成打印版式 PDF，导出中状态栏提示进度，完成后提示完整保存路径。纯离线，无云端上传；恢复草稿不代替保存文件。打开 UTF-8 / UTF-8 BOM 的 .md / .markdown / .txt（不超过 10 MB）；保留原换行方式。GBK 等编码请先转为 UTF-8。支持 Windows 10/11 64 位；真实中文输入法仍需设备验证。非完整 CommonMark。开源组件许可见安装目录 THIRD-PARTY-NOTICES.txt。</small></p>';
   desktop.onCommand(nativeCommand);
   await runDesktop('restore');
   desktopReady = true;

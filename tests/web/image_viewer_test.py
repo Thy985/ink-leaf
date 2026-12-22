@@ -68,6 +68,11 @@ def blur(page):
     page.locator("#status").click()
     page.wait_for_timeout(60)
 
+def click_action(page, selector, index=0):
+    button = page.locator(selector).nth(index)
+    button.locator('xpath=ancestor::*[contains(@class,"ink-image-ready")]').hover()
+    button.click()
+
 
 def wait_for_state(page, predicate, what, timeout=10):
     deadline = time.monotonic() + timeout
@@ -108,17 +113,24 @@ with sync_playwright() as playwright:
         assert page.locator("#editor .ink-image-zoom").count() == 2, "每张就绪图片都应有放大入口"
         cases.append("图片就绪后出现放大查看入口")
 
-        # --- 输入模型不回归：点击图片本体仍然进入编辑，不打开查看器 ---
+        # --- M4 契约：点击图片本体不打开查看器，而是把光标落到行内原子边界继续编辑 ---
         page.locator("#editor .ink-image-ready img").first.click()
         assert page.locator(".ink-image-viewer").count() == 0, "点击图片本体不得弹出查看器"
-        assert page.locator("#editor .rich-block.active").count() >= 1, "点击图片本体仍应进入原文编辑"
+        assert page.evaluate("() => document.activeElement?.id") == "editor", "点击图片本体应聚焦编辑器"
+        assert page.locator("#editor .rich-block").count() == 0, "图片是普通段落内的行内原子，不再退回整块源码"
+        page.keyboard.type("!")
+        page.wait_for_timeout(80)
+        assert markdown(page).startswith("# 图片查看器\n\n![横幅](") and "!\n\n![竖图]" in markdown(page), "光标应落在图片原子边界可直接输入"
+        page.keyboard.press("Control+z")
+        page.wait_for_timeout(80)
+        assert markdown(page) == raw, "撤销后恢复原文档"
         assert viewer_state(page) is None, "未打开时没有查看器状态"
         blur(page)
         page.wait_for_selector("#editor .ink-image-ready img")
-        cases.append("点击图片本体仍进入编辑，查看器不抢入口")
+        cases.append("点击图片本体进入行内编辑而不打开查看器，查看器不抢入口")
 
         # --- 打开：集合、序号、原始尺寸、适应窗口 ---
-        page.locator("#editor .ink-image-zoom").first.click()
+        click_action(page, "#editor .ink-image-zoom", 0)
         page.wait_for_selector(".ink-image-viewer:not([hidden])")
         state = wait_for_state(page, lambda s: not s["loading"] and s["naturalWidth"] > 0, "首图加载")
         assert state["open"] is True
@@ -196,7 +208,7 @@ with sync_playwright() as playwright:
         cases.append("Esc 关闭并把焦点还给入口")
 
         # --- 再次打开：重新取快照，按钮入口仍可用 ---
-        page.locator("#editor .ink-image-zoom").nth(1).click()
+        click_action(page, "#editor .ink-image-zoom", 1)
         state = wait_for_state(page, lambda s: s["open"] and not s["loading"] and s["naturalWidth"] > 0, "从第二张重新打开")
         assert state["index"] == 1, "从哪张入口打开就从哪张开始"
         page.locator('.ink-image-viewer [data-action="close"]').click()

@@ -367,6 +367,49 @@ export function updateTableCell(raw, row, col, text) {
 
 // 在 afterRow 之后插入一个等列空行；afterRow 为 -1 或 0（表头）都表示插在表头后的
 // 第一条数据行位置。返回值带新行索引，调用方据此定位光标；失败返回 null。
+// M5 就地编辑用的块内正文切分：保留原围栏/定界符与换行布局，只把正文交给编辑宿主，
+// 写回时按 prefix + body + suffix 原样拼回，避免语言串、`$$`/`\[` 定界符被重新格式化。
+export function codeParts(raw) {
+  const text = String(raw ?? '');
+  const open = text.match(/^ {0,3}(`{3,}|~{3,})[^\n]*(?:\n|$)/);
+  if (!open) return { prefix: '', body: text, suffix: '', start: 0, end: text.length, fenced: false };
+  const prefixLength = open[0].length;
+  if (!open[0].endsWith('\n')) return { prefix: text, body: '', suffix: '', start: text.length, end: text.length, fenced: true };
+  const fenceChar = open[1][0];
+  const rest = text.slice(prefixLength);
+  const closeRe = new RegExp(`(?:^|\\n)( {0,3}${fenceChar === '`' ? '`' : '~'}{${open[1].length},}[ \\t]*)$`);
+  const close = rest.match(closeRe);
+  const body = close ? rest.slice(0, close.index) : rest;
+  const suffix = close ? rest.slice(close.index) : '';
+  return {
+    prefix: text.slice(0, prefixLength),
+    body,
+    suffix,
+    start: prefixLength,
+    end: prefixLength + body.length,
+    fenced: true,
+  };
+}
+
+export function mathParts(raw) {
+  const text = String(raw ?? '');
+  const split = (open, close) => {
+    if (!text.startsWith(open) || text.length < open.length + close.length || !text.endsWith(close)) return null;
+    let prefix = open;
+    let start = open.length;
+    if (text[start] === '\n') { prefix += '\n'; start += 1; }
+    let end = text.length - close.length;
+    let suffix = close;
+    if (end > start && text[end - 1] === '\n') { suffix = `\n${close}`; end -= 1; }
+    return { prefix, body: text.slice(start, end), suffix, start, end };
+  };
+  const dd = split('$$', '$$');
+  if (dd) return dd;
+  const bracket = split('\\[', '\\]');
+  if (bracket) return bracket;
+  return { prefix: '', body: text, suffix: '', start: 0, end: text.length };
+}
+
 export function insertTableRow(raw, afterRow) {
   const table = parseTable(raw);
   if (!table) return null;
@@ -375,6 +418,75 @@ export function insertTableRow(raw, afterRow) {
   const at = afterRow < 0 ? 1 : afterRow + 1;
   rows.splice(at, 0, Array(table.rows[0].length).fill(''));
   return { raw: serializeTable({ aligns: table.aligns, rows }), row: at };
+}
+
+// 删除数据行；表头是 GFM 表格的必要结构，不可删除。删光数据行时保留表头 + 分隔行，
+// 仍是一张合法表。返回落点行（优先同索引的下一行，已越界则上一行，空表落到表头）。
+export function deleteTableRow(raw, row) {
+  const table = parseTable(raw);
+  if (!table || !Number.isInteger(row) || row <= 0 || row >= table.rows.length) return null;
+  const rows = table.rows.map((cells) => cells.map((cell) => cell.text));
+  rows.splice(row, 1);
+  return { raw: serializeTable({ aligns: table.aligns, rows }), row: Math.min(row, rows.length - 1) };
+}
+
+// 在 afterCol 后插入一列；afterCol === -1 表示插到最左列。表头、所有数据行与分隔行同步
+// 补齐，新列采用默认对齐（---），空单元格。返回新列索引。
+export function insertTableColumn(raw, afterCol, align = '') {
+  const table = parseTable(raw);
+  if (!table) return null;
+  const columns = table.rows[0].length;
+  if (!Number.isInteger(afterCol) || afterCol < -1 || afterCol >= columns) return null;
+  if (!['', 'left', 'center', 'right'].includes(align)) return null;
+  const at = afterCol + 1;
+  const rows = table.rows.map((cells) => {
+    const out = cells.map((cell) => cell.text);
+    out.splice(at, 0, '');
+    return out;
+  });
+  const aligns = [...table.aligns];
+  aligns.splice(at, 0, align);
+  return { raw: serializeTable({ aligns, rows }), col: at };
+}
+
+// 至少保留一列；删列时所有行与对齐定义一起删除。返回落点列（优先右侧补位，越界则左移）。
+export function deleteTableColumn(raw, col) {
+  const table = parseTable(raw);
+  if (!table) return null;
+  const columns = table.rows[0].length;
+  if (!Number.isInteger(col) || col < 0 || col >= columns || columns <= 1) return null;
+  const rows = table.rows.map((cells) => {
+    const out = cells.map((cell) => cell.text);
+    out.splice(col, 1);
+    return out;
+  });
+  const aligns = [...table.aligns];
+  aligns.splice(col, 1);
+  return { raw: serializeTable({ aligns, rows }), col: Math.min(col, columns - 2) };
+}
+
+export function setTableColumnAlign(raw, col, align) {
+  const table = parseTable(raw);
+  if (!table) return null;
+  if (!Number.isInteger(col) || col < 0 || col >= table.rows[0].length) return null;
+  if (!['', 'left', 'center', 'right'].includes(align)) return null;
+  const rows = table.rows.map((cells) => cells.map((cell) => cell.text));
+  const aligns = [...table.aligns];
+  aligns[col] = align;
+  return serializeTable({ aligns, rows });
+}
+
+// 默认 → 左 → 中 → 右 → 默认。direction 允许反向循环，供工具栏/键盘扩展。
+export function cycleTableAlign(raw, col, direction = 1) {
+  const table = parseTable(raw);
+  if (!table) return null;
+  if (!Number.isInteger(col) || col < 0 || col >= table.rows[0].length) return null;
+  const order = ['', 'left', 'center', 'right'];
+  const current = Math.max(0, order.indexOf(table.aligns[col] ?? ''));
+  const step = direction < 0 ? -1 : 1;
+  const align = order[(current + step + order.length) % order.length];
+  const next = setTableColumnAlign(raw, col, align);
+  return next === null ? null : { raw: next, align };
 }
 
 const FOOTNOTE_REF_RE = /(?<!\\)\[\^([^\]\s]{1,64})\]/g;
@@ -421,6 +533,9 @@ function scannableText(block){
     .replace(/\\\([^\s][\s\S]*?\\\)/g,'')
     .replace(/(?:https?:\/\/|mailto:)[^\s]*/gi,'')
     .replace(/\]\([^)\s]*\)/g,']')
+    // M4：成对行内 HTML 是整体原子，内部文字不参与 Markdown 解析；脚注/双链扫描必须同样
+    // 忽略其内容，否则会给渲染器根本不会生成锚点的 `[^label]` 编号，留下孤立回链。
+    .replace(/<([a-zA-Z][a-zA-Z0-9-]*)(?:\s[^<>\n]*)?>[\s\S]*?<\/\1\s*>/g,'')
     .replace(/<[!/A-Za-z/][^<>\n]*>/g,'');
   return stripInlineDollarMath(scannable);
 }
@@ -541,8 +656,9 @@ function startsUrl(text, pos) {
   return /^(?:https?:\/\/|mailto:)/i.test(text.slice(pos));
 }
 
-export function renderInline(raw, doc = null){
+export function renderInline(raw, doc = null, inlineAtom = null){
   const input=String(raw??'');
+  const atom=(rawText,kind,at,extra={})=>`<span class="syntax-mark inline-atom" data-mark="${kind}" data-at="${at}" data-end="${at+rawText.length}" data-raw="${escape(rawText)}" contenteditable="false">${inlineAtom(kind,rawText,extra)}</span>`;
   const render=(text,base,allowCode=true,allowLinks=true)=>{let out='',pos=0;
     while(pos<text.length){
       if (allowLinks && startsUrl(text, pos)) {
@@ -556,7 +672,116 @@ export function renderInline(raw, doc = null){
           }
         }
       }
-      if(text[pos]==='\\' && pos+1<text.length && /[\\`*_[\]~<>()[\]{}#+.!|_-]/.test(text[pos+1])) { out+=syntax('\\','escape',base+pos)+escape(text[pos+1]); pos+=2; continue; }
+      if (allowLinks && text[pos] === '<') {
+        const rest = text.slice(pos);
+        const uri = rest.match(/^<([A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>]*)>/);
+        const email = uri ? null : rest.match(/^<([A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*)>/);
+        if (uri && isSafeLinkTarget(uri[1])) {
+          const rawLink = uri[0], href = uri[1];
+          out += syntax('<', 'autolink-open', base + pos)
+            + `<a href="${escape(href)}" target="_blank" rel="noopener noreferrer">${escape(href)}</a>`
+            + syntax('>', 'autolink-close', base + pos + rawLink.length - 1, base + pos + rawLink.length);
+          pos += rawLink.length;
+          continue;
+        }
+        if (email) {
+          const rawLink = email[0], address = email[1];
+          out += syntax('<', 'autolink-open', base + pos)
+            + `<a href="mailto:${escape(address)}" target="_blank" rel="noopener noreferrer">${escape(address)}</a>`
+            + syntax('>', 'autolink-close', base + pos + rawLink.length - 1, base + pos + rawLink.length);
+          pos += rawLink.length;
+          continue;
+        }
+      }
+      if (inlineAtom && text[pos] === '$') {
+        let openingSlashes = 0;
+        for (let j = pos - 1; j >= 0 && text[j] === '\\'; j -= 1) openingSlashes += 1;
+        if (openingSlashes % 2 === 0 && text[pos + 1] !== '$' && text[pos + 1] && !/\s/.test(text[pos + 1])) {
+          let end = pos + 1;
+          while ((end = text.indexOf('$', end)) >= 0) {
+            let slashes = 0;
+            for (let j = end - 1; j >= 0 && text[j] === '\\'; j--) slashes += 1;
+            if (slashes % 2 === 0) break;
+            end += 1;
+          }
+          if (end > pos + 1 && !text.slice(pos + 1, end).includes('\n') && !/\s/.test(text[end - 1]) && !/\d/.test(text[end + 1] || '')) {
+            const rawMath = text.slice(pos, end + 1);
+            out += atom(rawMath, 'math', base + pos, { source: text.slice(pos + 1, end) });
+            pos = end + 1;
+            continue;
+          }
+        }
+      }
+      if (inlineAtom && text.startsWith('\\(', pos)) {
+        let end = pos + 2;
+        while ((end = text.indexOf('\\)', end)) >= 0) {
+          let slashes = 0;
+          for (let j = end - 1; j >= 0 && text[j] === '\\'; j--) slashes += 1;
+          if (slashes % 2 === 0) break;
+          end += 2;
+        }
+        if (end > pos + 2 && !text.slice(pos + 2, end).includes('\n')) {
+          const rawMath = text.slice(pos, end + 2);
+          out += atom(rawMath, 'math', base + pos, { source: text.slice(pos + 2, end) });
+          pos = end + 2;
+          continue;
+        }
+      }
+      if (inlineAtom && text[pos] === '!' && text[pos + 1] === '[') {
+        // 复用 scanImageRanges 的括号/代码段扫描，alt 里的 `](`（例如 `a \`x](y)\` b`）
+        // 不会被误当成图片地址起点；引用式与快捷引用式与 markdown-it 保持同一口径。
+        const found = scanImageRanges(text.slice(pos), (label) => Boolean(doc?.links?.get(normalizeLabel(label))))[0];
+        if (found && found.start === 0) {
+          const rawImage = found.raw;
+          const after = rawImage.slice(3 + found.alt.length);
+          if (after.startsWith('(') && after.endsWith(')')) {
+            const inner = after.slice(1, -1).trim();
+            const dest = inner.match(/^(\S*)(?:\s+(?:"([^"]*)"|'([^']*)'|\(([^)]*)\)))?$/);
+            if (dest) {
+              out += atom(rawImage, 'image', base + pos, { src: dest[1].replace(/^<|>$/g, ''), alt: found.alt, title: dest[2] ?? dest[3] ?? dest[4] ?? '' });
+              pos += rawImage.length;
+              continue;
+            }
+          } else {
+            const label = after.startsWith('[') ? after.slice(1, -1) : found.alt;
+            const entry = doc?.links?.get(normalizeLabel(label));
+            if (entry) {
+              out += atom(rawImage, 'image', base + pos, { src: entry.url, alt: found.alt, title: entry.title || '' });
+              pos += rawImage.length;
+              continue;
+            }
+          }
+        }
+      }
+      if (inlineAtom && text.startsWith('<!--', pos)) {
+        const comment = text.slice(pos).match(/^<!--[\s\S]*?-->/);
+        if (comment) {
+          out += syntax(comment[0], 'html-comment', base + pos);
+          pos += comment[0].length;
+          continue;
+        }
+      }
+      if (inlineAtom && text[pos] === '<') {
+        const pairedTag = text.slice(pos).match(/^<([a-zA-Z][a-zA-Z0-9-]*)(?:\s[^<>\n]*)?>[\s\S]*?<\/\1\s*>/);
+        const voidTag = !pairedTag && text.slice(pos).match(/^<(?:[a-zA-Z][a-zA-Z0-9-]*)(?:\s[^<>\n]*)?\/?>/);
+        const closeTag = !pairedTag && !voidTag && text.slice(pos).match(/^<\/[a-zA-Z][a-zA-Z0-9-]*\s*>/);
+        const rawTag = pairedTag?.[0] || voidTag?.[0] || closeTag?.[0];
+        if (rawTag && !rawTag.includes('\n')) {
+          out += atom(rawTag, 'html', base + pos);
+          pos += rawTag.length;
+          continue;
+        }
+      }
+      if (inlineAtom && text[pos] === '&') {
+        const entity = text.slice(pos).match(/^&(?:#\d+|#x[\da-fA-F]+|[a-zA-Z][a-zA-Z0-9]+);/);
+        if (entity) {
+          out += atom(entity[0], 'entity', base + pos);
+          pos += entity[0].length;
+          continue;
+        }
+      }
+      if(inlineAtom && text[pos]==='\\' && pos+1<text.length && /[\\`*_[\]~<>()[\]{}#+.!|$_-]/.test(text[pos+1])) { const rawEscape=text.slice(pos,pos+2); out+=atom(rawEscape,'escape',base+pos,{visible:text[pos+1]}); pos+=2; continue; }
+      if(text[pos]==='\\' && pos+1<text.length && /[\\`*_[\]~<>()[\]{}#+.!|$_-]/.test(text[pos+1])) { out+=syntax('\\','escape',base+pos)+escape(text[pos+1]); pos+=2; continue; }
       if (doc && text[pos] === '[' && text[pos + 1] === '^') {
         const ref = text.slice(pos).match(/^\[\^([^\]\s]{1,64})\]/);
         const entry = ref ? doc.footnotes.get(normalizeLabel(ref[1])) : null;
@@ -584,6 +809,6 @@ export function renderInline(raw, doc = null){
       const strong=text.slice(pos).match(/^(\*\*|__)(?=\S)([\s\S]+?)\1/);if(strong){const closeAt=base+pos+strong[1].length+strong[2].length;out+=syntax(strong[1],'strong',base+pos)+`<strong>${render(strong[2],base+pos+strong[1].length,false,allowLinks)}</strong>`+syntax(strong[1],'strong',closeAt);pos+=strong[0].length;continue;}
       const emphasis=text.slice(pos).match(/^(\*|_)(?=\S)([\s\S]+?)\1/);if(emphasis){const closeAt=base+pos+emphasis[1].length+emphasis[2].length;out+=syntax(emphasis[1],'emphasis',base+pos)+`<em>${render(emphasis[2],base+pos+emphasis[1].length,false,allowLinks)}</em>`+syntax(emphasis[1],'emphasis',closeAt);pos+=emphasis[0].length;continue;}
       const strike=text.slice(pos).match(/^~~(?=\S)([\s\S]+?)~~/);if(strike){const closeAt=base+pos+2+strike[1].length;out+=syntax('~~','strike',base+pos)+`<del>${render(strike[1],base+pos+2,false,allowLinks)}</del>`+syntax('~~','strike',closeAt);pos+=strike[0].length;continue;}
-      let end=pos+1;while(end<text.length&&! '`*_~[\\'.includes(text[end])&&!(allowLinks&&startsUrl(text,end)))end++;out+=escape(text.slice(pos,end));pos=end;
+      let end=pos+1;while(end<text.length&&! '`*_~[\\'.includes(text[end])&&!(inlineAtom&&'$!<&'.includes(text[end]))&&!(allowLinks&&startsUrl(text,end)))end++;out+=escape(text.slice(pos,end));pos=end;
     } return out;}; return render(input,0);
 }

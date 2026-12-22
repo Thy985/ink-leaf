@@ -134,7 +134,8 @@ with sync_playwright() as p:
     ok('块边界删除与模型合并')
 
     load('```js\nlet a = 1;\n```\n')
-    caret(0, len('```js\nlet a = 1;'))
+    page.locator('#editor .code-editor').click()
+    page.keyboard.press('End')
     page.keyboard.press('Enter')
     page.keyboard.type('let b = 2;')
     assert markdown() == '```js\nlet a = 1;\nlet b = 2;\n```\n', repr(markdown())
