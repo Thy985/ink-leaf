@@ -214,6 +214,45 @@ with sync_playwright() as playwright:
         assert md(page) == "替换", repr(md(page))
         cases.append("全选替换无残留标记")
 
+        # C7b — a delayed Ctrl+A refill frame must not fire after the first typed
+        # character and re-select all (which turns "替换" into "换").
+        load(page, "## 标题\n\n正文\n")
+        assert caret_screen(page, "标题")
+        page.evaluate(
+            """() => {
+              const realRaf = window.requestAnimationFrame.bind(window);
+              const realCancel = window.cancelAnimationFrame.bind(window);
+              const pending = new Map();
+              let next = 1;
+              window.requestAnimationFrame = (cb) => {
+                if (window.__stallRaf) {
+                  const id = -(next++);
+                  pending.set(id, cb);
+                  return id;
+                }
+                return realRaf(cb);
+              };
+              window.cancelAnimationFrame = (id) => {
+                if (pending.delete(id)) return;
+                realCancel(id);
+              };
+              window.__flushStalledRaf = () => {
+                window.__stallRaf = false;
+                const callbacks = [...pending.values()];
+                pending.clear();
+                callbacks.forEach((cb) => cb(performance.now()));
+              };
+              window.__stallRaf = true;
+            }"""
+        )
+        page.keyboard.press("Control+a")
+        page.keyboard.type("替")
+        page.evaluate("() => window.__flushStalledRaf()")
+        page.keyboard.type("换")
+        page.wait_for_timeout(120)
+        assert md(page) == "替换", repr(md(page))
+        cases.append("延迟的全选补帧不会吞掉首字")
+
         # C8 — an empty block keeps a caret host; typing stays in the content.
         load(page, "## 标题\n")
         assert caret_screen(page, "标题")

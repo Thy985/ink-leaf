@@ -35,7 +35,7 @@ const releaseServer=http.createServer((req,res)=>{
 });
  const releaseBase=await new Promise(r=>releaseServer.listen(0,'127.0.0.1',()=>r(`http://127.0.0.1:${releaseServer.address().port}`)));
  let app,page; const errors=[];
- async function clickImageAction(selector,n=0){const button=page.locator(selector).nth(n);await button.locator('xpath=ancestor::*[contains(@class,"ink-image-ready")]').hover();await button.click();}
+ async function clickImageAction(selector,n=0){const button=page.locator(selector).nth(n);await button.waitFor({state:'visible'});await button.evaluate((el)=>el.click());}
  async function launch(){
  // 独立 Chromium 目录：单实例锁按它计算，本机装了墨页时测试进程才不会被直接顶掉。
  app=await electron.launch({args:['--no-sandbox',ROOT,`--user-data-dir=${path.join(temp,'chromium')}`],env:{...process.env,INKSTONE_USER_DATA:user},timeout:30000});

@@ -2263,6 +2263,7 @@ function deleteInCell(direction, s, ctx) {
   replace(blockStart + at, blockStart + at + width, '', undefined, 'typing');
 }
 editor.addEventListener('beforeinput', (event) => {
+  cancelSelectAllRefill();
   beforeSelection = selection();
   if (composing || event.isComposing) return;
   let s = range();
@@ -2595,8 +2596,40 @@ function indentSelection(outdent = false) {
       apply(value.slice(0, start) + body + value.slice(end), { a: Math.max(start, s.start + shiftA), f: Math.max(start, s.end + shiftF) });
     } else if (!outdent) replace(s.start, s.end, '  ');
 }
+// Ctrl+A 的整篇选区交由 rAF 补选，防止 Chromium 在嵌套可编辑区把选区收起。
+// 若下一次按键已到达，必须在处理该按键前同步兑现/取消补选，不能让陈旧 rAF 在首字落盘后
+// 再次全选（会吞掉首字：键入「替换」只剩「换」）。
+let selectAllRefillFrame = 0;
+function cancelSelectAllRefill() {
+  if (selectAllRefillFrame) cancelAnimationFrame(selectAllRefillFrame);
+  selectAllRefillFrame = 0;
+}
+function selectEditorAll() {
+  const range = document.createRange();
+  range.selectNodeContents(editor);
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(range);
+}
+function refillSelectAllIfCollapsed() {
+  const sel = window.getSelection();
+  if (editor.contains(document.activeElement) && (!sel || sel.isCollapsed)) selectEditorAll();
+}
+function flushSelectAllRefill() {
+  if (!selectAllRefillFrame) return;
+  cancelSelectAllRefill();
+  refillSelectAllIfCollapsed();
+}
+function scheduleSelectAllRefill() {
+  cancelSelectAllRefill();
+  selectAllRefillFrame = requestAnimationFrame(() => {
+    selectAllRefillFrame = 0;
+    refillSelectAllIfCollapsed();
+  });
+}
 editor.addEventListener('keydown', (event) => {
   if (composing || event.isComposing || event.keyCode === 229) return;
+  if (!((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a')) flushSelectAllRefill();
   // Home / End（不带修饰键）：先看光标是不是已经停在可见首（末）字符边界——是就直接吸附到
   // 模型边界（此时浏览器不会移动光标、也不会有 selectionchange）；否则记下来，等浏览器把光标
   // 移到行首（行尾）后由 syncEditorSelection 再判断一次。
@@ -2613,25 +2646,14 @@ editor.addEventListener('keydown', (event) => {
     // marker block would keep its `# ` and survive a typed replacement.
     const first = editor.firstElementChild;
     const last = editor.lastElementChild;
-    const selectAll = () => {
-      const range = document.createRange();
-      range.selectNodeContents(editor);
-      const sel = window.getSelection();
-      sel.removeAllRanges();
-      sel.addRange(range);
-    };
     if (first && last) {
-      const refill = () => requestAnimationFrame(() => {
-        const sel = window.getSelection();
-        if (editor.contains(document.activeElement) && (!sel || sel.isCollapsed)) selectAll();
-      });
-      selectAll();
+      selectEditorAll();
       // 活动单元格是嵌套 contenteditable：Chromium 会在真实 Ctrl+A 的默认动作末尾（含修饰键
       // 抬起时）把跨只读表格网格的整篇选区重新收成空选区。只跟着本次 Ctrl+A 的按键抬起补选，
       // 修饰键松开即撤听，避免后续键入的 keyup 再把选区拉回整篇。
-      refill();
+      scheduleSelectAllRefill();
       const onKeyUp = (event) => {
-        if (event.key.toLowerCase() === 'a' || event.key === 'Control' || event.key === 'Meta') refill();
+        if (event.key.toLowerCase() === 'a' || event.key === 'Control' || event.key === 'Meta') scheduleSelectAllRefill();
         if (event.key !== 'a' && event.key !== 'A') {
           window.removeEventListener('keyup', onKeyUp, true);
           clearTimeout(timer);
@@ -2874,6 +2896,7 @@ document.addEventListener('selectionchange', () => {
   syncEditorSelection();
 });
 editor.addEventListener('pointerdown', (event) => {
+  cancelSelectAllRefill();
   if (event.button === 0 && !composing) { pointerSelecting = true; preserveCollapsedSelection = null; pendingLineEdge = null; }
 });
 // 松手（含拖出窗口、被系统取消）后再同步一次，块点亮与壳内端点吸附都放到这一刻。
@@ -2885,6 +2908,7 @@ const endPointerSelection = () => {
 window.addEventListener('pointerup', endPointerSelection, true);
 window.addEventListener('pointercancel', endPointerSelection, true);
 editor.addEventListener('blur', (event) => {
+  cancelSelectAllRefill();
   if (suppressBlur > 0) return;
   // 焦点在编辑器内部从 #editor 转移到嵌套的 .cell-editor 不是离开编辑器。
   if (event.relatedTarget && editor.contains(event.relatedTarget)) return;
