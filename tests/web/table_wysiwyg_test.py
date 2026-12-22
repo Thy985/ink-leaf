@@ -225,8 +225,8 @@ with sync_playwright() as p:
     click_cell(1, 1)
     assert active_cell() == (1, 1)
     assert page.locator('.cell-editor').count() == 1
-    assert '$x^2$' in page.locator('.cell-editor').inner_text()
-    assert page.locator('.cell-editor .katex').count() == 0
+    assert page.locator('.cell-editor .katex').count() == 1
+    assert page.locator('.table-wysiwyg .katex').count() == 1
     blur()
     assert page.locator('.cell-editor').count() == 0
     assert page.locator('.table-wysiwyg strong').count() == 1
@@ -400,6 +400,89 @@ with sync_playwright() as p:
     assert page.locator('.table-wysiwyg tr').count() == 2
     assert page.locator('.table-wysiwyg img').count() == 2
     ok('单元格一次粘贴多图以空格相连不撑断表格行')
+
+    # 20. M3 表格上下文工具栏：行列插入/删除、对齐循环、表头/单列边界与撤销。
+    t3 = '| A | B | C |\n| --- | :---: | ---: |\n| 1 | 2 | 3 |'
+    load(t3); blur()
+    assert page.locator('#table-tools').is_hidden()
+    click_cell(1, 1)
+    assert page.locator('#table-tools').is_visible()
+    align_btn = page.locator('[data-table-command="align-cycle"]')
+    assert align_btn.inner_text() == '对齐：居中', align_btn.inner_text()
+    assert not page.locator('[data-table-command="row-delete"]').is_disabled()
+    page.locator('[data-table-command="row-above"]').click(); page.wait_for_timeout(80)
+    assert active_cell() == (1, 1), active_cell()
+    assert md() == '| A | B | C |\n| --- | :---: | ---: |\n|  |  |  |\n| 1 | 2 | 3 |', repr(md())
+    page.keyboard.press('Control+z'); page.wait_for_timeout(80)
+    assert md() == t3, repr(md())
+    assert active_cell() == (1, 1), active_cell()
+    click_cell(1, 1)
+    page.locator('[data-table-command="row-below"]').click(); page.wait_for_timeout(80)
+    assert md() == '| A | B | C |\n| --- | :---: | ---: |\n| 1 | 2 | 3 |\n|  |  |  |', repr(md())
+    assert active_cell() == (2, 1), active_cell()
+    page.locator('[data-table-command="col-left"]').click(); page.wait_for_timeout(80)
+    assert md() == '| A |  | B | C |\n| --- | --- | :---: | ---: |\n| 1 |  | 2 | 3 |\n|  |  |  |  |', repr(md())
+    assert active_cell() == (2, 1), active_cell()
+    page.locator('[data-table-command="col-right"]').click(); page.wait_for_timeout(80)
+    assert md().split('\n')[0] == '| A |  |  | B | C |', repr(md())
+    assert active_cell() == (2, 2), active_cell()
+    page.locator('[data-table-command="col-delete"]').click(); page.wait_for_timeout(80)
+    assert md().split('\n')[0] == '| A |  | B | C |', repr(md())
+    assert active_cell() == (2, 2), active_cell()
+    page.locator('[data-table-command="row-delete"]').click(); page.wait_for_timeout(80)
+    assert md() == '| A |  | B | C |\n| --- | --- | :---: | ---: |\n| 1 |  | 2 | 3 |', repr(md())
+    assert active_cell() == (1, 2), active_cell()
+    align_btn.click(); page.wait_for_timeout(60)
+    assert md().split('\n')[1] == '| --- | --- | ---: | ---: |', repr(md())
+    assert align_btn.inner_text() == '对齐：右对齐'
+    align_btn.click(); page.wait_for_timeout(60)
+    assert md().split('\n')[1] == '| --- | --- | --- | ---: |', repr(md())
+    align_btn.click(); page.wait_for_timeout(60)
+    assert md().split('\n')[1] == '| --- | --- | :--- | ---: |', repr(md())
+    assert align_btn.inner_text() == '对齐：左对齐'
+    align_btn.click(); page.wait_for_timeout(60)
+    assert md().split('\n')[1] == '| --- | --- | :---: | ---: |', repr(md())
+    assert align_btn.inner_text() == '对齐：居中'
+    click_cell(0, 0)
+    assert page.locator('[data-table-command="row-above"]').is_disabled()
+    assert page.locator('[data-table-command="row-delete"]').is_disabled()
+    blur()
+    assert page.locator('#table-tools').is_hidden()
+    ok('表格上下文工具栏插入/删除行列、循环对齐并支持撤销')
+
+    # 21. 单列表不能删列；表头下方插行生成第一条合法数据行；结构命令撤销不破坏原表。
+    single = '| A |\n| --- |\n| 1 |'
+    load(single); blur(); click_cell(0, 0)
+    assert page.locator('[data-table-command="col-delete"]').is_disabled()
+    page.locator('[data-table-command="row-below"]').click(); page.wait_for_timeout(80)
+    assert md() == '| A |\n| --- |\n|  |\n| 1 |', repr(md())
+    assert active_cell() == (1, 0), active_cell()
+    page.keyboard.press('Control+z'); page.wait_for_timeout(80)
+    assert md() == single, repr(md())
+    assert page.locator('.table-wysiwyg').count() == 1
+    ok('单列表禁止删列，表头下方插行与撤销保持合法结构')
+
+    # 22. M3 活动态装饰：列表圆点、任务复选框、引用竖线在 active 时仍可见。
+    load('- item\n\n- [ ] task\n\n> quote'); blur()
+    page.locator('.block.list').first.locator('.block-content').click(); page.wait_for_timeout(60)
+    list_style = page.evaluate('''() => {
+      const el = document.querySelector('.block.list.active');
+      const s = getComputedStyle(el, '::before');
+      return { display: s.display, content: s.content, width: s.width, visibility: s.visibility };
+    }''')
+    assert list_style['display'] != 'none' and list_style['content'] not in ('none', 'normal', '""'), list_style
+    task = page.locator('.block.task').first
+    task.locator('.task-body').click(); page.wait_for_timeout(60)
+    assert task.evaluate("el => el.classList.contains('active')")
+    box = task.locator('.task-box')
+    assert box.is_visible()
+    bb = box.bounding_box()
+    assert bb and bb['width'] >= 10 and bb['height'] >= 10, bb
+    quote = page.locator('.block.quote').first
+    quote.locator('.block-content').click(); page.wait_for_timeout(60)
+    border = quote.evaluate("el => { const s = getComputedStyle(el); return { width: parseFloat(s.borderLeftWidth), style: s.borderLeftStyle }; }")
+    assert border['style'] != 'none' and border['width'] > 0, border
+    ok('列表/任务/引用活动态保留可见块标记')
 
     assert not errors, errors
     b.close()

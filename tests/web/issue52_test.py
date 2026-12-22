@@ -207,32 +207,20 @@ with sync_playwright() as playwright:
         cases.append("编辑旁块不丢失任务项前缀，勾选仍生效")
         print("PASS", cases[-1], flush=True)
 
-        # Rich marked blocks render their full raw source in `.block-source`; their caret offsets
-        # must not be shifted by the hidden decoration prefix.
+        # 含行内公式的标题保持装饰前缀与可编辑内容：公式是原子，不再让整块退回源码双态。
         load(page, "## H $x$\n\n- item $y$\n")
         blur(page)
-        # 2026-12-19 D1：单击保持预览，显式动作（双击）才进原文态。
-        page.locator("#editor .heading .block-preview").click()
-        page.wait_for_timeout(80)
-        assert page.locator("#editor .heading .block-source").is_hidden()
-        page.locator("#editor .heading .block-preview").dblclick()
-        page.wait_for_timeout(80)
-        assert page.locator("#editor .heading .block-source").is_visible()
-        page.evaluate(
-            """() => {
-              const source = document.querySelector('#editor .heading .block-source');
-              const node = source.firstChild;
-              const r = document.createRange();
-              r.setStart(node, 4); r.collapse(true);
-              const s = getSelection(); s.removeAllRanges(); s.addRange(r);
-            }"""
-        )
-        page.wait_for_timeout(60)
-        assert page.evaluate("() => window.inkstoneGetSelection().f") == 4
+        assert page.locator("#editor .heading .rich-block").count() == 0
+        assert page.locator("#editor .heading .block-source").count() == 0
+        assert page.locator("#editor .heading .katex").count() == 1
+        assert page.locator("#editor .list .rich-block").count() == 0
+        assert page.locator("#editor .list .katex").count() == 1
+        page.locator("#editor .heading .block-content").click()
+        page.keyboard.press("End")
         page.keyboard.type("Z")
         page.wait_for_timeout(120)
-        assert markdown(page) == "## HZ $x$\n\n- item $y$\n", repr(markdown(page))
-        cases.append("富块标题的源码光标偏移不被隐藏标记吞掉")
+        assert markdown(page) == "## H $x$Z\n\n- item $y$\n", repr(markdown(page))
+        cases.append("含行内公式的标题保持装饰前缀、公式原子与可编辑内容")
         print("PASS", cases[-1], flush=True)
 
         # Setext underline is a decoration too, and round-trips.

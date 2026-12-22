@@ -35,6 +35,7 @@ const releaseServer=http.createServer((req,res)=>{
 });
  const releaseBase=await new Promise(r=>releaseServer.listen(0,'127.0.0.1',()=>r(`http://127.0.0.1:${releaseServer.address().port}`)));
  let app,page; const errors=[];
+ async function clickImageAction(selector,n=0){const button=page.locator(selector).nth(n);await button.locator('xpath=ancestor::*[contains(@class,"ink-image-ready")]').hover();await button.click();}
  async function launch(){
  // 独立 Chromium 目录：单实例锁按它计算，本机装了墨页时测试进程才不会被直接顶掉。
  app=await electron.launch({args:['--no-sandbox',ROOT,`--user-data-dir=${path.join(temp,'chromium')}`],env:{...process.env,INKSTONE_USER_DATA:user},timeout:30000});
@@ -252,8 +253,9 @@ const releaseServer=http.createServer((req,res)=>{
   await edit('# 换目录\n\n![同名](同名.png)\n');
   await page.locator('#source-toggle').click();
   await page.locator('#status').click();
-  // v0.7: pasting a screenshot writes it beside the saved document and renders it.
-  await page.locator('#editor .rich-block').first().click();
+  // v0.7 / M4：图片是普通段落内的行内原子；点击图片本体把光标落到原子边界，再粘贴截图。
+  await page.waitForSelector('#editor .ink-image-ready img');
+  await page.locator('#editor .ink-image-ready img').first().click();
   await page.evaluate((bytes) => {
     const bin = atob(bytes);
     const arr = new Uint8Array(bin.length);
@@ -270,8 +272,7 @@ const releaseServer=http.createServer((req,res)=>{
   assert(inserted, 'clipboard image written beside the document');
   assert.equal((await fs.readFile(path.join(dirB, inserted))).subarray(1, 4).toString('latin1'), 'PNG');
   assert((await md()).includes(`![粘贴图片](${inserted})`), 'markdown gains a relative image reference');
-  // 粘贴后图片块处于编辑态（显示源码而非预览）；点击标题块让它退出 active，预览才会显示。
-  await page.locator('#editor > *').first().click();
+  // M4：粘贴后直接保持 WYSIWYG 渲染，无需再点击标题退出源码态。
   await page.waitForSelector('#editor .ink-image-ready img');
   ok('截图粘贴落盘到文档目录并显示');
   // v0.7: exporting PDF reuses the offline HTML pipeline and writes real PDF bytes.
@@ -609,7 +610,7 @@ const releaseServer=http.createServer((req,res)=>{
   assert.equal(await page.locator('#editor .ink-image-replace').count(),1);
   assert.equal(await page.locator('#editor .ink-image-remove').count(),1);
   await queue('open',{canceled:false,filePaths:[replaceSrc]});
-  await page.locator('#editor .ink-image-replace').first().click();
+  await clickImageAction('#editor .ink-image-replace',0);
   let replacedMd='';
   for(let i=0;i<40;i++){replacedMd=await md();if(/!\[选图\]\(替换图片-\d{8}-\d{6}\.png\)/.test(replacedMd))break;await delay(150);}
   const replacedMatch=/!\[选图\]\((替换图片-\d{8}-\d{6}\.png)\)/.exec(replacedMd);
@@ -618,7 +619,7 @@ const releaseServer=http.createServer((req,res)=>{
   assert.ok((await fs.stat(path.join(fixtures,replacedMatch[1]))).isFile(),'新文件落在文档目录');
   await page.locator('#editor > *').first().click();await page.keyboard.press('Home');await delay(120);
   await page.waitForSelector('#editor .ink-image-ready img');
-  await page.locator('#editor .ink-image-zoom').first().click();
+  await clickImageAction('#editor .ink-image-zoom',0);
   await page.waitForSelector('.ink-image-viewer:not([hidden])');
   const saveAction=page.locator('.ink-image-viewer .iv-host-action[data-action="saveTransform"]');
   assert.equal(await saveAction.count(),1,'桌面灯箱应有另存为动作');
@@ -637,7 +638,7 @@ const releaseServer=http.createServer((req,res)=>{
   assert.equal(await md(),replacedMd,'另存为不改动文档引用');
   await page.keyboard.press('Escape');
   await delay(120);
-  await page.locator('#editor .ink-image-remove').first().click();
+  await clickImageAction('#editor .ink-image-remove',0);
   await delay(200);
   assert.ok(!(await md()).includes('替换图片-'),'删除移除图片引用');
   assert.ok((await fs.stat(path.join(fixtures,replacedMatch[1]))).isFile(),'删除引用不删磁盘文件');

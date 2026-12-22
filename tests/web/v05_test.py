@@ -182,7 +182,9 @@ with sync_playwright() as playwright:
         assert page.locator("#editor sup").count() == 1
         text = page.locator("#editor .paragraph").text_content()
         assert "未定义 [^gone]" in text, text
-        assert "与转义 \\[^note]" in text, text
+        # M4：反斜杠是行内转义原子，渲染态只显示被转义的可见字符，源文仍完整保留。
+        assert "与转义 [^note]" in text, text
+        assert page.locator("#editor .block-content .syntax-mark.inline-atom[data-mark='escape']").count() >= 1
         assert markdown(page) == raw
         cases.append("未配对与转义的引用原样显示")
         print("PASS", cases[-1], flush=True)
@@ -263,7 +265,9 @@ with sync_playwright() as playwright:
         raw = "正文[^r]\n\n[^r]: 来源 <https://example.com>\n"
         load(page, raw)
         blur(page)
-        assert page.locator("#editor .footnote-def .block-preview").count() == 1
+        # M4：脚注定义正文改为行内 WYSIWYG 渲染（不再整块退回 .block-preview）。
+        assert page.locator("#editor .footnote-def .block-preview").count() == 0
+        assert page.locator('#editor .footnote-def .syntax-mark[data-mark="fn-def"]').count() == 1
         assert page.locator('#editor .footnote-def a.fn-back[href="#ink-ref-1"]').count() == 1
         assert page.evaluate(
             "() => getComputedStyle(document.querySelector('#editor .footnote-def a.fn-back'), '::after').content"
@@ -296,22 +300,23 @@ with sync_playwright() as playwright:
         cases.append("标题后紧跟的定义生效且段落里的定义仍算原文")
         print("PASS", cases[-1], flush=True)
 
-        # --- only references a renderer can anchor may take a number (rich path) ---
+        # --- M4：行内 HTML（含成对标签）是整体原子，内部文字不生成脚注锚点；注释/属性同理 ---
         raw = 'A <!-- [^gone] --> B <b>[^live]</b> C <a href="q[^attr]r">x</a>\n\n[^gone]: 注释里的\n[^live]: 可见的\n[^attr]: 属性里的\n'
         load(page, raw)
         blur(page)
         assert page.locator("#editor .footnote-def").count() == 3
-        assert page.locator("#editor sup").count() == 1, page.locator("#editor sup").count()
-        assert page.locator('#editor .block-preview sup a[href="#ink-fn-1"]').count() == 1
-        live = page.locator("#editor .footnote-def").nth(1)
-        assert live.locator('a[href="#ink-ref-1"]').count() == 1
-        for hidden in (0, 2):
-            unfired = page.locator("#editor .footnote-def").nth(hidden)
-            assert unfired.locator("a").count() == 0, unfired.inner_text()
+        assert page.locator("#editor sup").count() == 0, page.locator("#editor sup").count()
+        assert page.locator('#editor .paragraph .inline-atom[data-mark="html"]').count() == 2
+        assert "[^live]" in page.locator("#editor .paragraph .inline-atom").first.text_content()
+        for index in range(3):
+            defn = page.locator("#editor .footnote-def").nth(index)
+            assert defn.locator("a").count() == 0, defn.inner_text()
+            assert defn.locator("a.fn-back").count() == 0, defn.inner_text()
         assert "[^gone]:" in page.locator("#editor .footnote-def").nth(0).inner_text()
+        assert "[^live]:" in page.locator("#editor .footnote-def").nth(1).inner_text()
         assert "[^attr]:" in page.locator("#editor .footnote-def").nth(2).inner_text()
         assert markdown(page) == raw
-        cases.append("注释与标签属性里的引用不占号，可见引用正常编号")
+        cases.append("行内 HTML 原子内部与注释/属性中的引用不占号，不留孤立回链")
         print("PASS", cases[-1], flush=True)
 
         # --- mixed document round-trips exactly ---

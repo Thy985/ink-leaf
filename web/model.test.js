@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildDocContext, classify, escape, parseBlocks, renderInline, scanImageRanges, serialize, parseTable, serializeTable, updateTableCell, insertTableRow, escapeTableCellText } from './model.js';
+import { buildDocContext, classify, escape, parseBlocks, renderInline, scanImageRanges, serialize, parseTable, serializeTable, updateTableCell, insertTableRow, deleteTableRow, insertTableColumn, deleteTableColumn, setTableColumnAlign, cycleTableAlign, escapeTableCellText, codeParts, mathParts } from './model.js';
 
 test('parses supported block types and round-trips LF text', () => {
   const source = '# Title\nA paragraph\ncontinued\n\n- item\n> quote\n~~~js\nconst x = 1;\n~~~\n';
@@ -517,10 +517,12 @@ test('numbers a reference only where a render path can turn it into an anchor', 
   assert.equal(number(String.raw`<https://e.com/x[^a]y> z`), 0);
   assert.equal(number(String.raw`见 https://e.com/q[^a]r 说明`), 0);
   assert.equal(number(String.raw`y [x](https://e.com/q[^a]r) z`), 0);
-  // These do anchor, so they must keep a number: comparison text, inline HTML around the ref,
+  // M4：成对行内 HTML 整体是原子，内部 `[^a]` 不渲染锚点；原子外的引用仍应编号。
+  assert.equal(number(String.raw`<b>[^a]</b> 说明`), 0);
+  assert.equal(number(String.raw`<b>说明</b> [^a]`), 1);
+  // These do anchor, so they must keep a number: comparison text,
   // a destination with spaces (not a link at all), escaped brackets with spaces (not display math).
   assert.equal(number(String.raw`a < b [^a] > d`), 1);
-  assert.equal(number(String.raw`<b>[^a]</b> 说明`), 1);
   assert.equal(number(String.raw`y [x](foo [^a] bar) z`), 1);
   assert.equal(number(String.raw`pre \[ [^a] \] x`), 1);
 });
@@ -740,4 +742,131 @@ test('updateTableCell escapes bare pipes from non-typing write paths', () => {
   const reparsed = parseTable(updated);
   assert.deepEqual(reparsed.rows[1].map((cell) => cell.text), ['x\\|y', '$x^2$']);
   assert.equal(updateTableCell(source, 1, 0, 'a\\|b'), '| a | b |\n| --- | --- |\n| a\\|b | $x^2$ |');
+});
+
+test('deleteTableRow keeps the header and reports a safe landing row', () => {
+  const source = '| A | B |\n| :--- | ---: |\n| 1 | 2 |\n| 3 | 4 |';
+  assert.deepEqual(deleteTableRow(source, 1), {
+    raw: '| A | B |\n| :--- | ---: |\n| 3 | 4 |',
+    row: 1,
+  });
+  assert.deepEqual(deleteTableRow(source, 2), {
+    raw: '| A | B |\n| :--- | ---: |\n| 1 | 2 |',
+    row: 1,
+  });
+  assert.deepEqual(deleteTableRow('| A |\n| --- |\n| 1 |', 1), {
+    raw: '| A |\n| --- |',
+    row: 0,
+  });
+  assert.equal(deleteTableRow(source, 0), null);
+  assert.equal(deleteTableRow(source, 3), null);
+  assert.equal(deleteTableRow('bad', 1), null);
+});
+
+test('insert/deleteTableColumn keep every row and alignment in sync', () => {
+  const source = '| A | B |\n| :--- | ---: |\n| 1 | 2 |';
+  assert.deepEqual(insertTableColumn(source, 0), {
+    raw: '| A |  | B |\n| :--- | --- | ---: |\n| 1 |  | 2 |',
+    col: 1,
+  });
+  assert.deepEqual(insertTableColumn(source, -1, 'center'), {
+    raw: '|  | A | B |\n| :---: | :--- | ---: |\n|  | 1 | 2 |',
+    col: 0,
+  });
+  assert.deepEqual(insertTableColumn(source, 1), {
+    raw: '| A | B |  |\n| :--- | ---: | --- |\n| 1 | 2 |  |',
+    col: 2,
+  });
+  assert.deepEqual(deleteTableColumn(source, 0), {
+    raw: '| B |\n| ---: |\n| 2 |',
+    col: 0,
+  });
+  assert.deepEqual(deleteTableColumn(source, 1), {
+    raw: '| A |\n| :--- |\n| 1 |',
+    col: 0,
+  });
+  const single = '| only |\n| --- |';
+  assert.equal(deleteTableColumn(single, 0), null);
+  assert.equal(insertTableColumn(source, 2), null);
+  assert.equal(insertTableColumn(source, 0, 'bogus'), null);
+  assert.equal(deleteTableColumn(source, 2), null);
+});
+
+test('setTableColumnAlign and cycleTableAlign update only the separator row', () => {
+  const source = '| A | B |\n| --- | :---: |\n| 1 | 2 |';
+  assert.equal(setTableColumnAlign(source, 0, 'right'), '| A | B |\n| ---: | :---: |\n| 1 | 2 |');
+  assert.equal(setTableColumnAlign(source, 1, ''), '| A | B |\n| --- | --- |\n| 1 | 2 |');
+  assert.equal(setTableColumnAlign(source, 2, 'left'), null);
+  assert.equal(setTableColumnAlign(source, 0, 'bogus'), null);
+  assert.deepEqual(cycleTableAlign(source, 0), {
+    raw: '| A | B |\n| :--- | :---: |\n| 1 | 2 |',
+    align: 'left',
+  });
+  assert.deepEqual(cycleTableAlign(source, 1), {
+    raw: '| A | B |\n| --- | ---: |\n| 1 | 2 |',
+    align: 'right',
+  });
+  assert.deepEqual(cycleTableAlign('| A |\n| :---: |', 0), {
+    raw: '| A |\n| ---: |',
+    align: 'right',
+  });
+  assert.deepEqual(cycleTableAlign('| A |\n| ---: |', 0), {
+    raw: '| A |\n| --- |',
+    align: '',
+  });
+  assert.equal(cycleTableAlign('bad', 0), null);
+});
+
+
+test('codeParts splits fenced bodies while preserving every delimiter and newline', () => {
+  const fenced = '```js\nconst x = 1;\n```';
+  assert.deepEqual(codeParts(fenced), {
+    prefix: '```js\n', body: 'const x = 1;', suffix: '\n```', start: 6, end: 18, fenced: true,
+  });
+  assert.equal(fenced.slice(codeParts(fenced).start, codeParts(fenced).end), 'const x = 1;');
+  const trailing = '```js\nconst x = 1;\n\n```';
+  assert.equal(codeParts(trailing).body, 'const x = 1;\n');
+  assert.equal(codeParts(trailing).suffix, '\n```');
+  const tilde = '~~~~md\n# title\n~~~~';
+  assert.equal(codeParts(tilde).prefix, '~~~~md\n');
+  assert.equal(codeParts(tilde).body, '# title');
+  assert.equal(codeParts(tilde).suffix, '\n~~~~');
+  const empty = '```js\n```';
+  assert.equal(codeParts(empty).body, '');
+  assert.equal(codeParts(empty).suffix, '```');
+  const unterminated = '```js\nalert(1)';
+  assert.equal(codeParts(unterminated).body, 'alert(1)');
+  assert.equal(codeParts(unterminated).suffix, '');
+  const bare = '```';
+  assert.equal(codeParts(bare).body, '');
+  assert.equal(codeParts(bare).prefix, '```');
+});
+
+test('codeParts keeps indented code untouched and reports fenced=false', () => {
+  const indented = '    const x = 1;\n    const y = 2;';
+  assert.deepEqual(codeParts(indented), {
+    prefix: '', body: indented, suffix: '', start: 0, end: indented.length, fenced: false,
+  });
+});
+
+test('mathParts splits $$ and \\[ delimiters and keeps body coordinates', () => {
+  const dollars = '$$\nx^2\n$$';
+  assert.deepEqual(mathParts(dollars), {
+    prefix: '$$\n', body: 'x^2', suffix: '\n$$', start: 3, end: 6,
+  });
+  assert.equal(dollars.slice(mathParts(dollars).start, mathParts(dollars).end), 'x^2');
+  const tight = '$$x^2$$';
+  assert.deepEqual(mathParts(tight), {
+    prefix: '$$', body: 'x^2', suffix: '$$', start: 2, end: 5,
+  });
+  const bracket = '\\[\n\\frac{1}{2}\n\\]';
+  assert.equal(mathParts(bracket).prefix, '\\[\n');
+  assert.equal(mathParts(bracket).body, '\\frac{1}{2}');
+  assert.equal(mathParts(bracket).suffix, '\n\\]');
+  const empty = '$$\n\n$$';
+  assert.equal(mathParts(empty).body, '');
+  assert.equal(mathParts(empty).prefix, '$$\n');
+  assert.equal(mathParts(empty).suffix, '\n$$');
+  const legacy = '$$x^2';
+  assert.equal(mathParts(legacy).body, '$$x^2');
 });

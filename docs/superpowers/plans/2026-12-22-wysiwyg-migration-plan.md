@@ -5,6 +5,13 @@
 - 目标：把 ink-leaf 从「整块源码 / 整块预览」双态，按里程碑渐进迁移为真正的所见即所得；每个里程碑独立可验证、可合入、可回退，先修会损坏文档的 P0，再扩到行内原子与其余富块。
 - 约束：不切分支/不建 worktree/不 commit/push/merge（除非维护者另行同意）；默认在当前 `main` 工作区改动。每个里程碑结束必须重跑门禁并保留测试证据；旧行为变更在同一变更内改写对应旧测试，不把红测试留给下一阶段。
 
+## 执行状态（2026-12-22）
+
+- M0–M2：设计/计划已落地，表格 WYSIWYG 内核已合入 PR #101（`f598a08`）。
+- M3–M5：已在 `feat/wysiwyg-m3-m5` 实现，包含表格结构命令与活动态装饰修复、普通块行内原子、代码/公式/HTML 就地编辑与 HTML 源码子模式。
+- 验证：`npm run check && npm test` 448 tests（447 pass / 1 skip Windows-only / 0 fail）；`CHROMIUM_PATH=/usr/local/bin/chromium node tests/web-typing.cjs` 6/6；45 个 `tests/web/*_test.py` 全通过；`xvfb-run -a npm run test:desktop` 55 pass / 2 skip（Windows-only 与缺 AI `.env`）。
+- 仍需人工：真实中文输入法真机走查见 `docs/ime-checklist.md`；改动尚未 commit/push。
+
 ## 里程碑总览
 
 | 里程碑 | 内容 | 直接价值 | 主要文件 | 完成门禁 |

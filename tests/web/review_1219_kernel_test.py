@@ -4,8 +4,8 @@
 - 条目 4：点击空行，整页不位移（active 不再改参与布局的高度）。
 - 条目 5：列表 / 有序列表 / 任务项 active 保留符号、复选框与缩进。
 - 条目 6：标题末尾回车、下一块已是空行时不吞键（h1–h6 与 setext）。
-- D1：行内标记恒隐（任何状态）；富块单击保持预览，双击 / 「编辑原文」才进原文；
-  进入与退出原文态都不改变块高、不推动下方内容；引用块 active 不改 padding-left。
+- D1：行内标记恒隐（任何状态）；代码/公式直接就地编辑，HTML 走显式源码子模式，
+  水平线保持原子渲染；点击/进入不推动下方内容；引用块 active 不改 padding-left。
 
 运行：先起本地静态服务（或设 INKSTONE_WEB_URL），再 `python tests/web/review_1219_kernel_test.py`。
 """
@@ -293,7 +293,7 @@ with sync_playwright() as playwright:
         cases.append("D1：脚注 / 链接定义前缀保持可见（结构性信息）")
         defs.close()
 
-        # --- D1 第 2/3 条：富块单击保持预览，显式动作才进原文，且零位移 --------
+        # --- D1 第 2/3 条：单击不显原文、几何不变；代码直接就地编辑 ----------
         blur(page)
         idle = probe(page)
         for kind, index in (("table", 0), ("hr", 0), ("code", 0), ("quote", 0)):
@@ -303,62 +303,66 @@ with sync_playwright() as playwright:
             assert all(row["sourceDisplay"] in (None, "none") for row in clicked), (
                 f"单击 {kind} 后原文显形：{[row for row in clicked if row['sourceDisplay'] not in (None, 'none')]}")
             assert geometry(idle) == geometry(clicked), f"单击 {kind} 后几何变了"
-            cases.append(f"D1：单击 {kind} 保持预览、不显原文、几何不变")
+            cases.append(f"D1：单击 {kind} 保持渲染态、不显原文、几何不变")
         quote_rows = [row for row in probe(page) if "quote" in row["cls"].split()]
         idle_quote = [row for row in idle if "quote" in row["cls"].split()]
         assert quote_rows and quote_rows[0]["paddingLeft"] == idle_quote[0]["paddingLeft"], (
             f"引用块 active 改了 padding-left：{idle_quote[0]['paddingLeft']} → {quote_rows[0]['paddingLeft']}")
         cases.append("D1：引用块 active 不再改 padding-left")
 
-        # 双击进原文：原文以覆盖层呈现，块高与下方块 top 都不变；Esc 退出回到预览
+        # 代码块：点击正文直接进入高亮编辑宿主，双击也不切回原文态；输入更新模型与高亮。
         blur(page)
         idle = probe(page)
         code_block = page.evaluate(
             """() => { const el = document.querySelector('#editor .block.code');
               const r = el.getBoundingClientRect(); return { x: r.left + 60, y: r.top + 20 }; }"""
         )
-        page.mouse.dblclick(code_block["x"], code_block["y"])
+        page.mouse.click(code_block["x"], code_block["y"])
         page.wait_for_timeout(250)
         editing = probe(page)
-        row = [r for r in editing if "source-editing" in r["cls"]]
-        assert row, f"双击代码块后没有进入原文态：{[r['cls'] for r in editing]}"
-        assert row[0]["sourceDisplay"] == "block", f"原文态应当可见：{row[0]}"
-        assert row[0]["previewVisibility"] == "hidden", f"原文态下预览应当只是不可见而非退场：{row[0]}"
-        assert geometry(idle) == geometry(editing), f"进入原文态后几何变了：{geometry(idle)} → {geometry(editing)}"
-        cases.append("D1：双击富块进入原文态（覆盖层），块高与下方块 top 都不变")
-
-        # 原文态可编辑：输入落进源文本
-        page.keyboard.type("// 列三\n")
+        assert not [r for r in editing if "source-editing" in r["cls"]], "代码块点击后不应进入原文态"
+        code_row = [r for r in editing if "code" in r["cls"].split()]
+        assert code_row and code_row[0]["sourceDisplay"] == "none", f"代码源文不应可见：{code_row}"
+        assert page.locator("#editor .block.code .code-editor").is_visible()
+        assert geometry(idle) == geometry(editing), f"点击代码块后几何变了：{geometry(idle)} → {geometry(editing)}"
+        page.keyboard.press("End")
+        page.keyboard.press("Enter")
+        page.keyboard.type("// 列三", delay=30)
         page.wait_for_timeout(250)
-        assert "// 列三" in md(page), f"原文态输入没有落进源文本：{md(page)!r}"
-
-        page.keyboard.press("Escape")
+        text = md(page)
+        assert "// 列三" in text, f"代码块内输入没有落进正文：{text!r}"
+        assert page.locator("#editor .block.code .block-source").is_hidden()
+        assert page.locator("#editor .block.code .code-preview .hljs-comment").count() >= 1
+        click_block(page, "paragraph", -1) if False else click_block(page, "paragraph", 0)
         page.wait_for_timeout(200)
-        exited = probe(page)
-        assert not [r for r in exited if "source-editing" in r["cls"]], "Esc 之后仍停在原文态"
-        assert all(r["sourceDisplay"] in (None, "none") for r in exited), "Esc 之后原文仍然可见"
-        cases.append("D1：Esc 退出原文态回到预览；原文态输入落进源文本")
+        assert page.locator("#editor .block.code .block-source").is_hidden()
+        cases.append("D1：代码块点击即就地编辑，源文保持隐藏，输入与高亮同步")
 
-        # 「编辑原文」悬浮入口：点击进原文，点块外退出
-        blur(page)
-        idle = probe(page)
-        code = page.evaluate(
-            """() => { const el = document.querySelector('#editor .block.code');
-              const btn = el.querySelector('.block-edit-source');
-              const r = btn.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }"""
-        )
-        page.mouse.click(code["x"], code["y"])
-        page.wait_for_timeout(250)
-        editing = probe(page)
-        assert [r for r in editing if "source-editing" in r["cls"]], "「编辑原文」按钮没有进入原文态"
-        assert geometry(idle) == geometry(editing), "「编辑原文」进入原文态后几何变了"
-        click_block(page, "paragraph", 0)  # 点别的块 = 点块外
-        page.wait_for_timeout(200)
-        exited = probe(page)
-        assert not [r for r in exited if "source-editing" in r["cls"]], "点击块外之后仍停在原文态"
-        cases.append("D1：「编辑原文」入口进入原文态、点击块外退出，全程零位移")
+        # HTML 块：非编辑态不出现源码；显式「编辑 HTML 源码」打开子模式，点块外退出。
+        hp = context.new_page()
+        hp.on("dialog", lambda dialog: dialog.accept())
+        hp.on("pageerror", lambda error: errors.append(str(error)))
+        boot(hp)
+        ink_load(hp, "<details><summary>展开</summary><p>正文 <strong>粗</strong></p></details>\n\n尾段。\n", name="review-1219-html.md")
+        blur(hp)
+        assert hp.locator("#editor .block.html .html-editor").count() == 0
+        assert hp.locator("#editor .block.html .block-source").is_hidden()
+        click_block(hp, "html", 0)
+        assert hp.locator("#editor .block.html .html-editor").count() == 0
+        assert hp.locator("#editor .block.html .block-source").is_hidden()
+        hp.locator("#editor .block.html .block-edit-source").click()
+        hp.wait_for_timeout(150)
+        assert hp.locator("#editor .block.html .html-editor").is_visible()
+        assert hp.locator("#editor .block.html .block-preview").is_visible()
+        assert hp.locator("#editor .block.html .block-source").is_hidden()
+        click_block(hp, "paragraph", 0)
+        hp.wait_for_timeout(150)
+        assert hp.locator("#editor .block.html .html-editor").count() == 0, "点击块外之后仍停在 HTML 源码子模式"
+        assert hp.locator("#editor .block.html .block-preview").is_visible()
+        hp.close()
+        cases.append("D1：HTML 显式源码子模式打开/退出，预览保持可见")
 
-        # 键盘越过块边界进入富块 = 显式进原文（引用 → 空行 → 分隔线，分两次方向键）
+        # 键盘越过块边界进入水平线：只点亮原子块，不打开源码入口。
         blur(page)
         click_end_of_text(page, "#editor .block.quote .block-content")
         page.keyboard.press("ArrowDown")  # 先落到引用后的空行
@@ -366,15 +370,16 @@ with sync_playwright() as playwright:
         page.keyboard.press("ArrowDown")  # 再越过空行进入分隔线富块
         page.wait_for_timeout(250)
         editing = probe(page)
-        assert [r for r in editing if "source-editing" in r["cls"]], f"方向键进入富块没有开原文态：{[r['cls'] for r in editing]}"
+        hr_rows = [r for r in editing if "hr" in r["cls"].split() and "active" in r["cls"].split()]
+        assert hr_rows, f"方向键进入分隔线后未点亮：{[r['cls'] for r in editing if 'active' in r['cls']]}"
+        assert not [r for r in editing if "source-editing" in r["cls"]], "水平线不应打开原文态"
+        assert all(r["sourceDisplay"] in (None, "none") for r in editing)
+        assert page.locator("#editor .block.hr .block-edit-source").count() == 0
         page.keyboard.press("Escape")
         page.wait_for_timeout(150)
-        cases.append("D1：方向键越过块边界进入富块时显式打开原文态")
+        cases.append("D1：方向键进入水平线只点亮原子块，不提供块内源码入口")
 
         # --- 条目 5 的连带契约：空任务项回车必须退出列表 ------------------------
-        # 条目 5 让复选框在活动态保持可见之后，Chromium 对「光标停在块容器子边界」的回车判成
-        # insertLineBreak（软换行），`- [ ] ` 空项就再也退不出列表（typing 回归）。beforeinput 的
-        # caretOnBlockContainer() 归一之后，键入路径与真实点击路径都必须能退出。
         for mode in ("typing", "click"):
             tp = context.new_page()
             tp.on("dialog", lambda dialog: dialog.accept())
@@ -385,7 +390,7 @@ with sync_playwright() as playwright:
             tp.wait_for_timeout(150)
             tp.keyboard.type("- [ ] 一", delay=60)
             tp.wait_for_timeout(200)
-            tp.keyboard.press("Enter")  # 第二个（空）任务项
+            tp.keyboard.press("Enter")
             tp.wait_for_timeout(200)
             if mode == "click":
                 spot = tp.evaluate(
@@ -394,7 +399,7 @@ with sync_playwright() as playwright:
                 )
                 tp.mouse.click(spot["x"], spot["y"])
                 tp.wait_for_timeout(200)
-            tp.keyboard.press("Enter")  # 空项回车 = 退出列表
+            tp.keyboard.press("Enter")
             tp.wait_for_timeout(200)
             tp.keyboard.type("普通段落", delay=60)
             tp.wait_for_timeout(250)
@@ -403,12 +408,12 @@ with sync_playwright() as playwright:
             tp.close()
         cases.append("条目 5 连带：空任务项回车退出列表（键入路径与真实点击路径）")
 
-        # --- 复审 F1：单击富块不得挪动光标、不得丢选中态 -------------------------
+        # --- HTML 预览单击保持选中态与原光标，键入不写进 HTML 预览 ---------------
         f1 = context.new_page()
         f1.on("dialog", lambda dialog: dialog.accept())
         f1.on("pageerror", lambda error: errors.append(str(error)))
         boot(f1)
-        ink_load(f1, "段落甲乙丙。\n\n```js\nconst a = 1;\n```\n\n尾段。\n", name="review-1219-f1.md")
+        ink_load(f1, "段落甲乙丙。\n\n<details><summary>展开</summary><p>正文</p></details>\n\n尾段。\n", name="review-1219-f1.md")
         f1.evaluate(
             """() => { const t = document.querySelector('#editor .block.paragraph .block-content').firstChild;
               const r = document.createRange(); r.setStart(t, 2); r.collapse(true);
@@ -417,22 +422,23 @@ with sync_playwright() as playwright:
         f1.wait_for_timeout(200)
         before_sel = f1.evaluate("() => JSON.stringify(window.inkstoneGetSelection())")
         spot = f1.evaluate(
-            """() => { const el = document.querySelector('#editor .block.code');
-              const r = el.getBoundingClientRect(); return { x: r.left + 40, y: r.top + 20 }; }"""
+            """() => { const el = document.querySelector('#editor .block.html .html-preview');
+              const r = el.getBoundingClientRect(); return { x: r.left + 30, y: r.top + 10 }; }"""
         )
         f1.mouse.click(spot["x"], spot["y"])
         f1.wait_for_timeout(250)
         after_sel = f1.evaluate("() => JSON.stringify(window.inkstoneGetSelection())")
-        assert after_sel == before_sel, f"单击富块后光标被挪动：{before_sel} → {after_sel}"
+        assert after_sel == before_sel, f"单击 HTML 预览后光标被挪动：{before_sel} → {after_sel}"
         active_cls = f1.evaluate("() => [...document.querySelectorAll('#editor .block.active')].map((b) => b.className)")
-        assert any("code" in cls for cls in active_cls), f"单击富块后丢了选中态：{active_cls}"
+        assert any("html" in cls for cls in active_cls), f"单击 HTML 预览后丢了选中态：{active_cls}"
+        assert f1.locator("#editor .block.html .html-editor").count() == 0
         f1.keyboard.type("X", delay=80)
         f1.wait_for_timeout(250)
         text = md(f1)
-        assert text.startswith("段落X甲乙丙。"), f"单击富块后键入没有落在原光标处：{text!r}"
-        assert "```js\nconst a = 1;\n```" in text, f"代码块被改写：{text!r}"
+        assert text.startswith("段落X甲乙丙。"), f"单击 HTML 预览后键入没有落在原光标处：{text!r}"
+        assert "<details>" in text and "正文" in text, f"HTML 块被改写：{text!r}"
         f1.close()
-        cases.append("F1：单击富块保持选中态与原光标，键入落在原光标处（不写进别的块）")
+        cases.append("F1：单击 HTML 预览保持选中态与原光标，键入落在原段落且不打开源码")
 
         assert not errors, errors
     finally:

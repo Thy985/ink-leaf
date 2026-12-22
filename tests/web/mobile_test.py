@@ -159,11 +159,13 @@ def run():
         }""")
         assert scroll_metrics["before"]["scrollWidth"] <= scroll_metrics["before"]["clientWidth"] + 1, scroll_metrics
         assert scroll_metrics["scrollLeft"] == 0, scroll_metrics
-        for i in range(page.locator(".format-tools > .toolbar-group > button").count()):
-            box = page.locator(".format-tools > .toolbar-group > button").nth(i).bounding_box()
+        bar_buttons = page.locator(".format-tools > .toolbar-group:not([hidden]) > button")
+        for i in range(bar_buttons.count()):
+            box = bar_buttons.nth(i).bounding_box()
             assert box is None or (box["height"] >= 44 and box["width"] >= 44), (i, box)
         # At 320 the row is down to undo/redo; everything else is one tap away.
-        assert page.locator(".format-tools > .toolbar-group > button").count() == 2
+        # Hidden contextual groups (e.g. #table-tools) keep their DOM nodes but are not part of the row.
+        assert bar_buttons.count() == 2
         toggle = page.locator("#format-toggle")
         assert toggle.is_visible()
         toggle.click()

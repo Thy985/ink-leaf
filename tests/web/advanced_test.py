@@ -50,9 +50,10 @@ with sync_playwright() as p:
  load('---\n\n***\n\n___');blur();assert page.locator('.block-preview hr').count()==3
  ok('三种水平分割线')
  raw=r'\*literal\* \# heading \[link\] AT&amp;T &lt;b&gt;'
- load(raw);blur();assert page.locator('.block-preview em').count()==0
- assert '*literal* # heading [link] AT&T <b>' in page.locator('.block-preview').inner_text()
- caret(0,len(raw));page.keyboard.type('!');assert md()==raw+'!'
+ load(raw);blur();assert page.locator('.block-preview').count()==0
+ assert page.locator('.block-content em').count()==0
+ assert '*literal* # heading [link] AT&T <b>' in page.locator('.block-content').inner_text()
+ page.locator('.block-content').click();page.keyboard.press('End');page.keyboard.type('!');assert md()==raw+'!'
  ok('反斜杠转义与 HTML 实体显示及无损编辑')
  raw='<details>\n<summary>展开</summary>\n<p><mark>highlight</mark> X<sup>2</sup></p>\n</details>'
  load(raw);blur();page.locator('.block-preview summary').click();assert page.locator('.block-preview details').get_attribute('open') is not None
@@ -66,7 +67,8 @@ with sync_playwright() as p:
  assert md()==raw
  ok('HTML 脚本、事件、嵌入、CSS、DOM clobbering 和危险 URL 过滤')
  raw=r'Inline $\frac{1}{2}$ and \(x^2\)'+'\n\n$$\n\\int_0^1 x^2\\,dx=\\frac{1}{3}\n$$\n\n\\[\\sum_{i=1}^n i\\]'
- load(raw);blur();assert page.locator('.block-preview .katex').count()==4
+ load(raw);blur();assert page.locator('#editor .katex').count()==4
+ assert page.locator('#editor .rich-block').count()==2
  assert page.locator('.katex-display').count()==2;assert md()==raw
  ok('美元与反斜杠两套行内/块级 LaTeX 公式')
  load('$$\\badcommand{1}$$');blur();assert page.locator('.math-error').count()==1
@@ -78,7 +80,7 @@ with sync_playwright() as p:
  page.locator('.task-box').click();assert md().endswith('- [ ] nested task')
  ok('混合嵌套列表缩进与嵌套任务勾选')
  load('- parent\n    - [ ] compute $x^2$');blur()
- assert page.locator('.block-preview .katex').count()==1
+ assert page.locator('#editor .katex').count()==1
  page.locator('.task-box').click();assert md()=='- parent\n    - [x] compute $x^2$'
  ok('深层任务列表中的公式和勾选可混用')
  load('- parent\n- child');caret(1);page.keyboard.press('Tab');assert md()=='- parent\n  - child',repr(md())

@@ -302,6 +302,31 @@ export function renderDocumentHTML(raw, options = {}) {
   return out;
 }
 
+// M4 行内原子：普通可编辑块里的公式、图片、内联 HTML、实体与转义由这里统一渲染成
+// 安全的内层 HTML，model.js 负责包原子壳与维护源区间。安全策略与整块预览共用同一份
+// KaTeX 参数、DOMPurify 配置与图片占位，不在编辑内核里另造一套解析口径。
+export function renderInlineAtom(kind, source, extra = {}) {
+  const raw = String(source ?? '');
+  if (kind === 'math') {
+    const sourceText = extra.source ?? '';
+    let html;
+    try {
+      html = katex.renderToString(sourceText, { displayMode: false, throwOnError: true, trust: false, strict: 'ignore', maxExpand: 500, maxSize: 20, output: 'htmlAndMathml' });
+    } catch {
+      html = `<span class="math-error" title="公式未完成或包含不支持的 LaTeX 命令">${md.utils.escapeHtml(sourceText)}</span>`;
+    }
+    return html;
+  }
+  if (kind === 'image') return imagePlaceholder(extra.src || '', extra.alt || '', extra.title || '');
+  if (kind === 'escape') return md.utils.escapeHtml(extra.visible ?? raw.slice(1));
+  if (kind === 'entity' || kind === 'html') {
+    const clean = DOMPurify.sanitize(raw, SANITIZE_CONFIG);
+    if (kind === 'entity') return clean || md.utils.escapeHtml(raw);
+    return clean || '<span class="safe-empty">不安全内容已过滤</span>';
+  }
+  return md.utils.escapeHtml(raw);
+}
+
 export function needsPreview(block) {
-  return block.type === 'code' || ['table','hr','math','html'].includes(block.type) || (block.type !== 'code' && /(?:\$[^$\n]+\$|\\\(|!\[|<\/?[a-zA-Z!]|&(?:#\d+|#x[\da-f]+|[a-z]+);|\\[!"#$%&'()*+,\-./:;<=>?@[\\\]^_`{|}~])/.test(block.raw));
+  return ['code', 'table', 'hr', 'math', 'html'].includes(block.type);
 }
