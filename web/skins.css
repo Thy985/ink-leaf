@@ -356,6 +356,23 @@ html[data-skin="liquid-glass"] .dialog-actions .primary:hover{background-color:v
 html[data-skin="liquid-glass"] .inline-suggestion .is-actions .is-accept:hover{
   background-color:var(--accent);background-image:none;
 }
+/* P2：勾选、样式单选。勾号/圆点生长 140–160ms，底色 120ms。
+   #editor 前缀是为了压过上方同时含 `.task-box` 的通用 :is() 规则（那条特异性是 0,2,2），
+   否则这里的 background/border 过渡会被整条 transition 简写覆盖，只剩 transform。
+   下面的按下/释放专用规则再用更高特异性把时长改回 80/240ms。 */
+html[data-skin="liquid-glass"] #editor .task-box{
+  transition:background-color var(--lg-dur-quick) var(--lg-ease-standard),
+    border-color var(--lg-dur-quick) var(--lg-ease-standard),
+    transform var(--lg-dur-hover-out) var(--lg-ease-standard);
+}
+html[data-skin="liquid-glass"] #editor .task-box[data-lg-press="1"]{
+  transition-duration:var(--lg-dur-press);
+  transition-timing-function:var(--lg-ease-press);
+}
+html[data-skin="liquid-glass"] #editor .task-box[data-lg-release="1"]{
+  transition-duration:var(--lg-dur-release);
+  transition-timing-function:var(--lg-ease-back);
+}
 /* 按下与释放由 liquid-glass.js 写 data-lg-press / data-lg-release：
    纯 CSS 的 :active 无法在释放时区分「仍悬停」与「首次悬停」，会丢掉 240ms 回弹。 */
 html[data-skin="liquid-glass"] :is(
@@ -471,6 +488,29 @@ html[data-skin="liquid-glass"] :is(
   background-color:var(--lg-selected-bg);background-image:var(--lg-hover-image);
   box-shadow:var(--lg-selected-ring),var(--lg-disp-warm),var(--lg-disp-cool);
 }
+/* 选中态按钮按下时，选中态底色/描边会盖掉通用按压阴影；这里用同特异性、后置规则
+   把按压内阴影和色散补回来，保留「边缘增厚」的反馈。 */
+html[data-skin="liquid-glass"] :is(
+  .toolbar button[aria-pressed=true],.toolbar-menu button[aria-pressed=true],
+  #panel-tabs .panel-tab[aria-pressed=true],
+  #outline button.active,.folder-chip > button.chip-name.active,
+  .folder-doc > button.doc-name.active,.style-list button[aria-checked=true],
+  .ai-menu-item[aria-pressed=true],.ai-menu-item[aria-checked=true],.ai-menu-item.active
+)[data-lg-press="1"]{
+  background-image:var(--lg-press-image);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.72),inset 0 -1px 0 rgba(0,0,0,.06),
+    var(--lg-disp-warm),var(--lg-disp-cool);
+}
+html[data-skin="liquid-glass"][data-theme="dark"] :is(
+  .toolbar button[aria-pressed=true],.toolbar-menu button[aria-pressed=true],
+  #panel-tabs .panel-tab[aria-pressed=true],
+  #outline button.active,.folder-chip > button.chip-name.active,
+  .folder-doc > button.doc-name.active,.style-list button[aria-checked=true],
+  .ai-menu-item[aria-pressed=true],.ai-menu-item[aria-checked=true],.ai-menu-item.active
+)[data-lg-press="1"]{
+  box-shadow:inset 0 1px 0 rgba(214,238,206,.48),inset 0 -1px 0 rgba(0,0,0,.20),
+    var(--lg-disp-warm),var(--lg-disp-cool);
+}
 /* 键盘焦点：保留 2px 焦点环，改成外发光；不参与动画。 */
 html[data-skin="liquid-glass"] button:focus-visible{
   outline:2px solid var(--focus-ring);outline-offset:3px;
@@ -479,11 +519,8 @@ html[data-skin="liquid-glass"] button:focus-visible{
 html[data-skin="liquid-glass"] button:disabled,
 html[data-skin="liquid-glass"] .task-box[aria-disabled="true"]{transform:none!important;background-image:none;box-shadow:none}
 
-/* P2：勾选、样式单选。勾号/圆点生长 140–160ms，底色 120ms。 */
-html[data-skin="liquid-glass"] .task-box{
-  transition:background-color var(--lg-dur-quick) var(--lg-ease-standard),
-    border-color var(--lg-dur-quick) var(--lg-ease-standard);
-}
+/* P2：勾选、样式单选。勾号/圆点生长 140–160ms，底色 120ms（过渡声明在按下规则之前，
+   这样按下/释放仍能覆盖时长）。 */
 html[data-skin="liquid-glass"] .task-box::after{
   content:"";position:absolute;width:7px;height:4px;left:3px;top:3px;
   border-left:1.5px solid var(--paper);border-bottom:1.5px solid var(--paper);
@@ -695,7 +732,10 @@ html[data-skin="liquid-glass"] .mode-switch button{position:relative;z-index:1;b
     .ai-mode-capsule,.ai-analysis-btn,.ai-changeset-toggle,.ai-changeset-expand,.ai-changeset-batch,
     .ai-task-history-actions button,.ai-input-row button,.folder-dir-toggle,
     .console-group-toggle,.console-docs-icon
-  ):hover{
+  /* 触摸按下/释放期间不能把 :hover 复位套回去：否则会把 data-lg-press 的
+     0.965 收缩和按压阴影一起抹平。松手后仍由 release 属性接管回弹。
+     用 :where() 包住 :not() 保持原有特异性，避免反过来压过选中态配色。 */
+  ):where(:not([data-lg-press="1"])):where(:not([data-lg-release="1"])):hover{
     background-color:transparent;background-image:none;box-shadow:none;transform:scale(1);
   }
   html[data-skin="liquid-glass"] :is(

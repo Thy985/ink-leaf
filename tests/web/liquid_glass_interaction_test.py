@@ -60,6 +60,25 @@ def boot(browser, reduced_motion=False):
     return context, page
 
 
+def boot_coarse(browser):
+    # 触摸/粗指针环境：媒体查询要同时命中 (hover:none) 与 (pointer:coarse)，
+    # 才能复现「按下时 :hover 复位规则把按压覆盖掉」的回归。
+    context = browser.new_context(
+        viewport={"width": 390, "height": 844},
+        user_agent=ELECTRON_UA,
+        is_mobile=True,
+        has_touch=True,
+    )
+    page = context.new_page()
+    install_fake_ai(page)
+    page.goto(URL)
+    app_ready(page)
+    page.evaluate("() => { localStorage.clear(); sessionStorage.clear(); }")
+    page.reload()
+    app_ready(page)
+    return context, page
+
+
 def scale_of(page, selector):
     value = page.evaluate(
         "(s) => getComputedStyle(document.querySelector(s)).transform", selector)
@@ -163,6 +182,25 @@ with sync_playwright() as playwright:
         assert 0.99 < released < 1.04, released
         assert bold.get_attribute("data-lg-press") is None
         cases.append(f"P0-2 按下 scale≈{pressed:.3f}，释放回弹到 {released:.3f}，无二次弹跳")
+
+        # P0-4 — 选中态按钮按下也要有边缘增厚/按压阴影，不能只剩缩放。
+        selected = page.locator('.mode-switch button[aria-pressed="true"]')
+        selected.hover()
+        page.wait_for_timeout(160)
+        sel_box = selected.bounding_box()
+        page.mouse.move(sel_box["x"] + sel_box["width"] / 2, sel_box["y"] + sel_box["height"] / 2)
+        page.mouse.down()
+        page.wait_for_timeout(80)
+        sel_pressed = scale_of(page, '.mode-switch button[aria-pressed="true"]')
+        sel_shadow = selected.evaluate("(el) => getComputedStyle(el).boxShadow")
+        sel_image = selected.evaluate("(el) => getComputedStyle(el).backgroundImage")
+        assert selected.get_attribute("data-lg-press") == "1"
+        assert sel_pressed < 1.0, sel_pressed
+        assert "rgba(255, 255, 255, 0.72)" in sel_shadow, sel_shadow
+        assert "linear-gradient" in sel_image, sel_image
+        page.mouse.up()
+        page.wait_for_timeout(320)
+        cases.append("P0-4 选中态按下保留按压内阴影与色散，不只剩缩放")
 
         # P0-3 — 键盘 Space 按住出现同样收缩，焦点环不参与形变。
         bold.focus()
@@ -347,6 +385,61 @@ with sync_playwright() as playwright:
         page.keyboard.press("Escape")
         page.wait_for_timeout(200)
         cases.append("P2-7 任务勾号与样式单选圆点走 transform 生长动画")
+
+        # P2-6/F4 — 任务勾选框的底色/边框 120ms 过渡必须真的在过渡列表里。
+        page.evaluate(
+            """() => {
+              const text = window.inkstoneGetText();
+              window.inkstoneReplaceRange(0, text.length, '# 任务\\n\\n- [ ] 一\\n- [x] 二\\n');
+            }"""
+        )
+        page.wait_for_timeout(250)
+        task_transition = page.evaluate(
+            """() => {
+              const cs = getComputedStyle(document.querySelector('.task-box'));
+              return { property: cs.transitionProperty, duration: cs.transitionDuration };
+            }"""
+        )
+        assert "background-color" in task_transition["property"], task_transition
+        assert "border-color" in task_transition["property"], task_transition
+        assert "0.12s" in task_transition["duration"], task_transition
+        cases.append("P2-6/F4 任务勾选框底色与边框的 120ms 过渡实际生效")
+
+        # P0-5 — 粗指针（触摸）按下：:hover 复位不得覆盖按压收缩与按压视觉。
+        coarse_context, coarse = boot_coarse(browser)
+        coarse_errors = []
+        coarse.on("pageerror", lambda error: coarse_errors.append(str(error)))
+        try:
+            assert coarse.evaluate("() => matchMedia('(pointer:coarse)').matches")
+            coarse_box = coarse.locator("#find-toggle").bounding_box()
+            coarse.mouse.move(
+                coarse_box["x"] + coarse_box["width"] / 2,
+                coarse_box["y"] + coarse_box["height"] / 2,
+            )
+            coarse.wait_for_timeout(200)
+            hover_scale = scale_of(coarse, "#find-toggle")
+            assert abs(hover_scale - 1.0) < 0.002, hover_scale
+            coarse.mouse.down()
+            coarse.wait_for_timeout(90)
+            assert coarse.get_attribute("#find-toggle", "data-lg-press") == "1"
+            press_scale = scale_of(coarse, "#find-toggle")
+            press_style = coarse.evaluate(
+                """(selector) => {
+                  const cs = getComputedStyle(document.querySelector(selector));
+                  return { shadow: cs.boxShadow, image: cs.backgroundImage };
+                }""",
+                "#find-toggle",
+            )
+            assert press_scale < 0.98, press_scale
+            assert "inset" in press_style["shadow"], press_style
+            assert "linear-gradient" in press_style["image"], press_style
+            coarse.mouse.up()
+            coarse.wait_for_timeout(40)
+            assert coarse.get_attribute("#find-toggle", "data-lg-release") == "1"
+            assert not coarse_errors, coarse_errors
+            cases.append("P0-5 粗指针按下保留 0.965 收缩与按压视觉，未按压时仍无悬停态")
+        finally:
+            coarse_context.close()
 
         assert not errors, errors
     finally:
