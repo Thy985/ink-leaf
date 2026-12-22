@@ -43,6 +43,7 @@ jobs:
       - run: npm ci
       - run: npm run test:desktop
       - run: npm run test:docx-e2e
+      - run: npm run test:docx-corpus
       - name: 归档测试结果
         uses: actions/upload-artifact@v4
         if: always()

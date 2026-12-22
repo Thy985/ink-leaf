@@ -121,15 +121,21 @@ for (const name of ['ai', '@ai-sdk/openai-compatible']) await notice(name, AI_LI
 
 // 桌面 Word 编辑器（独立窗口，仅在桌面安装包里随 desktop/docx-editor-assets 分发）：
 // 收录引擎、Vue 适配器、界面语言与自带字体包的许可证；字体包还带有单独列出的字体许可文件。
+// 中文回退字体改用随包的 Noto Sans SC（docx-editor/assets），原先只含日文字形的
+// @docx-editor.dev/fonts-cjk 不再参与构建。
 const DOCX_LICENSE_FALLBACK = {
   file: 'licenses/nodable-entities-MIT.txt',
   packages: ['@nodable/entities'],
 };
-for (const name of ['@docx-editor.dev/core', '@docx-editor.dev/vue', '@docx-editor.dev/fonts', '@docx-editor.dev/fonts-cjk', '@docx-editor.dev/i18n', 'vue']) {
+for (const name of ['@docx-editor.dev/core', '@docx-editor.dev/vue', '@docx-editor.dev/fonts', '@docx-editor.dev/i18n', 'vue']) {
   await notice(name, DOCX_LICENSE_FALLBACK);
 }
+// Word 编辑器随包字体：docx-editor/assets/NotoSansSC-Regular.otf（Noto Sans SC Regular 2.002，OFL-1.1）。
+notices.push('\n===== Bundled Noto Sans SC font (OFL-1.1) =====\n');
+notices.push('Font: Noto Sans SC Regular (NotoSansSC-Regular), version 2.002. Trademark: Noto is a trademark of Google Inc.\nSource: notofonts/noto-cjk (Sans/SubsetOTF/SC).\n');
+notices.push(await readFile(path.join(root, 'licenses/NotoSansSC-OFL.txt'), 'utf8'));
 notices.push('\n===== @docx-editor.dev bundled third-party notices and font licenses =====\n');
-for (const name of ['@docx-editor.dev/core', '@docx-editor.dev/vue', '@docx-editor.dev/fonts', '@docx-editor.dev/fonts-cjk', '@docx-editor.dev/i18n']) {
+for (const name of ['@docx-editor.dev/core', '@docx-editor.dev/vue', '@docx-editor.dev/fonts', '@docx-editor.dev/i18n']) {
   const dir = path.join(root, 'node_modules', name);
   try {
     notices.push(`\n--- ${name} / THIRD_PARTY_NOTICES.md ---\n${await readFile(path.join(dir, 'THIRD_PARTY_NOTICES.md'), 'utf8')}`);

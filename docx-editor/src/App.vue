@@ -1,11 +1,12 @@
 <script setup>
 import { onBeforeUnmount, onMounted, ref } from 'vue';
+import { customFonts } from '@docx-editor.dev/core/editor';
 import { packagedFonts } from '@docx-editor.dev/fonts';
-import { cjkFonts } from '@docx-editor.dev/fonts-cjk/browser';
 import { DocxEditor, useFonts } from '@docx-editor.dev/vue';
 import zhCN from '@docx-editor.dev/i18n/zh-CN';
 import '@docx-editor.dev/vue/styles.css';
 import './styles.css';
+import scFontUrl from '../assets/NotoSansSC-Regular.otf?url';
 
 const editorRef = ref(null);
 const bytes = ref(null);
@@ -21,7 +22,23 @@ let unsubscribeCommand = null;
 // 每次编辑递增；保存完成后只有版本未变才能把文档标记为干净。
 let editRevision = 0;
 
-const fonts = useFonts(packagedFonts(), cjkFonts({ loading: 'wait' }));
+// 与 @docx-editor.dev/fonts-cjk 2.46.0 的 CJK_SUBSTITUTED_FAMILIES 同口径；该包只随附
+// 日文字形的 Noto Sans CJK JP，这里改用随包的简体字形 Noto Sans SC（OFL-1.1），
+// 并补上中文版 Word 可能写进 rFonts 的本地化字体名。
+const SC_FALLBACK_FAMILY = 'Noto Sans SC';
+const CJK_FALLBACK_FAMILIES = [
+  'MS Gothic', 'MS PGothic', 'MS UI Gothic', 'MS Mincho', 'MS PMincho', 'Meiryo', 'Yu Gothic', 'Yu Mincho',
+  'SimSun', 'NSimSun', 'SimHei', 'FangSong', 'KaiTi', 'DengXian', 'Microsoft YaHei', 'Microsoft JhengHei',
+  'MingLiU', 'PMingLiU', 'Batang', 'Gulim', 'Dotum', 'Malgun Gothic',
+  '宋体', '新宋体', '黑体', '仿宋', '楷体', '等线', '微软雅黑', '微软正黑体', '细明体', '新细明体',
+];
+const fonts = useFonts(
+  customFonts({
+    sources: [{ url: scFontUrl, family: SC_FALLBACK_FAMILY, weight: 400, style: 'normal' }],
+    substitute: Object.fromEntries(CJK_FALLBACK_FAMILIES.map((family) => [family, { family: SC_FALLBACK_FAMILY, match: 'similar' }])),
+  }),
+  packagedFonts(),
+);
 
 function showToast(text) {
   toastText.value = text;
