@@ -130,6 +130,7 @@ with sync_playwright() as p:
     assert active_cell() == (2, 0)
     page.keyboard.press('Control+z'); page.wait_for_timeout(60)
     assert md() == '| A | B |\n| --- | --- |\n| 1 | 2 |', repr(md())
+    assert active_cell() == (1, 0), active_cell()
     # 末行末列 Enter → 补行后落在新行末列，输入直接填进该格。
     click_cell(1, 1); caret_cell_end()
     page.keyboard.press('Enter'); page.wait_for_timeout(60)
@@ -174,7 +175,7 @@ with sync_playwright() as p:
     ed = click_cell(1, 0)
     assert ed.locator('strong').inner_text() == '粗'
     assert ed.locator('.syntax-mark').count() == 2
-    assert ed.inner_text() == '**粗**' or '**' in ed.inner_text()
+    assert ed.inner_text().replace(' ', '') == '**粗**', repr(ed.inner_text())
     # 光标放在粗体可见文字内部（strong 文本节点末尾）输入仍写进 ** 之间。
     page.evaluate('''() => {
       const el = document.querySelector('.cell-editor');
@@ -214,6 +215,7 @@ with sync_playwright() as p:
     assert md() == '| A | B |\n| --- | --- |\n| x1\\|2 3 | y |', repr(md())
     page.keyboard.press('Control+z'); page.wait_for_timeout(60)
     assert md() == '| A | B |\n| --- | --- |\n| x | y |', repr(md())
+    assert active_cell() == (1, 0), active_cell()
     ok('单元格粘贴折叠换行并转义管道，可撤销')
 
     # 10. 失焦/切换格/点其他块：编辑宿主退出，普通渲染与公式恢复，无残留源码视图。
@@ -229,7 +231,7 @@ with sync_playwright() as p:
     assert page.locator('.cell-editor').count() == 0
     assert page.locator('.table-wysiwyg strong').count() == 1
     assert page.locator('.table-wysiwyg .katex').count() == 1
-    assert page.locator('.table-wysiwyg td').nth(1).inner_text() == 'x2' or page.locator('.table-wysiwyg .katex').count() == 1
+    assert page.locator('.table-wysiwyg td').nth(1).locator('.katex').count() == 1
     # 编辑表后再点其他段落块：退出单元格编辑，表格继续渲染为网格。
     load('| A | B |\n| --- | --- |\n| x | y |\n\nhello'); blur()
     click_cell(1, 0); caret_cell_end()
@@ -275,10 +277,129 @@ with sync_playwright() as p:
     # 回退双态里 .block-source 平时隐藏；按富块显式原文态约定，双击块体进入源码层。
     page.locator('.block-preview').dblclick(); page.wait_for_timeout(60)
     assert page.locator('.block-source').is_visible()
+    # 畸形表内普通 Enter 不插入换行（双击块体默认落点与块尾都保持原文）。
+    page.keyboard.press('Enter'); page.wait_for_timeout(50)
+    assert md() == bad, repr(md())
+    page.evaluate('''() => {
+      const el = document.querySelector('.block-source');
+      el.focus();
+      const r = document.createRange();
+      r.selectNodeContents(el);
+      r.collapse(false);
+      const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+    }''')
+    page.wait_for_timeout(40)
+    page.keyboard.press('Enter'); page.wait_for_timeout(50)
+    assert md() == bad, repr(md())
     page.keyboard.press('Tab'); page.wait_for_timeout(50)
     assert md() == bad, repr(md())
     assert page.locator('.block-source').count() == 1 and page.locator('.table-wysiwyg').count() == 0
-    ok('畸形表回退源码双态且 Tab 不改写结构')
+    ok('畸形表回退源码双态且 Enter/Tab 不改写结构')
+
+    # 14. 查找跳转命中表格格：自动进格，合法表不退回源码双态。
+    load('| A | B |\n| --- | --- |\n| 苹果 | 香蕉 |\n\n正文'); blur()
+    page.locator('#find-toggle').click()
+    page.locator('#find-input').fill('苹果'); page.wait_for_timeout(80)
+    page.locator('#find-next').click(); page.wait_for_timeout(100)
+    assert active_cell() == (1, 0), active_cell()
+    assert page.locator('.table-wysiwyg').count() == 1 and page.locator('.block-source').count() == 0
+    page.locator('#find-input').fill('香蕉'); page.wait_for_timeout(80)
+    page.locator('#find-next').click(); page.wait_for_timeout(100)
+    assert active_cell() == (1, 1), active_cell()
+    page.locator('#find-close').click(); page.wait_for_timeout(40)
+    ok('查找跳转命中表格格自动进入编辑格')
+
+    # 15. 源码视图往返（表格为首块、光标在偏移 0）：返回编辑后仍是 WYSIWYG 网格并进格。
+    raw_src = '| A | B |\n| --- | --- |\n| x | y |'
+    load(raw_src)
+    page.locator('#source-toggle').click(); page.wait_for_timeout(80)
+    page.locator('#source-toggle').click(); page.wait_for_timeout(120)
+    assert page.locator('.table-wysiwyg').count() == 1
+    assert page.locator('.block-source').count() == 0
+    assert active_cell() == (0, 0), active_cell()
+    assert md() == raw_src, repr(md())
+    ok('源码视图往返后合法表保持 WYSIWYG 网格并自动进格')
+
+    # 16. IME：组合中不写模型，提交后单次写格；组合中失焦收掉编辑格且后续输入可用。
+    load('| A | B |\n| --- | --- |\n| | y |'); blur()
+    click_cell(1, 0)  # 空格的真实落点在 filler BR 之前，不额外用 Range 挪到 BR 之后
+    cdp = page.context.new_cdp_session(page)
+    cdp.send('Input.imeSetComposition', {'text': 'pin', 'selectionStart': 3, 'selectionEnd': 3})
+    page.wait_for_timeout(80)
+    assert md() == '| A | B |\n| --- | --- |\n| | y |', repr(md())
+    cdp.send('Input.insertText', {'text': '拼'}); page.wait_for_timeout(120)
+    assert md() == '| A | B |\n| --- | --- |\n| 拼 | y |', repr(md())
+    assert active_cell() == (1, 0), active_cell()
+    cdp.send('Input.imeSetComposition', {'text': 'hao', 'selectionStart': 3, 'selectionEnd': 3})
+    page.wait_for_timeout(80)
+    blur()
+    assert page.locator('.cell-editor').count() == 0
+    assert page.locator('.table-wysiwyg').count() == 1
+    assert md() == '| A | B |\n| --- | --- |\n| 拼 | y |', repr(md())
+    click_cell(1, 1); caret_cell_end()
+    page.keyboard.insert_text('Z'); page.wait_for_timeout(80)
+    assert md() == '| A | B |\n| --- | --- |\n| 拼 | yZ |', repr(md())
+    cdp.detach()
+    ok('表格单元格 IME 提交写格，组合中失焦清理编辑格')
+
+    # 17. 转义管道格不被当列分隔：Tab/Shift+Tab 正常遍历，raw 不变。
+    esc_raw = '| A | B |\n| --- | --- |\n| a\\|b | c |'
+    load(esc_raw); blur()
+    click_cell(1, 0)
+    assert page.locator('.table-wysiwyg th').count() == 2
+    assert page.locator('.table-wysiwyg td').count() == 2
+    page.keyboard.press('Tab'); page.wait_for_timeout(60)
+    assert active_cell() == (1, 1), active_cell()
+    assert md() == esc_raw, repr(md())
+    page.keyboard.press('Shift+Tab'); page.wait_for_timeout(60)
+    assert active_cell() == (1, 0), active_cell()
+    assert md() == esc_raw, repr(md())
+    ok('转义管道格 Tab 遍历保持列数与原表')
+
+    # 18. 工具栏缩进按钮委托为栅格导航；合法表双击不进入整块源码态。
+    bar_raw = '| A | B | C |\n| --- | --- | --- |\n| 1 | 2 | 3 |'
+    load(bar_raw); blur()
+    click_cell(0, 0)
+    page.evaluate("() => document.querySelector('[data-command=indent]').click()")
+    page.wait_for_timeout(80)
+    assert active_cell() == (0, 1), active_cell()
+    assert md() == bar_raw, repr(md())
+    page.evaluate("() => document.querySelector('[data-command=outdent]').click()")
+    page.wait_for_timeout(80)
+    assert active_cell() == (0, 0), active_cell()
+    assert md() == bar_raw, repr(md())
+    blur()
+    page.locator('.table-wysiwyg td').nth(0).dblclick(); page.wait_for_timeout(100)
+    assert page.locator('.block-source').count() == 0
+    assert page.locator('.table-wysiwyg').count() == 1 and page.locator('.cell-editor').count() == 1
+    assert md() == bar_raw, repr(md())
+    ok('工具栏缩进按钮栅格导航，合法表双击不进源码态')
+
+    # 19. 单元格内一次粘贴多张图片：引用间用空格而非 \n\n，表格行不被撑断。
+    load('| A | B |\n| --- | --- |\n| x | y |'); blur()
+    click_cell(1, 0); caret_cell_end()
+    page.evaluate('''() => {
+      const dt = new DataTransfer();
+      const b64 = 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==';
+      const bytes = Uint8Array.from(atob(b64), c => c.charCodeAt(0));
+      dt.items.add(new File([bytes], 'a.png', { type: 'image/png' }));
+      dt.items.add(new File([bytes], 'b.png', { type: 'image/png' }));
+      document.querySelector('#editor').dispatchEvent(new ClipboardEvent('paste', { clipboardData: dt, bubbles: true, cancelable: true }));
+    }''')
+    for _ in range(40):
+        if md().count('![粘贴图片](data:image/png;base64,') == 2: break
+        page.wait_for_timeout(50)
+    pasted = md()
+    assert pasted.count('![粘贴图片](data:image/png;base64,') == 2, pasted[:160]
+    assert len(pasted.split('\n')) == 3, repr(pasted[:200])
+    assert pasted.split('\n')[2].endswith('| y |'), repr(pasted[-40:])
+    assert page.locator('.table-wysiwyg').count() == 1
+    assert page.locator('.table-wysiwyg tr').count() == 2
+    assert page.locator('.table-wysiwyg td').count() == 2
+    blur()
+    assert page.locator('.table-wysiwyg tr').count() == 2
+    assert page.locator('.table-wysiwyg img').count() == 2
+    ok('单元格一次粘贴多图以空格相连不撑断表格行')
 
     assert not errors, errors
     b.close()

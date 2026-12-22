@@ -16,7 +16,7 @@ const HEADING_RE = /^( {0,3})(#{1,6})(?:[ \t]+(.*)|[ \t]*)$/;
 const LIST_RE = /^([ \t]*)(?:(\d+)([.)])|([-+*]))[ \t]+(.*)$/;
 const QUOTE_RE = /^( {0,3})(>[ \t]?)(.*)$/;
 const HR_RE = /^ {0,3}(?:(?:\*\s*){3,}|(?:-\s*){3,}|(?:_\s*){3,})$/;
-const TABLE_SEPARATOR_RE = /^\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?\s*$/;
+const TABLE_SEPARATOR_RE = /^(?:\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)+\|?\s*|\s*\|\s*:?-+:?\s*\|\s*)$/;
 const HTML_OPEN_RE = /^ {0,3}<([A-Za-z][\w:-]*)(?:\s[^>]*)?>/;
 // Cross-block definitions are top-level only: ` {0,3}` indent cap keeps list and
 // indented-code continuations out of the definition namespace.
@@ -283,19 +283,32 @@ function tableAlignCell(align) {
   return '---';
 }
 
+function splitTableSourceLines(source) {
+  const lines = [];
+  let start = 0;
+  for (let i = 0; i < source.length; i++) {
+    const ch = source[i];
+    if (ch !== '\n' && ch !== '\r') continue;
+    lines.push({ text: source.slice(start, i), offset: start });
+    if (ch === '\r' && source[i + 1] === '\n') i += 1;
+    start = i + 1;
+  }
+  if (start < source.length) lines.push({ text: source.slice(start), offset: start });
+  return lines;
+}
+
 export function parseTable(raw) {
   const source = String(raw ?? '');
-  const lines = source.split('\n');
+  const lines = splitTableSourceLines(source);
   if (lines.length < 2) return null;
-  if (!tableLine(lines[0]) || !TABLE_SEPARATOR_RE.test(lines[1])) return null;
-  const offsets = [];
-  let offset = 0;
-  for (const line of lines) { offsets.push(offset); offset += line.length + 1; }
-  const header = splitTableLine(lines[0], offsets[0]);
+  if (!tableLine(lines[0].text) || !TABLE_SEPARATOR_RE.test(lines[1].text)) return null;
+  const header = splitTableLine(lines[0].text, lines[0].offset);
   if (!header.length) return null;
   const columns = header.length;
-  const alignCells = splitTableLine(lines[1], offsets[1]);
-  const aligns = Array.from({ length: columns }, (_, i) => tableAlignOf(alignCells[i]?.text ?? ''));
+  const alignCells = splitTableLine(lines[1].text, lines[1].offset);
+  // markdown-it 要求分隔行列数与表头一致，否则整表不成立；口径不一致时返回 null 交给回退。
+  if (alignCells.length !== columns) return null;
+  const aligns = alignCells.map((cell) => tableAlignOf(cell.text));
   const padRow = (cells, line, lineOffset) => {
     const out = cells.slice(0, columns);
     while (out.length < columns) out.push({ text: '', start: lineOffset + line.length, end: lineOffset + line.length });
@@ -303,7 +316,10 @@ export function parseTable(raw) {
   };
   const rows = [header];
   for (let i = 2; i < lines.length; i++) {
-    rows.push(padRow(splitTableLine(lines[i], offsets[i]), lines[i], offsets[i]));
+    // 空白行 / 非表格行终止表格（与 markdown-it 一致），尾随换行不产生幻影数据行。
+    if (!tableLine(lines[i].text)) break;
+    const line = lines[i];
+    rows.push(padRow(splitTableLine(line.text, line.offset), line.text, line.offset));
   }
   return { aligns, rows };
 }
@@ -345,7 +361,7 @@ export function updateTableCell(raw, row, col, text) {
   if (!table) return null;
   if (!Number.isInteger(row) || !Number.isInteger(col) || row < 0 || row >= table.rows.length || col < 0 || col >= table.rows[0].length) return null;
   const rows = table.rows.map((cells) => cells.map((cell) => cell.text));
-  rows[row][col] = String(text ?? '').replace(/\r\n?/g, '\n').replace(/\n+/g, ' ');
+  rows[row][col] = escapeTableCellText(text);
   return serializeTable({ aligns: table.aligns, rows });
 }
 

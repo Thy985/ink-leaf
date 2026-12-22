@@ -45,7 +45,7 @@ with sync_playwright() as p:
  page.keyboard.press('Control+z');page.wait_for_timeout(40);assert md()==table,repr(md())
  page.locator('.table-wysiwyg th').nth(0).click();page.wait_for_timeout(40)
  page.keyboard.press('Tab');page.wait_for_timeout(40);page.keyboard.insert_text('NEW');page.wait_for_timeout(40)
- assert '| CenterNEW |' in md(),repr(md())
+ assert md()=='| Left | CenterNEW | Right |\n| :--- | :---: | ---: |\n| **bold** | a\\|b | $x^2$ |',repr(md())
  ok('表格 Enter 续行、Tab 跳格、撤销')
  load('---\n\n***\n\n___');blur();assert page.locator('.block-preview hr').count()==3
  ok('三种水平分割线')

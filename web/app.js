@@ -686,7 +686,7 @@ function refreshTableBlock(blockId) {
 }
 // 编辑格由模型选区派生：光标进入合法表格块就同步到所在格，离开表格/进入其他块就退出。
 // DOM 必须跟着 editingCell 刷新，否则会出现「光标在格 A、可编辑宿主在格 B」的双轨状态。
-function syncTableEditingCell(position, request = null) {
+function syncTableEditingCell(position, request = null, auto = false) {
   let want = null;
   if (!sourceMode && position != null) {
     const loc = locate(position);
@@ -694,14 +694,16 @@ function syncTableEditingCell(position, request = null) {
     const node = blockElement(block.id);
     if (block.type === 'table' && node && node.querySelector('.table-preview') && !node.querySelector('.block-source')) {
       const hit = tableCellAt(block, loc.offset);
-      // 只接受真正落在格内容区间里的偏移：分隔行、行尾管道之后、块尾等结构位置不算进格，
-      // 否则手打表格时会立刻被吸进某个格，后续字符全写错地方。
-      const inside = hit && loc.offset >= hit.cell.start && loc.offset <= hit.cell.end;
-      if (inside && request && request.blockId === block.id) {
-        // 显式进入：点击单元格或 Enter/Tab 栅格导航。只有这条路径能新开一个编辑格。
+      if (hit && request && request.blockId === block.id) {
+        // 显式进入：点击单元格或 Enter/Tab 栅格导航。
         want = { blockId: block.id, row: request.row, col: request.col };
-      } else if (inside && editingCell && editingCell.blockId === block.id) {
-        // 已有编辑格跟随光标在其内容内移动；不会因为光标扫过表格就凭空进入编辑。
+      } else if (hit && editingCell && editingCell.blockId === block.id) {
+        // 已有编辑格跟随光标在其内容内移动。
+        want = { blockId: block.id, row: hit.row, col: hit.col };
+      } else if (hit && auto) {
+        // restore 的非点击路径（查找跳转、源码视图往返、撤销/恢复）落到合法 WYSIWYG 表格时
+        // 自动进最近单元格，不能把合法表退回源码双态。手打合并进表格的那一步由 restore
+        // 传入 auto=false 挡住，保持源码双态继续输入。
         want = { blockId: block.id, row: hit.row, col: hit.col };
       }
     }
@@ -726,7 +728,10 @@ function restore(sel, { focus = true, cell = null } = {}) {
   const previousActive = activeId;
   const landed = locate(sel.f).block;
   activeId = landed.id;
-  syncTableEditingCell(sel.f, cell);
+  // 手打表格换行后把新行并回同一表格块时，旧的活动块已被 parseBlocks 合并/删除；这一步
+  // 不能自动吸进单元格，否则管道会被当格内容转义。其余 restore 路径允许按落点自动进格。
+  const prevAlive = !previousActive || previousActive === activeId || blocks.some((b) => b.id === previousActive);
+  syncTableEditingCell(sel.f, cell, !cell && prevAlive);
   if (previousActive && previousActive !== activeId) {
     const prev = blocks.find((b) => b.id === previousActive);
     // 离开手打中的表格块时重建它，恢复普通 WYSIWYG 网格。
@@ -1935,16 +1940,19 @@ function enter(soft = false) {
   const headerLike = /^\s*\|.*\|\s*$/.test(line) && (line.match(/(?<!\\)\|/g) || []).length >= 3;
   if (block.type === 'paragraph' && headerLike) { replace(s.start, s.end, '\n'); return; }
   if (block.type === 'table') {
-    // 合法表在 WYSIWYG 视图里回车按行下移/末行补行，不向 raw 插 `\n`；渲染校验失败回退到
-    // `.block-source` 的畸形表保持源码编辑，回车只换行，不做结构化改写。
+    // 合法表在 WYSIWYG 视图里回车按行下移/末行补行，不向 raw 插 `\n`。
     const blockEl = blockElement(block.id);
-    if (blockEl && blockEl.querySelector('.table-preview') && blockEl.querySelector('.cell-editor') && !soft) {
+    if (blockEl && blockEl.querySelector('.cell-editor')) {
       const table = parseTable(block.raw);
       const hit = table && tableCellAt(block, offset);
       if (hit) enterTableAt(block, hit.row, hit.col, soft);
       return;
     }
-    replace(s.start, s.end, '\n');
+    // 回退源码双态：只有合法表在块尾才允许续行（手打表头+分隔行后继续写数据行），
+    // 其余位置（畸形表、表头/分隔行中间）一律无动作，绝不插入畸形行或拆断表格。
+    if (s.start === s.end && offset === block.raw.length && parseTable(block.raw)) {
+      replace(s.start, s.end, '\n');
+    }
     return;
   }
   const task = line.match(/^(\s*(?:[-+*]|\d+[.)])\s+)\[[ xX]\]\s(.*)$/);
@@ -2280,6 +2288,9 @@ async function insertImages(files) {
   if (!files.length) return;
   const at = range();
   if (!at) { toast('请先把光标放进编辑器，再插入图片'); return; }
+  // 在进入异步落盘/读文件前捕获表格单元格上下文：期间选区可能被 contentEditable=false 收起。
+  const domSel = window.getSelection();
+  const imageCellCtx = cellContextFromNode(domSel?.anchorNode) || cellContextFromNode(domSel?.focusNode);
   imageBusy = true;
   const previousEditable = editor.contentEditable;
   const previousReadonly = source.readOnly;
@@ -2312,7 +2323,14 @@ async function insertImages(files) {
       // 当前段落也会一直停在源码视图（.block-preview 被 display:none）。
       editor.contentEditable = previousEditable;
       source.readOnly = previousReadonly;
-      replace(at.start, at.end, refs.join('\n\n'));
+      // 图片落进表格单元格时不能插入 \n\n（会撑断表格行），引用之间用空格。
+      if (imageCellCtx) {
+        const from = Math.max(at.start, imageCellCtx.blockStart + imageCellCtx.start);
+        const to = Math.min(at.end, imageCellCtx.blockStart + imageCellCtx.end);
+        if (from <= to) replace(from, to, refs.join(' '));
+      } else {
+        replace(at.start, at.end, refs.join('\n\n'));
+      }
       toast(refs.length > 1 ? `已插入 ${refs.length} 张图片` : desktop ? `已插入图片 ${singleName}` : '已插入内嵌图片');
     }
     if (failures.length) toast(failures[0] + (failures.length > 1 ? `（另有 ${failures.length - 1} 项失败）` : ''));
@@ -2598,6 +2616,9 @@ editor.addEventListener('blur', (event) => {
   if (suppressBlur > 0) return;
   // 焦点在编辑器内部从 #editor 转移到嵌套的 .cell-editor 不是离开编辑器。
   if (event.relatedTarget && editor.contains(event.relatedTarget)) return;
+  // 组合输入中失焦不会再等 compositionend：必须就地收掉组合态与编辑格，否则残留
+  // .cell-editor + composing=true 会把后续输入全部挡掉（未提交的候选随 DOM 重建丢弃）。
+  if (composing) { clearTimeout(compositionTimer); composing = false; }
   const oldActive = activeId;
   const oldCell = editingCell?.blockId;
   const oldSource = sourceEditId;
@@ -2605,15 +2626,13 @@ editor.addEventListener('blur', (event) => {
   if (sourceEditId) exitSourceEdit({ focus: false });
   richSelect = null;
   preserveCollapsedSelection = null;
-  if (!composing) {
-    activeId = null;
-    editingCell = null;
-    const ids = new Set([oldCell, oldActive, oldSource].filter(Boolean));
-    ids.forEach((id) => {
-      if (blocks.find((b) => b.id === id)?.type === 'table') refreshTableBlock(id);
-    });
-    updateActive();
-  }
+  activeId = null;
+  editingCell = null;
+  const ids = new Set([oldCell, oldActive, oldSource].filter(Boolean));
+  ids.forEach((id) => {
+    if (blocks.find((b) => b.id === id)?.type === 'table') refreshTableBlock(id);
+  });
+  updateActive();
 }, true); // 捕获阶段：焦点在嵌套 .cell-editor 上时 blur 不冒泡到 #editor
 document.querySelectorAll('[data-command]').forEach((button) => {
   button.addEventListener('pointerdown', (event) => { beforeSelection = selection() || beforeSelection; event.preventDefault(); });

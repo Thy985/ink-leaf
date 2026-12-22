@@ -695,3 +695,49 @@ test('escapeTableCellText flattens newlines and escapes only bare pipes', () => 
   assert.equal(escapeTableCellText('x\\\\|y'), 'x\\\\\\|y');
   assert.equal(escapeTableCellText('|'), '\\|');
 });
+
+test('parseTable accepts single-column outer-pipe tables and rejects separator width mismatches', () => {
+  const single = '| only |\n| :---: |\n| one |';
+  const table = parseTable(single);
+  assert.deepEqual(table.aligns, ['center']);
+  assert.deepEqual(table.rows.map((row) => row.map((cell) => cell.text)), [['only'], ['one']]);
+  for (const row of table.rows) {
+    for (const cell of row) assert.equal(single.slice(cell.start, cell.end), cell.text);
+  }
+  assert.equal(serializeTable(table), single);
+  // 无外框的裸分隔线不能当单列表分隔行（否则会吞掉 Setext/水平线语义）。
+  assert.equal(parseTable('| a\n---'), null);
+  // markdown-it 要求分隔行列数等于表头列数，多列/少列都必须失败并走回退。
+  assert.equal(parseTable('| a | b |\n| --- | --- | --- |\n| 1 | 2 |'), null);
+  assert.equal(parseTable('| a | b | c |\n| --- | --- |\n| 1 | 2 | 3 |'), null);
+  // 表头中间的连续管道产生空列，只要分隔行列数一致仍与 markdown-it 一致。
+  const emptyHeader = parseTable('| a || b |\n| --- | --- | --- |\n| 1 || 2 |');
+  assert.deepEqual(emptyHeader.rows[0].map((cell) => cell.text), ['a', '', 'b']);
+  assert.deepEqual(emptyHeader.rows[1].map((cell) => cell.text), ['1', '', '2']);
+});
+
+test('parseTable stops at blank/non-table/trailing lines and keeps CRLF source offsets', () => {
+  const trailing = parseTable('| a | b |\n| --- | --- |\n| 1 | 2 |\n');
+  assert.equal(trailing.rows.length, 2);
+  assert.equal(serializeTable(trailing), '| a | b |\n| --- | --- |\n| 1 | 2 |');
+  const blank = parseTable('| a | b |\n| --- | --- |\n| 1 | 2 |\n\n| 3 | 4 |');
+  assert.equal(blank.rows.length, 2);
+  const prose = parseTable('| a | b |\n| --- | --- |\n| 1 | 2 |\nplain text');
+  assert.equal(prose.rows.length, 2);
+  const crlf = '| a | b |\r\n| --- | --- |\r\n| 1 | 2 |\r\n';
+  const table = parseTable(crlf);
+  assert.equal(table.rows.length, 2);
+  assert.equal(table.rows[0][0].text, 'a');
+  assert.equal(table.rows[1][0].text, '1');
+  assert.equal(crlf.slice(table.rows[1][0].start, table.rows[1][0].end), '1');
+  assert.equal(serializeTable(table), '| a | b |\n| --- | --- |\n| 1 | 2 |');
+});
+
+test('updateTableCell escapes bare pipes from non-typing write paths', () => {
+  const source = '| a | b |\n| --- | --- |\n| 1 | $x^2$ |';
+  const updated = updateTableCell(source, 1, 0, 'x|y');
+  assert.equal(updated, '| a | b |\n| --- | --- |\n| x\\|y | $x^2$ |');
+  const reparsed = parseTable(updated);
+  assert.deepEqual(reparsed.rows[1].map((cell) => cell.text), ['x\\|y', '$x^2$']);
+  assert.equal(updateTableCell(source, 1, 0, 'a\\|b'), '| a | b |\n| --- | --- |\n| a\\|b | $x^2$ |');
+});
