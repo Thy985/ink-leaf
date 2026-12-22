@@ -256,6 +256,35 @@ with sync_playwright() as p:
     assert html.locator('.html-editor').count() == 0
     ok('HTML 显式源码子模式实时预览、撤销重做与 Esc/失焦退出')
 
+    # 6b. 离开 HTML 块（键盘下移 / 失焦）必须退出源码子模式，不能在别的块里残留源码编辑器。
+    load('<div>hello</div>\n\nafter')
+    blur()
+    html = page.locator('.block.html')
+    html.locator('.block-edit-source').click()
+    page.wait_for_timeout(120)
+    assert html.locator('.html-editor').is_visible()
+    page.keyboard.press('ArrowDown')
+    page.wait_for_timeout(120)
+    assert page.locator('#editor .block.blank.active').count() == 1
+    assert page.locator('.html-editor').count() == 0
+    assert html.locator('.html-preview').is_visible()
+    page.keyboard.type('Z')
+    page.wait_for_timeout(100)
+    assert md() == '<div>hello</div>\nZ\nafter', repr(md())
+
+    load('<div>hello</div>\n\nafter')
+    blur()
+    html = page.locator('.block.html')
+    html.locator('.block-edit-source').click()
+    page.wait_for_timeout(100)
+    assert html.locator('.html-editor').count() == 1
+    page.evaluate("() => { const el = document.querySelector('#status'); el.tabIndex = 0; el.focus(); }")
+    page.wait_for_timeout(120)
+    assert page.locator('.html-editor').count() == 0
+    assert html.locator('.html-preview').is_visible()
+    assert md() == '<div>hello</div>\n\nafter', repr(md())
+    ok('离开 HTML 块或失焦后源码子编辑自动退出且不串块')
+
     # 7. HTML 源码子模式下危险内容仍被过滤，raw 原样可编辑保存。
     raw = '<div onclick="window.BAD=1"><script>window.BAD=1</script><img src="https://bad.invalid/a" onerror="window.BAD=2"><iframe src="https://bad.invalid"></iframe><a href="javascript:alert(1)">bad</a><p>safe</p></div>\n'
     load(raw)

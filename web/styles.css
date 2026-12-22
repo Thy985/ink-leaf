@@ -1062,6 +1062,7 @@ body[data-mode="console"][data-dock="drawer"] .console-docs{display:none}
 #editor .math-editor:focus{box-shadow:0 0 0 1px color-mix(in srgb,var(--accent) 50%,transparent)}
 #editor .block-preview.math-preview{cursor:text}
 #editor .html-preview{display:block}
-#editor .html-editor{font:12.5px/1.75 Consolas,"Liberation Mono",monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f5ef;border:1px dashed color-mix(in srgb,var(--accent) 40%,var(--line));border-radius:5px;padding:10px 14px;margin:6px 0 10px;color:var(--ink);outline:none;max-height:260px;overflow:auto;tab-size:2}
+#editor .html-editor{display:none;font:12.5px/1.75 Consolas,"Liberation Mono",monospace;white-space:pre-wrap;overflow-wrap:anywhere;background:#f4f5ef;border:1px dashed color-mix(in srgb,var(--accent) 40%,var(--line));border-radius:5px;padding:10px 14px;margin:6px 0 10px;color:var(--ink);outline:none;max-height:260px;overflow:auto;tab-size:2}
+#editor .block.html.active .html-editor{display:block}
 #editor .html-editor:focus{box-shadow:0 0 0 1px color-mix(in srgb,var(--accent) 50%,transparent)}
 html[data-theme="dark"] #editor .math-editor,html[data-theme="dark"] #editor .html-editor{background:#1f261e;border-color:#4a5c40;color:#d7ddcf}

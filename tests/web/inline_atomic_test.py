@@ -139,6 +139,117 @@ with sync_playwright() as p:
     assert md() == raw, repr(md())
     ok('公式前 Delete 整颗删除原子并撤销恢复')
 
+    # 8. 选中公式原子后直接替换，选区终点不能把原子当成半截闭标记钳回起点（P1）。
+    raw = '前 $a$ 后 $b$ 尾'
+    load(page, raw); blur()
+    page.evaluate(
+        """() => {
+          const atom = document.querySelectorAll('#editor .inline-atom[data-mark="math"]')[1];
+          const r = document.createRange();
+          r.selectNode(atom);
+          const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+        }"""
+    )
+    page.wait_for_timeout(80)
+    page.keyboard.type('X')
+    page.wait_for_timeout(100)
+    assert md() == '前 $a$ 后 X 尾', repr(md())
+    ok('选区覆盖公式原子时替换整颗原子')
+
+    raw = 'a **b** $x$ z'
+    load(page, raw); blur()
+    page.evaluate(
+        """() => {
+          const content = document.querySelector('#editor .block-content');
+          const atom = content.querySelector('.inline-atom');
+          const prev = atom.previousSibling;
+          const r = document.createRange();
+          r.setStart(prev, prev.data.length - 1);
+          r.setEndAfter(atom);
+          const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+        }"""
+    )
+    page.wait_for_timeout(80)
+    page.keyboard.type('X')
+    page.wait_for_timeout(100)
+    assert md() == 'a **b**X z', repr(md())
+    ok('从粗体后空格选到公式末尾时整段被替换')
+
+    # 9. 脚注定义正文里的行内原子点击/退格映射（P2）。
+    raw = '正文[^r]\n\n[^r]: 参考 $\\frac{1}{2}$ 尾'
+    load(page, raw); blur()
+    atom = page.locator('#editor .footnote-def .inline-atom').first
+    atom.wait_for(state='visible')
+    box = atom.bounding_box()
+    assert box
+    page.mouse.click(box['x'] + box['width'] * 0.85, box['y'] + box['height'] / 2)
+    page.wait_for_timeout(80)
+    page.keyboard.type('X')
+    page.wait_for_timeout(100)
+    assert md() == '正文[^r]\n\n[^r]: 参考 $\\frac{1}{2}$X 尾', repr(md())
+
+    raw = '正文[^r]\n\n[^r]: 参考 &amp; 尾'
+    load(page, raw); blur()
+    atom = page.locator('#editor .footnote-def .inline-atom').first
+    atom.wait_for(state='visible')
+    box = atom.bounding_box()
+    assert box
+    page.mouse.click(box['x'] + box['width'] * 0.85, box['y'] + box['height'] / 2)
+    page.wait_for_timeout(80)
+    page.keyboard.type('X')
+    page.wait_for_timeout(100)
+    assert md() == '正文[^r]\n\n[^r]: 参考 &amp;X 尾', repr(md())
+
+    raw = '正文[^r]\n\n[^r]: 参考 $\\frac{1}{2}$'
+    load(page, raw); blur()
+    atom = page.locator('#editor .footnote-def .inline-atom').first
+    atom.wait_for(state='visible')
+    box = atom.bounding_box()
+    assert box
+    page.mouse.click(box['x'] + box['width'] * 0.15, box['y'] + box['height'] / 2)
+    page.wait_for_timeout(80)
+    page.keyboard.press('End')
+    page.wait_for_timeout(80)
+    page.keyboard.press('Backspace')
+    page.wait_for_timeout(100)
+    assert md() == '正文[^r]\n\n[^r]: 参考 ', repr(md())
+    ok('脚注定义内原子点击定位与行尾退格整颗删除')
+
+    # 10. 普通块中的 HTML 注释不再变成可见正文（P2）。
+    raw = 'A <!-- [^gone] --> B <b>[^live]</b> C'
+    load(page, raw); blur()
+    assert page.locator('#editor .syntax-mark[data-mark="html-comment"]').count() == 1
+    assert page.locator('#editor .syntax-mark[data-mark="html-comment"]').is_hidden()
+    assert '<!--' not in page.locator('#editor .block-content').inner_text()
+    assert 'gone' not in page.locator('#editor .block-content').inner_text()
+    assert page.locator('#editor .paragraph .inline-atom[data-mark="html"]').count() == 1
+    assert md() == raw, repr(md())
+    ok('普通块中的 HTML 注释隐藏且源文保持')
+
+    # 11. 转义美元符号保持字面量，不再误开行内公式（P3）。
+    raw = '价格 \\$x$ 尾'
+    load(page, raw); blur()
+    assert page.locator('#editor .katex').count() == 0
+    assert page.locator('#editor .inline-atom[data-mark="escape"]').count() == 1
+    assert page.locator('#editor .block-content').inner_text() == '价格 $x$ 尾'
+    assert md() == raw, repr(md())
+    ok('转义美元符号不触发行内公式')
+
+    # 12. CommonMark 尖括号自动链接保持链接与无尖括号显示（P3）。
+    raw = '见 <https://example.com> 与 <user@example.com> 尾'
+    load(page, raw); blur()
+    assert page.locator('#editor .block-content a[href="https://example.com"]').inner_text() == 'https://example.com'
+    assert page.locator('#editor .block-content a[href="mailto:user@example.com"]').inner_text() == 'user@example.com'
+    text = page.locator('#editor .block-content').inner_text()
+    assert '<' not in text and '>' not in text, repr(text)
+    assert md() == raw, repr(md())
+    page.locator('#editor .block-content').click()
+    page.keyboard.press('End')
+    page.keyboard.type('!')
+    page.wait_for_timeout(100)
+    assert md() == raw + '!', repr(md())
+    ok('尖括号 URL / 邮箱自动链接正常渲染且不破坏偏移')
+
     assert not errors, errors
     print(len(cases), 'inline atomic cases passed')
     b.close()

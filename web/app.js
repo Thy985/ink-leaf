@@ -259,9 +259,6 @@ function editableRun(blockEl) {
   const direct = blockEl.querySelector('.code-editor, .math-editor, .html-editor');
   if (direct) return direct;
   if (blockEl.classList.contains('rich-block')) return null;
-  // 脚注/链接定义块的渲染是「`.syntax` 前缀 + 正文」直接铺在块上，没有独立的可编辑 run，
-  // 且前缀本身是行内标记；走 `!content` 分支由 bounds 钳位更稳。
-  if (blockEl.classList.contains('footnote-def') || blockEl.classList.contains('link-def')) return null;
   return blockEl.querySelector('.block-content') || blockEl.querySelector('.task-body') || blockEl;
 }
 // 行内标记装饰壳（`.syntax-mark`）在块内 raw 坐标里的区间。阶段 2 起标记是原子元素而不是
@@ -882,7 +879,7 @@ function contentNode(block) {
   // Rich blocks render their complete raw Markdown in `.block-source`; no marker is excluded.
   if (needsPreview(block)) return { start: 0, end: raw.length };
   if (block.type === 'heading') return { start: prefix, end: raw.length - (headingParts(block).suffix?.length || 0) };
-  if (block.type === 'footnoteDef' && doc?.defNumbers.get(block.id)) return { start: FN_DEF_PREFIX_RE.exec(raw)?.[1].length || 0, end: raw.length };
+  if (block.type === 'footnoteDef') return { start: FN_DEF_PREFIX_RE.exec(raw)?.[1].length || 0, end: raw.length };
   if (block.type === 'linkDef') return { start: LINK_DEF_PREFIX_RE.exec(raw)?.[1].length || 0, end: raw.length };
   return { start: prefix, end: raw.length };
 }
@@ -1050,12 +1047,13 @@ function decorate(block) {
   if (block.type === 'footnoteDef') {
     const { prefix, body, number } = footnoteDefParts(block);
     // 前缀 `[^label]:` 与块级标记同理：装饰壳，不进可编辑流（readBlock 靠壳文本重建 raw）。
-    return syntaxMark(prefix, 'fn-def') + `${footnoteBack(number)}` + renderInline(body, doc, renderInlineAtom);
+    // 正文单独包成可编辑 run，行内原子才能沿用正常的可见文本/源区间映射。
+    return syntaxMark(prefix, 'fn-def') + `${footnoteBack(number)}` + `<span class="block-content">${renderInline(body, doc, renderInlineAtom)}</span>`;
   }
   if (block.type === 'linkDef') {
     const { prefix, url, suffix } = linkDefParts(block);
     const safe = /^(?:https?:|mailto:)/i.test(url);
-    return syntaxMark(prefix, 'link-def') + (safe ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(url)}</a>` : esc(url)) + esc(suffix);
+    return syntaxMark(prefix, 'link-def') + `<span class="block-content">${safe ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(url)}</a>` : esc(url)}${esc(suffix)}</span>`;
   }
   if (isBlockMarker(block) || block.style === 'setext') {
     // A Setext underline is the same kind of decoration as `## `: the heading text is the content
@@ -1962,7 +1960,7 @@ function clampToInlineMarkers(sel) {
     if (!el || (el.classList.contains('rich-block') && !el.querySelector('.cell-editor'))) return position;
     const blockStart = position - p.offset;
     const selectionLowInBlock = low - blockStart;
-    const ranges = inlineMarkerRanges(el);
+    const ranges = inlineMarkerRanges(el).filter((r) => !r.span?.classList?.contains('inline-atom'));
     let at = p.offset;
     for (let i = 0; i < ranges.length; i += 1) {
       const range = ranges[i];
@@ -2860,20 +2858,21 @@ function syncEditorSelection() {
     if (el?.closest('.cell-editor')) preserveCollapsedSelection = beforeSelection;
   }
   beforeSelection = s;
+  const target = locate(s.f).block;
+  syncHtmlEdit(target);
   if (richSelect) {
     // 单击选中的富块仍然没有光标：只要光标没动，就不许光标块夺走高亮（松手时的那次同步）。
     // 原文态仍按光标实际位置同步——点别的块必须退出原文态。
     const host = blockElement(richSelect.id);
     const anchor = window.getSelection()?.anchorNode;
     if (host && anchor && !host.contains(anchor) && s.a === richSelect.a && s.f === richSelect.f) {
-      syncSourceEdit(locate(s.f).block);
+      syncSourceEdit(target);
       updateActive();
       notifyRender();
       return;
     }
     richSelect = null;
   }
-  const target = locate(s.f).block;
   activeId = target.id;
   // 非塌陷选区（如 Ctrl+A / 拖选跨格）不是一个格内光标，不能据此切换/清掉编辑格：
   // refreshTableBlock 会重建 DOM 把选区打散。等真正落到某个塌陷位置再同步。
@@ -2918,16 +2917,19 @@ editor.addEventListener('blur', (event) => {
   const oldActive = activeId;
   const oldCell = editingCell?.blockId;
   const oldSource = sourceEditId;
+  const oldHtml = htmlEditId;
   // 失焦即退出原文态：光标不在编辑器里，不能把选区留在已隐藏的原文里。
   if (sourceEditId) exitSourceEdit({ focus: false });
   richSelect = null;
   preserveCollapsedSelection = null;
   activeId = null;
   editingCell = null;
+  htmlEditId = null;
   const ids = new Set([oldCell, oldActive, oldSource].filter(Boolean));
   ids.forEach((id) => {
     if (blocks.find((b) => b.id === id)?.type === 'table') refreshTableBlock(id);
   });
+  if (oldHtml) refreshTableBlock(oldHtml);
   updateActive();
 }, true); // 捕获阶段：焦点在嵌套 .cell-editor 上时 blur 不冒泡到 #editor
 document.querySelectorAll('[data-command]').forEach((button) => {
@@ -3968,6 +3970,12 @@ function selectBlock(id) {
   const model = selection();
   richSelect = { id, a: model ? model.a : null, f: model ? model.f : null };
   updateActive();
+}
+function syncHtmlEdit(block) {
+  if (!htmlEditId || block?.id === htmlEditId) return;
+  const leaving = htmlEditId;
+  htmlEditId = null;
+  refreshTableBlock(leaving);
 }
 function toggleHtmlEdit(id, force = null) {
   const block = blocks.find((b) => b.id === id);

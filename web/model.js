@@ -672,19 +672,44 @@ export function renderInline(raw, doc = null, inlineAtom = null){
           }
         }
       }
-      if (inlineAtom && text[pos] === '$' && text[pos + 1] !== '$' && text[pos + 1] && !/\s/.test(text[pos + 1])) {
-        let end = pos + 1;
-        while ((end = text.indexOf('$', end)) >= 0) {
-          let slashes = 0;
-          for (let j = end - 1; j >= 0 && text[j] === '\\'; j--) slashes += 1;
-          if (slashes % 2 === 0) break;
-          end += 1;
-        }
-        if (end > pos + 1 && !text.slice(pos + 1, end).includes('\n') && !/\s/.test(text[end - 1]) && !/\d/.test(text[end + 1] || '')) {
-          const rawMath = text.slice(pos, end + 1);
-          out += atom(rawMath, 'math', base + pos, { source: text.slice(pos + 1, end) });
-          pos = end + 1;
+      if (allowLinks && text[pos] === '<') {
+        const rest = text.slice(pos);
+        const uri = rest.match(/^<([A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>]*)>/);
+        const email = uri ? null : rest.match(/^<([A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?(?:\.[A-Za-z0-9](?:[A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*)>/);
+        if (uri && isSafeLinkTarget(uri[1])) {
+          const rawLink = uri[0], href = uri[1];
+          out += syntax('<', 'autolink-open', base + pos)
+            + `<a href="${escape(href)}" target="_blank" rel="noopener noreferrer">${escape(href)}</a>`
+            + syntax('>', 'autolink-close', base + pos + rawLink.length - 1, base + pos + rawLink.length);
+          pos += rawLink.length;
           continue;
+        }
+        if (email) {
+          const rawLink = email[0], address = email[1];
+          out += syntax('<', 'autolink-open', base + pos)
+            + `<a href="mailto:${escape(address)}" target="_blank" rel="noopener noreferrer">${escape(address)}</a>`
+            + syntax('>', 'autolink-close', base + pos + rawLink.length - 1, base + pos + rawLink.length);
+          pos += rawLink.length;
+          continue;
+        }
+      }
+      if (inlineAtom && text[pos] === '$') {
+        let openingSlashes = 0;
+        for (let j = pos - 1; j >= 0 && text[j] === '\\'; j -= 1) openingSlashes += 1;
+        if (openingSlashes % 2 === 0 && text[pos + 1] !== '$' && text[pos + 1] && !/\s/.test(text[pos + 1])) {
+          let end = pos + 1;
+          while ((end = text.indexOf('$', end)) >= 0) {
+            let slashes = 0;
+            for (let j = end - 1; j >= 0 && text[j] === '\\'; j--) slashes += 1;
+            if (slashes % 2 === 0) break;
+            end += 1;
+          }
+          if (end > pos + 1 && !text.slice(pos + 1, end).includes('\n') && !/\s/.test(text[end - 1]) && !/\d/.test(text[end + 1] || '')) {
+            const rawMath = text.slice(pos, end + 1);
+            out += atom(rawMath, 'math', base + pos, { source: text.slice(pos + 1, end) });
+            pos = end + 1;
+            continue;
+          }
         }
       }
       if (inlineAtom && text.startsWith('\\(', pos)) {
@@ -728,6 +753,14 @@ export function renderInline(raw, doc = null, inlineAtom = null){
           }
         }
       }
+      if (inlineAtom && text.startsWith('<!--', pos)) {
+        const comment = text.slice(pos).match(/^<!--[\s\S]*?-->/);
+        if (comment) {
+          out += syntax(comment[0], 'html-comment', base + pos);
+          pos += comment[0].length;
+          continue;
+        }
+      }
       if (inlineAtom && text[pos] === '<') {
         const pairedTag = text.slice(pos).match(/^<([a-zA-Z][a-zA-Z0-9-]*)(?:\s[^<>\n]*)?>[\s\S]*?<\/\1\s*>/);
         const voidTag = !pairedTag && text.slice(pos).match(/^<(?:[a-zA-Z][a-zA-Z0-9-]*)(?:\s[^<>\n]*)?\/?>/);
@@ -747,8 +780,8 @@ export function renderInline(raw, doc = null, inlineAtom = null){
           continue;
         }
       }
-      if(inlineAtom && text[pos]==='\\' && pos+1<text.length && /[\\`*_[\]~<>()[\]{}#+.!|_-]/.test(text[pos+1])) { const rawEscape=text.slice(pos,pos+2); out+=atom(rawEscape,'escape',base+pos,{visible:text[pos+1]}); pos+=2; continue; }
-      if(text[pos]==='\\' && pos+1<text.length && /[\\`*_[\]~<>()[\]{}#+.!|_-]/.test(text[pos+1])) { out+=syntax('\\','escape',base+pos)+escape(text[pos+1]); pos+=2; continue; }
+      if(inlineAtom && text[pos]==='\\' && pos+1<text.length && /[\\`*_[\]~<>()[\]{}#+.!|$_-]/.test(text[pos+1])) { const rawEscape=text.slice(pos,pos+2); out+=atom(rawEscape,'escape',base+pos,{visible:text[pos+1]}); pos+=2; continue; }
+      if(text[pos]==='\\' && pos+1<text.length && /[\\`*_[\]~<>()[\]{}#+.!|$_-]/.test(text[pos+1])) { out+=syntax('\\','escape',base+pos)+escape(text[pos+1]); pos+=2; continue; }
       if (doc && text[pos] === '[' && text[pos + 1] === '^') {
         const ref = text.slice(pos).match(/^\[\^([^\]\s]{1,64})\]/);
         const entry = ref ? doc.footnotes.get(normalizeLabel(ref[1])) : null;

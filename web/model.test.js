@@ -870,3 +870,35 @@ test('mathParts splits $$ and \\[ delimiters and keeps body coordinates', () => 
   const legacy = '$$x^2';
   assert.equal(mathParts(legacy).body, '$$x^2');
 });
+
+test('renderInline keeps escaped dollars literal instead of starting inline math', () => {
+  const stub = (kind, source, extra = {}) => `<i data-kind="${kind}">${escape(extra.visible ?? source)}</i>`;
+  const html = renderInline('价格 \\$x$ 尾', null, stub);
+  assert.match(html, /data-mark="escape"/);
+  assert.doesNotMatch(html, /data-mark="math"/);
+  assert.doesNotMatch(html, /data-kind="math"/);
+});
+
+test('renderInline hides HTML comments as syntax markers in ordinary blocks', () => {
+  const stub = (kind, source) => `<i data-kind="${kind}">${escape(source)}</i>`;
+  const html = renderInline('A <!-- [^gone] --> B <b>[^live]</b>', null, stub);
+  assert.match(html, /data-mark="html-comment" data-at="2" data-end="18"/);
+  assert.equal((html.match(/data-mark="html"/g) || []).length, 1);
+  assert.doesNotMatch(html, /data-kind="html-comment"/);
+});
+
+test('renderInline supports CommonMark angle-bracket URL and email autolinks', () => {
+  const stub = (kind, source) => `<i data-kind="${kind}">${escape(source)}</i>`;
+  const html = renderInline('见 <https://example.com> 与 <user@example.com> 尾', null, stub);
+  assert.match(html, /<a href="https:\/\/example\.com"[^>]*>https:\/\/example\.com<\/a>/);
+  assert.match(html, /<a href="mailto:user@example\.com"[^>]*>user@example\.com<\/a>/);
+  assert.equal((html.match(/data-mark="autolink-open"/g) || []).length, 2);
+  assert.equal((html.match(/data-mark="autolink-close"/g) || []).length, 2);
+});
+
+test('renderInline leaves unsafe angle-bracket URLs literal', () => {
+  const stub = (kind, source) => `<i data-kind="${kind}">${escape(source)}</i>`;
+  const html = renderInline('见 <javascript:alert(1)> 尾', null, stub);
+  assert.doesNotMatch(html, /<a href="javascript:/);
+  assert.match(html, /&lt;javascript:alert\(1\)&gt;/);
+});
