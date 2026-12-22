@@ -3288,7 +3288,13 @@ function runViewTransition(update, duration) {
     return;
   }
   document.documentElement.style.setProperty('--lg-vt-dur', duration);
-  try { document.startViewTransition(() => update()); } catch { update(); }
+  try {
+    const transition = document.startViewTransition(() => update());
+    // 连续切换主题/皮肤时，后一次过渡会让前一次以 AbortError 结束；这是正常的中断，
+    // 不消费 ready/finished 会变成未处理拒绝，桌面回归会把它记成脚本异常。
+    if (transition && transition.ready) transition.ready.catch(() => {});
+    if (transition && transition.finished) transition.finished.catch(() => {});
+  } catch { update(); }
 }
 
 // 指示条 FLIP：一次性设好目标宽度，再用 translateX + scaleX(旧宽/新宽) 过渡到 1。
