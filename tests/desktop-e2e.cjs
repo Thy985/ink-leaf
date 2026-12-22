@@ -126,8 +126,22 @@ const releaseServer=http.createServer((req,res)=>{
   glass=await glassState();
   assert.equal(glass.skin,'liquid-glass');assert.equal(glass.ambient,1);assert.equal(glass.defs,1);assert.equal(glass.danglingRefs,0);
   // 快速连切 6 次（开→关→…→开）：observer/RO/定时器不能留下重复节点或悬挂滤镜。
+  // Windows 慢机一次 mount 生成滤镜位图可能超过固定 400ms，IPC 队列里会剩最后一两次切换；
+  // 观察 data-skin 的真实变更，等到第 3 次 frost 后又回到 liquid-glass 再断言，避免截到中间态。
+  await page.evaluate(()=>{
+    window.__glassSkinChanges=[];
+    window.__glassObserver?.disconnect();
+    const el=document.documentElement;
+    window.__glassObserver=new MutationObserver(()=>window.__glassSkinChanges.push(el.dataset.skin||''));
+    window.__glassObserver.observe(el,{attributes:true,attributeFilter:['data-skin']});
+  });
   for(let i=0;i<6;i++){await clickGlassMenu();await delay(25);}
-  await delay(400);
+  for(let i=0;i<200;i++){
+    const rapid=await page.evaluate(()=>({changes:window.__glassSkinChanges||[],skin:document.documentElement.dataset.skin||''}));
+    if(rapid.changes.filter(s=>s==='frost').length>=3 && rapid.skin==='liquid-glass') break;
+    await delay(50);
+  }
+  await page.evaluate(()=>window.__glassObserver?.disconnect());
   glass=await glassState();
   assert.equal(glass.skin,'liquid-glass');assert.equal(glass.ambient,1);assert.equal(glass.defs,1);assert.equal(glass.danglingRefs,0);
   assert.equal(glass.stored,'liquid-glass');
@@ -706,7 +720,9 @@ const releaseServer=http.createServer((req,res)=>{
   await cmd('aiPanel');assert.ok(await page.locator('#ai-panel').isVisible(),'AI 菜单可打开面板');
   await page.locator('#ai-panel .ai-panel-close').click();assert.ok(!(await page.locator('#ai-panel').isVisible()),'AI 面板可关闭');
   await cmd('aiSettings');assert.ok(await page.locator('#ai-settings-dialog').isVisible(),'AI 服务设置可打开');
-  await page.locator('#ai-settings-dialog button[type="submit"]').click();assert.ok(!(await page.locator('#ai-settings-dialog').isVisible()),'AI 服务设置可关闭');
+  await page.locator('#ai-settings-dialog button[type="submit"]').click();
+  await page.locator('#ai-settings-dialog').waitFor({state:'hidden',timeout:2000});
+  assert.ok(!(await page.locator('#ai-settings-dialog').isVisible()),'AI 服务设置可关闭');
   await cmd('aiPanel');await cmd('aiPanel');assert.ok(!(await page.locator('#ai-panel').isVisible()),'AI 面板可再次切换');
   // 文档分析结果过期标记：内容变化后提示，并支持一键重新分析。
   await cmd('aiPanel');
