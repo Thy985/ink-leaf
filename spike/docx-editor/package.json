@@ -1,0 +1,25 @@
+{
+  "name": "inkleaf-docx-editor-spike",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Offline desktop DOCX editing feasibility spike for ink-leaf",
+  "type": "module",
+  "scripts": {
+    "generate": "node generate-sample.mjs",
+    "build": "node generate-sample.mjs && vite build",
+    "smoke:browser": "npm run build && python3 playwright-smoke.py",
+    "smoke:electron": "xvfb-run -a ../../node_modules/.bin/electron --no-sandbox electron-smoke.cjs"
+  },
+  "dependencies": {
+    "@docx-editor.dev/core": "2.46.0",
+    "@docx-editor.dev/fonts": "2.46.0",
+    "@docx-editor.dev/fonts-cjk": "2.46.0",
+    "@docx-editor.dev/vue": "2.46.0",
+    "vue": "3.5.13"
+  },
+  "devDependencies": {
+    "@vitejs/plugin-vue": "6.0.3",
+    "docx": "9.16.2",
+    "vite": "7.2.4"
+  }
+}
