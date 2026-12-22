@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { buildDocContext, classify, escape, parseBlocks, renderInline, scanImageRanges, serialize } from './model.js';
+import { buildDocContext, classify, escape, parseBlocks, renderInline, scanImageRanges, serialize, parseTable, serializeTable, updateTableCell, insertTableRow, escapeTableCellText } from './model.js';
 
 test('parses supported block types and round-trips LF text', () => {
   const source = '# Title\nA paragraph\ncontinued\n\n- item\n> quote\n~~~js\nconst x = 1;\n~~~\n';
@@ -596,4 +596,102 @@ test('scanImageRanges treats code spans inside image alt as opaque and ignores i
   assert.deepEqual(scanImageRanges(bracketCode).map((r) => r.raw), ['![a `]` b](real.png)', '![c](d.png)']);
   const html = '<span title="![z](z.png)">t</span> <!-- ![y](y.png) --> <https://e.com/![x](x.png)> ![real](real.png)';
   assert.deepEqual(scanImageRanges(html).map((r) => r.raw), ['![real](real.png)']);
+});
+
+
+test('parseTable exposes aligned rows with source ranges matching each cell', () => {
+  const source = '| Left | Center | Right |\n| :--- | :---: | ---: |\n| **bold** | a\\|b | $x^2$ |';
+  const table = parseTable(source);
+  assert.deepEqual(table.aligns, ['left', 'center', 'right']);
+  assert.equal(table.rows.length, 2);
+  assert.deepEqual(table.rows[0].map((cell) => cell.text), ['Left', 'Center', 'Right']);
+  assert.deepEqual(table.rows[1].map((cell) => cell.text), ['**bold**', 'a\\|b', '$x^2$']);
+  for (const row of table.rows) {
+    for (const cell of row) assert.equal(source.slice(cell.start, cell.end), cell.text);
+  }
+  assert.equal(serializeTable(table), source);
+});
+
+test('parseTable splits only unescaped pipes and handles missing outer pipes', () => {
+  const noOuter = 'a | b | c\n--- | :---: | ---:\n1 | x\\|y | 3';
+  const table = parseTable(noOuter);
+  assert.deepEqual(table.aligns, ['', 'center', 'right']);
+  assert.deepEqual(table.rows[1].map((cell) => cell.text), ['1', 'x\\|y', '3']);
+  // 反斜杠的奇偶决定管道是否转义：两个反斜杠后的管道仍是列分隔符。
+  const even = parseTable('| a | b | c |\n| --- | --- | --- |\n| x\\\\| y | z |');
+  assert.equal(even.rows[1].length, 3);
+  assert.deepEqual(even.rows[1].map((cell) => cell.text), ['x\\\\', 'y', 'z']);
+});
+
+test('parseTable pads short rows, truncates extra cells, and rejects non-tables', () => {
+  const short = '| a | b |\n| --- | --- |\n| only |';
+  const table = parseTable(short);
+  assert.deepEqual(table.rows[1].map((cell) => cell.text), ['only', '']);
+  assert.equal(table.rows[1][1].start, short.length);
+  assert.equal(table.rows[1][1].end, short.length);
+
+  const long = '| a | b |\n| --- | --- |\n| 1 | 2 | 3 |';
+  assert.deepEqual(parseTable(long).rows[1].map((cell) => cell.text), ['1', '2']);
+
+  const padded = '|   |  |\n| :---: | --- |\n|   |   |';
+  const empty = parseTable(padded);
+  assert.deepEqual(empty.aligns, ['center', '']);
+  assert.deepEqual(empty.rows[1].map((cell) => cell.text), ['', '']);
+  // 空格子的插入点在格内居中：在 `|   |   |` 中键入不会紧贴管道破坏规范空格。
+  assert.equal(empty.rows[1][0].start, 27);
+  assert.equal(empty.rows[1][0].end, 27);
+  assert.equal(serializeTable(empty), '|  |  |\n| :---: | --- |\n|  |  |');
+
+  assert.equal(parseTable('| a | b |'), null);
+  assert.equal(parseTable('| a | b |\n| nope |'), null);
+  assert.equal(parseTable('plain\ntext'), null);
+  assert.equal(parseTable(''), null);
+});
+
+test('updateTableCell only changes the targeted cell and canonicalizes the table', () => {
+  const source = '| Left | Center | Right |\n| :--- | :---: | ---: |\n| **bold** | a\\|b | $x^2$ |';
+  assert.equal(
+    updateTableCell(source, 1, 1, 'a\\|bX'),
+    '| Left | Center | Right |\n| :--- | :---: | ---: |\n| **bold** | a\\|bX | $x^2$ |',
+  );
+  assert.equal(
+    updateTableCell(source, 0, 0, '新表头'),
+    '| 新表头 | Center | Right |\n| :--- | :---: | ---: |\n| **bold** | a\\|b | $x^2$ |',
+  );
+  // 多行文本在格内按空格落地，非法行列或非表 raw 返回 null。
+  assert.match(updateTableCell(source, 0, 1, 'C1\nC2'), /\| C1 C2 \|/);
+  assert.equal(updateTableCell(source, 2, 0, 'x'), null);
+  assert.equal(updateTableCell(source, 0, 3, 'x'), null);
+  assert.equal(updateTableCell('not a table', 0, 0, 'x'), null);
+});
+
+test('insertTableRow keeps every row at header width and reports the new row index', () => {
+  const source = '| A | B |\n| :--- | ---: |\n| 1 | 2 |';
+  const afterHeader = insertTableRow(source, -1);
+  assert.deepEqual(afterHeader, {
+    raw: '| A | B |\n| :--- | ---: |\n|  |  |\n| 1 | 2 |',
+    row: 1,
+  });
+  const sameAsHeader = insertTableRow(source, 0);
+  assert.deepEqual(sameAsHeader, afterHeader);
+  const appended = insertTableRow(source, 1);
+  assert.deepEqual(appended, {
+    raw: '| A | B |\n| :--- | ---: |\n| 1 | 2 |\n|  |  |',
+    row: 2,
+  });
+  const headerOnly = '| A | B |\n| --- | --- |';
+  assert.deepEqual(insertTableRow(headerOnly, -1), {
+    raw: '| A | B |\n| --- | --- |\n|  |  |',
+    row: 1,
+  });
+  assert.equal(insertTableRow(source, 2), null);
+  assert.equal(insertTableRow('bad', 0), null);
+});
+
+test('escapeTableCellText flattens newlines and escapes only bare pipes', () => {
+  assert.equal(escapeTableCellText('a|b'), 'a\\|b');
+  assert.equal(escapeTableCellText('a\\|b'), 'a\\|b');
+  assert.equal(escapeTableCellText('line1\r\nline2\nline3'), 'line1 line2 line3');
+  assert.equal(escapeTableCellText('x\\\\|y'), 'x\\\\\\|y');
+  assert.equal(escapeTableCellText('|'), '\\|');
 });

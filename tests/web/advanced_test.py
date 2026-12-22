@@ -30,15 +30,22 @@ with sync_playwright() as p:
  assert page.locator('.block-preview .katex').count()==1
  assert md()==table
  ok('GFM 表格、三种对齐、行内格式、转义管道与单元格公式')
- page.locator('.block-preview table').dblclick();page.keyboard.press('Control+End');page.keyboard.insert_text('!')
- assert md().endswith('!'),repr(md());blur()
+ page.locator('.table-wysiwyg td').nth(2).click();page.wait_for_timeout(40)
+ assert page.locator('.cell-editor').count()==1
+ page.evaluate('''() => { const el=document.querySelector('.cell-editor'); el.focus(); const r=document.createRange(); r.selectNodeContents(el); r.collapse(false); const s=getSelection(); s.removeAllRanges(); s.addRange(r); }''')
+ page.keyboard.insert_text('!');page.wait_for_timeout(40)
+ edited=table.replace('$x^2$','$x^2$!')
+ assert md()==edited,repr(md());blur()
  assert page.locator('.block-preview table').count()==1
- ok('双击表格进入源码、输入与失焦预览原文不污染')
- load(table);caret(0,len(table));page.keyboard.press('Enter')
- assert md().endswith('\n|   |   |   |'),repr(md())
- page.keyboard.press('Control+z');assert md()==table
- caret(0,2);page.keyboard.press('Tab');page.keyboard.insert_text('NEW')
- assert '|NEW' in md(),repr(md())
+ assert page.locator('.cell-editor').count()==0
+ ok('点击表格单元格就地编辑、输入与失焦预览原文不污染')
+ load(table);blur();page.locator('.table-wysiwyg td').nth(1).click();page.wait_for_timeout(40)
+ page.keyboard.press('Enter');page.wait_for_timeout(40)
+ assert md()==table+'\n|  |  |  |',repr(md())
+ page.keyboard.press('Control+z');page.wait_for_timeout(40);assert md()==table,repr(md())
+ page.locator('.table-wysiwyg th').nth(0).click();page.wait_for_timeout(40)
+ page.keyboard.press('Tab');page.wait_for_timeout(40);page.keyboard.insert_text('NEW');page.wait_for_timeout(40)
+ assert '| CenterNEW |' in md(),repr(md())
  ok('表格 Enter 续行、Tab 跳格、撤销')
  load('---\n\n***\n\n___');blur();assert page.locator('.block-preview hr').count()==3
  ok('三种水平分割线')

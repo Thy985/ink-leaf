@@ -225,6 +225,142 @@ export function parseBlocks(text, previous=[]) {
 }
 export function serialize(blocks){return (Array.isArray(blocks)?blocks:[]).map(b=>String(b?.raw??'')).join('\n');}
 
+// ---------------------------------------------------------------------------
+// GFM 表格结构化视图（WYSIWYG 表格内核）
+// ---------------------------------------------------------------------------
+// 表格源文仍是唯一事实来源，但编辑定位必须建立在结构化行列上，不能再对整篇扫裸 `|`。
+// parseTable 的 start/end 是去掉首尾空白后的格内容在整块 raw 里的源区间；所有行按
+// 表头列数规整，和 markdown-it 的渲染列数保持一致。解析失败返回 null，调用方必须回退
+// 到只读/源码路径，绝不猜测结构。
+
+function splitTableLine(line, lineOffset = 0) {
+  const delimiters = [];
+  let backslashes = 0;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (ch === '\\') { backslashes++; continue; }
+    if (ch === '|' && backslashes % 2 === 0) delimiters.push(i);
+    backslashes = 0;
+  }
+  let start = 0;
+  if (delimiters.length && /^\s*$/.test(line.slice(0, delimiters[0]))) start = delimiters.shift() + 1;
+  let limit = line.length;
+  if (delimiters.length && /^\s*$/.test(line.slice(delimiters[delimiters.length - 1] + 1))) limit = delimiters.pop();
+  const cells = [];
+  let cursor = start;
+  for (const delimiter of [...delimiters, limit]) {
+    let first = cursor;
+    while (first < delimiter && /\s/.test(line[first])) first++;
+    let last = delimiter;
+    while (last > first && /\s/.test(line[last - 1])) last--;
+    // 空格的视觉插入点取格内居中，而不是紧贴右管道：否则在 `|  |` 里键入会变成 `|Y|`
+    // 或 `|  Y|`，把规范表的空格吃坏。补齐出来的超短行格仍由 padRow 放在行尾。
+    const emptyAt = first >= last ? cursor + Math.floor((delimiter - cursor) / 2) : first;
+    cells.push({
+      text: line.slice(first, last),
+      start: lineOffset + emptyAt,
+      end: lineOffset + (first >= last ? emptyAt : last),
+    });
+    cursor = delimiter + 1;
+  }
+  return cells;
+}
+
+function tableAlignOf(cell) {
+  const value = String(cell ?? '').trim();
+  const left = value.startsWith(':');
+  const right = value.endsWith(':');
+  if (left && right) return 'center';
+  if (left) return 'left';
+  if (right) return 'right';
+  return '';
+}
+
+function tableAlignCell(align) {
+  if (align === 'center') return ':---:';
+  if (align === 'left') return ':---';
+  if (align === 'right') return '---:';
+  return '---';
+}
+
+export function parseTable(raw) {
+  const source = String(raw ?? '');
+  const lines = source.split('\n');
+  if (lines.length < 2) return null;
+  if (!tableLine(lines[0]) || !TABLE_SEPARATOR_RE.test(lines[1])) return null;
+  const offsets = [];
+  let offset = 0;
+  for (const line of lines) { offsets.push(offset); offset += line.length + 1; }
+  const header = splitTableLine(lines[0], offsets[0]);
+  if (!header.length) return null;
+  const columns = header.length;
+  const alignCells = splitTableLine(lines[1], offsets[1]);
+  const aligns = Array.from({ length: columns }, (_, i) => tableAlignOf(alignCells[i]?.text ?? ''));
+  const padRow = (cells, line, lineOffset) => {
+    const out = cells.slice(0, columns);
+    while (out.length < columns) out.push({ text: '', start: lineOffset + line.length, end: lineOffset + line.length });
+    return out;
+  };
+  const rows = [header];
+  for (let i = 2; i < lines.length; i++) {
+    rows.push(padRow(splitTableLine(lines[i], offsets[i]), lines[i], offsets[i]));
+  }
+  return { aligns, rows };
+}
+
+export function serializeTable(table) {
+  if (!table || !Array.isArray(table.rows) || !table.rows.length) return '';
+  const first = table.rows[0];
+  if (!Array.isArray(first) || !first.length) return '';
+  const columns = first.length;
+  const cellText = (cell) => String(typeof cell === 'object' && cell !== null ? cell.text ?? '' : cell ?? '').replace(/\r\n?/g, '\n').replace(/\n+/g, ' ');
+  const line = (cells) => {
+    const out = [];
+    for (let i = 0; i < columns; i++) out.push(cellText(Array.isArray(cells) ? cells[i] ?? '' : ''));
+    return `| ${out.join(' | ')} |`;
+  };
+  const aligns = Array.isArray(table.aligns) ? table.aligns : [];
+  const separator = `| ${Array.from({ length: columns }, (_, i) => tableAlignCell(aligns[i])).join(' | ')} |`;
+  return [line(first), separator, ...table.rows.slice(1).map(line)].join('\n');
+}
+
+// 在单元格里键入/粘贴的文本必须先变成合法格内容：换行没有位置可去，只能是空格；
+// 未转义的 `|` 会被解析成新增列，必须写成 `\|`。已有转义的 `\|` 保持原样。
+export function escapeTableCellText(text) {
+  const source = String(text ?? '').replace(/\r\n?/g, '\n').replace(/\n+/g, ' ');
+  let out = '';
+  for (const ch of source) {
+    if (ch === '|') {
+      let backslashes = 0;
+      for (let i = out.length - 1; i >= 0 && out[i] === '\\'; i--) backslashes++;
+      if (backslashes % 2 === 0) out += '\\';
+    }
+    out += ch;
+  }
+  return out;
+}
+
+export function updateTableCell(raw, row, col, text) {
+  const table = parseTable(raw);
+  if (!table) return null;
+  if (!Number.isInteger(row) || !Number.isInteger(col) || row < 0 || row >= table.rows.length || col < 0 || col >= table.rows[0].length) return null;
+  const rows = table.rows.map((cells) => cells.map((cell) => cell.text));
+  rows[row][col] = String(text ?? '').replace(/\r\n?/g, '\n').replace(/\n+/g, ' ');
+  return serializeTable({ aligns: table.aligns, rows });
+}
+
+// 在 afterRow 之后插入一个等列空行；afterRow 为 -1 或 0（表头）都表示插在表头后的
+// 第一条数据行位置。返回值带新行索引，调用方据此定位光标；失败返回 null。
+export function insertTableRow(raw, afterRow) {
+  const table = parseTable(raw);
+  if (!table) return null;
+  if (!Number.isInteger(afterRow) || afterRow < -1 || afterRow >= table.rows.length) return null;
+  const rows = table.rows.map((cells) => cells.map((cell) => cell.text));
+  const at = afterRow < 0 ? 1 : afterRow + 1;
+  rows.splice(at, 0, Array(table.rows[0].length).fill(''));
+  return { raw: serializeTable({ aligns: table.aligns, rows }), row: at };
+}
+
 const FOOTNOTE_REF_RE = /(?<!\\)\[\^([^\]\s]{1,64})\]/g;
 function normalizeLabel(label){return String(label??'').trim().toLowerCase();}
 // A reference may consume a footnote number only where a render path can turn it into an anchor,

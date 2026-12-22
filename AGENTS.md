@@ -32,7 +32,7 @@
 
 **合并前必须通过**：`npm run check && npm test`；凡触及 Electron 行为的改动再加 `npm run test:desktop`（Windows 真机）。
 
-Python 网页回归（`tests/web/*.py`）：先 `python3 -m pip install -r tests/web/requirements.txt`、`python3 -m playwright install chromium`，保持 `npm run start:web` 运行，再逐个执行 `smoke_test.py`、`advanced_test.py`、`controls_test.py`、`v04_test.py` … `v09_test.py`、`issues_16_30_test.py`、`issue52_test.py`、`issue52_contract_test.py`、`inline_marker_stage1_test.py`、`inline_marker_decoration_test.py`、`immersive_api_test.py`、`multi_doc_state_test.py`、`dual_view_test.py`、`proposals_test.py`、`task_runtime_test.py`、`task_history_test.py`、`console_mode_test.py`、`inline_suggestion_test.py`、`toolbar_menu_test.py`、`compact_toolbar_test.py`、`inline_marker_map_test.py`、`mobile_test.py`、`kernel_visual_test.py`、`kernel_basics_test.py`、`view_form_test.py`、`task_layer_test.py`、`ai_loop_test.py`、`gen_organize_test.py`、`panel_wiring_test.py`。可用 `CHROMIUM_PATH` / `INKSTONE_WEB_URL` 指定浏览器与地址；输出只写忽略目录 `test-results/`。AI 只在桌面端，但提案仓库 / 面板卡 / 正文标记 / 任务轨迹是共享渲染层——`proposals_test.py` 与 `task_runtime_test.py` 用 `inktest.install_fake_ai` 只伪造 `window.desktop` 这一个 IPC 边界（含桌面启动路径的空实现；任务事件只能经 fake 的 `emit` 注入，任务历史由 fake 的 `tasks` 数组与 `emitChanged` 驱动），其上全部走真实路径；伪造边界之外的东西不得伪造，伪造面要变就在 fake 里补显式空实现并写明原因，不在 `app.js` 加测试分支。模拟事件不等于真实中文输入法走查（见 `docs/ime-checklist.md`）。
+Python 网页回归（`tests/web/*.py`）：先 `python3 -m pip install -r tests/web/requirements.txt`、`python3 -m playwright install chromium`，保持 `npm run start:web` 运行，再逐个执行 `smoke_test.py`、`advanced_test.py`、`table_wysiwyg_test.py`、`controls_test.py`、`v04_test.py` … `v09_test.py`、`issues_16_30_test.py`、`issue52_test.py`、`issue52_contract_test.py`、`inline_marker_stage1_test.py`、`inline_marker_decoration_test.py`、`immersive_api_test.py`、`multi_doc_state_test.py`、`dual_view_test.py`、`proposals_test.py`、`task_runtime_test.py`、`task_history_test.py`、`console_mode_test.py`、`inline_suggestion_test.py`、`toolbar_menu_test.py`、`compact_toolbar_test.py`、`inline_marker_map_test.py`、`mobile_test.py`、`kernel_visual_test.py`、`kernel_basics_test.py`、`view_form_test.py`、`task_layer_test.py`、`ai_loop_test.py`、`gen_organize_test.py`、`panel_wiring_test.py`。可用 `CHROMIUM_PATH` / `INKSTONE_WEB_URL` 指定浏览器与地址；输出只写忽略目录 `test-results/`。AI 只在桌面端，但提案仓库 / 面板卡 / 正文标记 / 任务轨迹是共享渲染层——`proposals_test.py` 与 `task_runtime_test.py` 用 `inktest.install_fake_ai` 只伪造 `window.desktop` 这一个 IPC 边界（含桌面启动路径的空实现；任务事件只能经 fake 的 `emit` 注入，任务历史由 fake 的 `tasks` 数组与 `emitChanged` 驱动），其上全部走真实路径；伪造边界之外的东西不得伪造，伪造面要变就在 fake 里补显式空实现并写明原因，不在 `app.js` 加测试分支。模拟事件不等于真实中文输入法走查（见 `docs/ime-checklist.md`）。
 
 ## 仓库布局
 
@@ -86,7 +86,9 @@ Python 网页回归（`tests/web/*.py`）：先 `python3 -m pip install -r tests
 
 ## 明确不做（非目标）
 
-云同步、自动升级（手动检查更新）、图床集成、完整 WYSIWYG 表格编辑、Android 多标签、插件系统（暂缓，先用 MCP 验证外部需求）。
+云同步、自动升级（手动检查更新）、图床集成、Android 多标签、插件系统（暂缓，先用 MCP 验证外部需求）。
+
+**WYSIWYG 编辑内核（2026-12-22 维护者决策）**：推翻此前把「完整 WYSIWYG 表格编辑」列为非目标的决定。编辑器目标升级为真正的所见即所得：表格单元格直接编辑、其余单元格保持渲染，行内公式/图片/HTML/实体不再让普通块整块退回源码，代码/公式/HTML 块编辑态保持渲染可见。按 `docs/superpowers/specs/2026-12-22-wysiwyg-kernel-migration-design.md` 与 `docs/superpowers/plans/2026-12-22-wysiwyg-migration-plan.md` 分里程碑渐进迁移；未迁移的块保留源码回退，但任何回退路径都不得损坏文档。多单元格区域选择/跨格粘贴、任意 HTML 直编仍不在范围内。
 
 **Agent 范围（2026-11-30 维护者决策，条目 24；2026-12-19 重新决策修订）**：单 Agent、本地工作区、可审阅可回退（取代原「人逐条确认」「提案制」）。**做**：用户发起、可中断、可回退的**单任务**（Agent Task 一级对象，持久化可恢复）、任务状态与成果存本地（`tasks.json` 式，不存文档正文）、复用现有只读工具、AI 修改直接进入文档并记录可持久化的 diff 变更集与一键回退。**不做**：多 Agent 协作、任务间自动编排、后台常驻/定时自动执行、云端任务队列、让 Agent 绕过编辑器流水线写盘。遇到相关需求先与用户确认，不要自行扩大范围。
 
