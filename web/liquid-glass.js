@@ -198,6 +198,9 @@ function mount() {
     feImage.setAttribute('height', '100%');
     feImage.setAttribute('preserveAspectRatio', 'none');
     feImage.setAttribute('result', 'map');
+    // 插入文档前先给合法占位地址：feImage 缺 href 会记一条空 URL 的资源计时，
+    // Electron 启动自检里的 new URL(entry.name) 会因此抛错；refresh 会立刻覆盖成位移图。
+    feImage.setAttribute('href', 'data:,');
     const feMap = document.createElementNS(NS, 'feDisplacementMap');
     feMap.setAttribute('in', 'SourceGraphic');
     feMap.setAttribute('in2', 'map');
