@@ -101,7 +101,10 @@ html[data-skin="liquid-glass"]{
   --lg-tint:
     linear-gradient(135deg, rgba(255,255,255,.58) 0%, rgba(255,255,255,.12) 28%, rgba(255,255,255,0) 56%),
     linear-gradient(180deg, rgba(255,255,255,.46), rgba(255,255,255,.22));
-  --lg-blur: blur(.7px) saturate(1.55) brightness(1.04);
+  /* 2026-12-22 交互层（P0–P3）：材质分两级——结构面轻磨砂，浮层真模糊。
+     时长/缓动与形变范围集中在这里，规则只引用令牌，避免同一参数散落成十几个字面量。 */
+  --lg-blur: blur(1.2px) saturate(1.55) brightness(1.04);
+  --lg-blur-float: blur(7px) saturate(1.6) brightness(1.03);
   --lg-rim-top: rgba(255,255,255,.95);
   --lg-rim-side: rgba(255,255,255,.42);
   --lg-rim-bottom: rgba(255,255,255,.24);
@@ -109,6 +112,45 @@ html[data-skin="liquid-glass"]{
   --lg-border-soft: rgba(255,255,255,.36);
   --lg-lift: 0 12px 34px rgba(35,52,36,.14);
   --lg-float: 0 20px 56px rgba(28,44,30,.22);
+  --lg-caustic: rgba(255,255,255,.18);
+  --lg-hover-lift: inset 0 1px 0 rgba(255,255,255,.72);
+  --lg-disp-warm: inset 1px 1px 0 rgba(255,196,128,.10);
+  --lg-disp-cool: inset -1px -1px 0 rgba(140,206,255,.09);
+  /* 悬停/按压必须是半透明配方：不透明色块会把背后的环境光细纹盖死。 */
+  --lg-hover-image:
+    linear-gradient(180deg, rgba(255,255,255,.38), rgba(255,255,255,.12)),
+    linear-gradient(rgba(82,107,82,.07), rgba(82,107,82,.07));
+  --lg-press-image:
+    linear-gradient(180deg, rgba(255,255,255,.38), rgba(255,255,255,.12)),
+    linear-gradient(rgba(82,107,82,.13), rgba(82,107,82,.13));
+  --lg-selected-bg: rgba(82,107,82,.12);
+  --lg-selected-ring: inset 0 0 0 1px rgba(82,107,82,.18);
+  --lg-pointer-main-rgb: 255 255 255;
+  --lg-pointer-main-a: .16;
+  --lg-pointer-soft-a: .05;
+  --lg-pointer-control-a: .30;
+  --lg-pointer-trail-rgb: 188 214 210;
+  --lg-pointer-trail-a: .08;
+  --lg-dur-press: 80ms;
+  --lg-dur-release: 240ms;
+  --lg-dur-hover: 120ms;
+  --lg-dur-hover-out: 180ms;
+  --lg-dur-quick: 120ms;
+  --lg-dur-base: 180ms;
+  --lg-dur-slow: 240ms;
+  --lg-dur-panel: 260ms;
+  --lg-dur-panel-out: 180ms;
+  --lg-dur-menu: 170ms;
+  --lg-dur-menu-out: 110ms;
+  --lg-dur-dialog-out: 140ms;
+  --lg-dur-drift: 42000ms;
+  --lg-ease-press: cubic-bezier(.2,.7,.3,1);
+  --lg-ease-back: cubic-bezier(.34,1.42,.64,1);
+  --lg-ease-glide: cubic-bezier(.22,1,.36,1);
+  --lg-ease-enter: cubic-bezier(.18,.9,.22,1.04);
+  --lg-ease-exit: cubic-bezier(.4,0,.92,.4);
+  --lg-ease-standard: cubic-bezier(.4,0,.2,1);
+  --lg-vt-dur: 180ms;
 }
 html[data-skin="liquid-glass"][data-theme="dark"]{
   --lg-ambient:
@@ -122,7 +164,8 @@ html[data-skin="liquid-glass"][data-theme="dark"]{
   --lg-tint:
     linear-gradient(135deg, rgba(255,255,255,.16) 0%, rgba(255,255,255,.03) 30%, rgba(255,255,255,0) 58%),
     linear-gradient(180deg, rgba(46,60,48,.62), rgba(23,31,25,.46));
-  --lg-blur: blur(.7px) saturate(1.45) brightness(.98);
+  --lg-blur: blur(1.2px) saturate(1.45) brightness(.98);
+  --lg-blur-float: blur(7px) saturate(1.45) brightness(.98);
   --lg-rim-top: rgba(214,238,206,.34);
   --lg-rim-side: rgba(214,238,206,.12);
   --lg-rim-bottom: rgba(0,0,0,.28);
@@ -130,9 +173,38 @@ html[data-skin="liquid-glass"][data-theme="dark"]{
   --lg-border-soft: rgba(206,232,208,.10);
   --lg-lift: 0 12px 34px rgba(0,0,0,.38);
   --lg-float: 0 20px 56px rgba(0,0,0,.50);
+  --lg-caustic: rgba(214,238,206,.10);
+  --lg-hover-lift: inset 0 1px 0 rgba(255,255,255,.22);
+  --lg-disp-warm: inset 1px 1px 0 rgba(255,196,128,.08);
+  --lg-disp-cool: inset -1px -1px 0 rgba(140,206,255,.07);
+  --lg-hover-image:
+    linear-gradient(180deg, rgba(255,255,255,.10), rgba(255,255,255,.03)),
+    linear-gradient(rgba(193,216,176,.10), rgba(193,216,176,.10));
+  --lg-press-image:
+    linear-gradient(180deg, rgba(255,255,255,.10), rgba(255,255,255,.03)),
+    linear-gradient(rgba(193,216,176,.18), rgba(193,216,176,.18));
+  --lg-selected-bg: rgba(193,216,176,.14);
+  --lg-selected-ring: inset 0 0 0 1px rgba(193,216,176,.22);
+  --lg-pointer-main-rgb: 214 238 206;
+  --lg-pointer-main-a: .10;
+  --lg-pointer-soft-a: .03;
+  --lg-pointer-control-a: .18;
+  --lg-pointer-trail-rgb: 150 210 200;
+  --lg-pointer-trail-a: .06;
 }
 html[data-skin="liquid-glass"] body{background:transparent}
-html[data-skin="liquid-glass"] .lg-ambient{position:fixed;inset:0;z-index:-1;pointer-events:none;background:var(--lg-ambient)}
+/* P3：环境光极慢漂移。inset 多给 48px，位移与 scale 不会在窗口边缘露出底色；
+   只动 transform，不动 background-position（后者每帧重绘整屏渐变）。 */
+html[data-skin="liquid-glass"] .lg-ambient{
+  position:fixed;inset:-48px;z-index:-1;pointer-events:none;background:var(--lg-ambient);
+  animation:lg-ambient-drift var(--lg-dur-drift) ease-in-out infinite alternate;
+}
+@keyframes lg-ambient-drift{
+  from{transform:translate3d(-8px,-6px,0) scale(1.02)}
+  to{transform:translate3d(8px,6px,0) scale(1.02)}
+}
+html[data-skin="liquid-glass"][data-lg-paused="true"] .lg-ambient,
+html[data-skin="liquid-glass"][data-lg-slow="true"] .lg-ambient{animation-play-state:paused}
 html[data-skin="liquid-glass"] .lg-defs{position:absolute;width:0;height:0;overflow:hidden;pointer-events:none}
 
 /* 让位与基调：.main 透明，纸面只由 .paper-scroll / 控制台详情承担，环境光才能从顶栏、工具栏、侧栏与面板透出来。 */
@@ -161,14 +233,16 @@ html[data-skin="liquid-glass"] footer::before{
   background:var(--lg-tint);
   backdrop-filter:var(--lg-filter,) var(--lg-blur);
   box-shadow:inset 0 1px 0 var(--lg-rim-top),inset 0 -1px 0 var(--lg-rim-bottom),
-    inset 1px 0 0 var(--lg-rim-side),inset -1px 0 0 var(--lg-rim-side),var(--lg-lift)}
+    inset 1px 0 0 var(--lg-rim-side),inset -1px 0 0 var(--lg-rim-side),
+    inset 0 3px 8px -6px var(--lg-caustic),var(--lg-lift)}
 /* 侧栏 / 会话栏自身可滚动，玻璃必须长在元素上才不随内容滚走；两者内部没有 fixed 后代，可安全直接加。 */
 html[data-skin="liquid-glass"] .sidebar,
 html[data-skin="liquid-glass"] .console-rail{
   background:var(--lg-tint);
   backdrop-filter:var(--lg-filter,) var(--lg-blur);
   box-shadow:inset 0 1px 0 var(--lg-rim-top),inset 0 -1px 0 var(--lg-rim-bottom),
-    inset 1px 0 0 var(--lg-rim-side),inset -1px 0 0 var(--lg-rim-side),var(--lg-lift)}
+    inset 1px 0 0 var(--lg-rim-side),inset -1px 0 0 var(--lg-rim-side),
+    inset 0 3px 8px -6px var(--lg-caustic),var(--lg-lift)}
 
 /* 浮层：菜单、查找/帮助小窗、对话框、选区浮条、行内建议、toast 与历史抽屉。 */
 html[data-skin="liquid-glass"] .find-window,
@@ -182,16 +256,524 @@ html[data-skin="liquid-glass"] .inline-suggestion,
 html[data-skin="liquid-glass"] .ai-history-drawer,
 html[data-skin="liquid-glass"] #toast{
   background:var(--lg-tint);
-  backdrop-filter:var(--lg-filter,) var(--lg-blur);
+  backdrop-filter:var(--lg-filter,) var(--lg-blur-float);
   border-color:var(--lg-border);
   box-shadow:inset 0 1px 0 var(--lg-rim-top),inset 0 -1px 0 var(--lg-rim-bottom),
-    inset 1px 0 0 var(--lg-rim-side),inset -1px 0 0 var(--lg-rim-side),var(--lg-float)}
+    inset 1px 0 0 var(--lg-rim-side),inset -1px 0 0 var(--lg-rim-side),
+    inset 0 3px 8px -6px var(--lg-caustic),var(--lg-float)}
 html[data-skin="liquid-glass"] #toast{color:var(--ink)}
 html[data-skin="liquid-glass"] .window-head{background:transparent;border-bottom-color:var(--lg-border-soft)}
 html[data-skin="liquid-glass"] dialog::backdrop{background:rgba(36,48,38,.26);backdrop-filter:blur(7px) saturate(1.2)}
 html[data-skin="liquid-glass"][data-theme="dark"] dialog::backdrop{background:rgba(4,8,5,.46)}
 html[data-skin="liquid-glass"] .ai-history-drawer{box-shadow:none}
-/* 减少动态效果的系统偏好下，过渡本来就被全局规则关掉；玻璃是静态材质，这里无需额外处理。 */
+
+/* ===== 液态玻璃交互层（P0–P3，2026-12-22） =====
+   三条硬约束：结构玻璃面不缩放；折射图不参与动画；动效只走 transform / opacity。
+   指针高光只写 CSS 自定义属性（不重建位移图），控件形变只发生在按钮与勾选框上。 */
+
+/* P1：两层同源径向光——主光跟指针，尾迹慢半拍、偏冷，模拟光穿过有厚度的玻璃。
+   --lg-edge 由 JS 在靠近边缘时放大到 1.25；结构面之外不计算。 */
+html[data-skin="liquid-glass"]{
+  --lg-pointer-live:
+    radial-gradient(240px circle at var(--lg-mx,50%) var(--lg-my,50%),
+      rgb(var(--lg-pointer-main-rgb) / calc(var(--lg-pointer-main-a) * var(--lg-edge,1))),
+      rgb(var(--lg-pointer-main-rgb) / calc(var(--lg-pointer-soft-a) * var(--lg-edge,1))) 42%,
+      transparent 72%),
+    radial-gradient(340px circle at var(--lg-tx,50%) var(--lg-ty,50%),
+      rgb(var(--lg-pointer-trail-rgb) / calc(var(--lg-pointer-trail-a) * var(--lg-pointer-trail-scale,1))),
+      transparent 72%);
+}
+html[data-skin="liquid-glass"] :is(.topbar,.toolbar,.ai-panel,.console-composer,footer)::after{
+  content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;border-radius:inherit;
+  background:var(--lg-pointer-live);
+  opacity:0;transition:opacity 220ms var(--lg-ease-standard);
+}
+html[data-skin="liquid-glass"] :is(.topbar,.toolbar,.ai-panel,.console-composer,footer).lg-pointer::after{
+  opacity:1;transition-duration:140ms;
+}
+/* 侧栏与会话栏自己滚动：绝对定位的覆盖层会跟着内容滚走，所以高光直接叠进元素背景。
+   状态替换是瞬时的（background-image 禁止过渡），跟随本身仍逐帧只改变量。 */
+html[data-skin="liquid-glass"] :is(.sidebar,.console-rail).lg-pointer{
+  background-image:var(--lg-pointer-live),var(--lg-tint);
+}
+html[data-skin="liquid-glass"][data-lg-slow="true"]{--lg-pointer-trail-scale:0}
+
+/* P0：悬停只给半透明薄光，不再用 --hover-bg / --wash 的实色块。
+   形变由 transform 承担；底色是状态替换（background-image 不参与补间）。 */
+html[data-skin="liquid-glass"] :is(
+  .topbar button,.toolbar button,.file-actions button,.window-head button,.dialog-actions button,
+  .find-row button,.folder-bar button,.workspace-bar button,#panel-tabs .panel-tab,
+  .toolbar-menu button,.ai-menu button,.ai-panel-action,.ai-history-action,
+  .folder-chip > button,.folder-doc > button,#outline button,.style-list button,
+  .mode-switch button,.agent-switch button,.ai-selection-toolbar button,.inline-suggestion button,
+  .doc-drawer-head button,.task-box
+){
+  --lg-hover-scale:1.015;--lg-press-scale:.965;
+  transform:scale(1);
+  transition:transform var(--lg-dur-hover-out) var(--lg-ease-standard);
+}
+/* 微型图标按钮：小目标需要更明显的位移才看得见。 */
+html[data-skin="liquid-glass"] :is(
+  .panel-tab,.ai-panel-action,.ai-history-action,.folder-dir-toggle,.doc-drawer-head button,
+  .ai-selection-toolbar button,.inline-suggestion button,.window-head button
+){--lg-hover-scale:1.03;--lg-press-scale:.94}
+/* 整行控件：整行缩放会让文字发虚，只用底色与 1px 下压。 */
+html[data-skin="liquid-glass"] :is(
+  .toolbar-menu button,.ai-menu button,#outline button,.folder-chip > button,
+  .folder-doc > button,.style-list button,.mode-switch button,.agent-switch button
+){--lg-hover-scale:1;--lg-press-scale:.99;--lg-press-y:1px}
+/* 任务勾选框：小方块「捏一下」。 */
+html[data-skin="liquid-glass"] .task-box{--lg-hover-scale:1.06;--lg-press-scale:.86}
+html[data-skin="liquid-glass"] :is(
+  .topbar button,.toolbar button,.file-actions button,.window-head button,.dialog-actions button,
+  .find-row button,.folder-bar button,.workspace-bar button,#panel-tabs .panel-tab,
+  .toolbar-menu button,.ai-menu button,.ai-panel-action,.ai-history-action,
+  .folder-chip > button,.folder-doc > button,#outline button,.style-list button,
+  .mode-switch button,.agent-switch button,.ai-selection-toolbar button,.inline-suggestion button,
+  .doc-drawer-head button
+):hover{
+  background-color:transparent;
+  background-image:var(--lg-hover-image);
+  box-shadow:var(--lg-hover-lift),var(--lg-disp-warm),var(--lg-disp-cool);
+}
+html[data-skin="liquid-glass"] :is(
+  .topbar button,.toolbar button,.file-actions button,.window-head button,.dialog-actions button,
+  .find-row button,.folder-bar button,.workspace-bar button,#panel-tabs .panel-tab,
+  .toolbar-menu button,.ai-menu button,.ai-panel-action,.ai-history-action,
+  .folder-chip > button,.folder-doc > button,#outline button,.style-list button,
+  .mode-switch button,.agent-switch button,.ai-selection-toolbar button,.inline-suggestion button,
+  .doc-drawer-head button
+):hover{
+  transform:scale(var(--lg-hover-scale));
+  transition-duration:var(--lg-dur-hover);
+  transition-timing-function:var(--lg-ease-glide);
+}
+/* 主按钮本身是有底色的强调色块：悬停只加一层高光，不把底色抹掉。 */
+html[data-skin="liquid-glass"] :is(.file-actions .primary,.dialog-actions .primary):hover{
+  background-color:var(--primary-bg);
+}
+html[data-skin="liquid-glass"] .dialog-actions .primary:hover{background-color:var(--accent)}
+html[data-skin="liquid-glass"] .inline-suggestion .is-actions .is-accept:hover{
+  background-color:var(--accent);background-image:none;
+}
+/* P2：勾选、样式单选。勾号/圆点生长 140–160ms，底色 120ms。
+   #editor 前缀是为了压过上方同时含 `.task-box` 的通用 :is() 规则（那条特异性是 0,2,2），
+   否则这里的 background/border 过渡会被整条 transition 简写覆盖，只剩 transform。
+   下面的按下/释放专用规则再用更高特异性把时长改回 80/240ms。 */
+html[data-skin="liquid-glass"] #editor .task-box{
+  transition:background-color var(--lg-dur-quick) var(--lg-ease-standard),
+    border-color var(--lg-dur-quick) var(--lg-ease-standard),
+    transform var(--lg-dur-hover-out) var(--lg-ease-standard);
+}
+html[data-skin="liquid-glass"] #editor .task-box[data-lg-press="1"]{
+  transition-duration:var(--lg-dur-press);
+  transition-timing-function:var(--lg-ease-press);
+}
+html[data-skin="liquid-glass"] #editor .task-box[data-lg-release="1"]{
+  transition-duration:var(--lg-dur-release);
+  transition-timing-function:var(--lg-ease-back);
+}
+/* 按下与释放由 liquid-glass.js 写 data-lg-press / data-lg-release：
+   纯 CSS 的 :active 无法在释放时区分「仍悬停」与「首次悬停」，会丢掉 240ms 回弹。 */
+html[data-skin="liquid-glass"] :is(
+  .topbar button,.toolbar button,.file-actions button,.window-head button,.dialog-actions button,
+  .find-row button,.folder-bar button,.workspace-bar button,#panel-tabs .panel-tab,
+  .toolbar-menu button,.ai-menu button,.ai-panel-action,.ai-history-action,
+  .folder-chip > button,.folder-doc > button,#outline button,.style-list button,
+  .mode-switch button,.agent-switch button,.ai-selection-toolbar button,.inline-suggestion button,
+  .doc-drawer-head button,.task-box
+)[data-lg-press="1"]{
+  transform:translateY(var(--lg-press-y,0)) scale(var(--lg-press-scale));
+  transition-duration:var(--lg-dur-press);
+  transition-timing-function:var(--lg-ease-press);
+  background-image:var(--lg-press-image);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.72),inset 0 -1px 0 rgba(0,0,0,.06),
+    var(--lg-disp-warm),var(--lg-disp-cool);
+  will-change:transform;
+}
+html[data-skin="liquid-glass"][data-theme="dark"] :is(
+  .topbar button,.toolbar button,.file-actions button,.window-head button,.dialog-actions button,
+  .find-row button,.folder-bar button,.workspace-bar button,#panel-tabs .panel-tab,
+  .toolbar-menu button,.ai-menu button,.ai-panel-action,.ai-history-action,
+  .folder-chip > button,.folder-doc > button,#outline button,.style-list button,
+  .mode-switch button,.agent-switch button,.ai-selection-toolbar button,.inline-suggestion button,
+  .doc-drawer-head button,.task-box
+)[data-lg-press="1"]{
+  box-shadow:inset 0 1px 0 rgba(214,238,206,.48),inset 0 -1px 0 rgba(0,0,0,.20),
+    var(--lg-disp-warm),var(--lg-disp-cool);
+}
+html[data-skin="liquid-glass"] :is(
+  .topbar button,.toolbar button,.file-actions button,.window-head button,.dialog-actions button,
+  .find-row button,.folder-bar button,.workspace-bar button,#panel-tabs .panel-tab,
+  .toolbar-menu button,.ai-menu button,.ai-panel-action,.ai-history-action,
+  .folder-chip > button,.folder-doc > button,#outline button,.style-list button,
+  .mode-switch button,.agent-switch button,.ai-selection-toolbar button,.inline-suggestion button,
+  .doc-drawer-head button,.task-box
+)[data-lg-release="1"]{
+  transform:translateY(0) scale(var(--lg-release-to,1));
+  transition-duration:var(--lg-dur-release);
+  transition-timing-function:var(--lg-ease-back);
+}
+/* 兜底：数据属性由 JS 写在所有按钮上，未单独列出的控件也获得同样的按下/回弹，
+   已列出控件的更高特异性规则（菜单行 .99 / 微型 .94）仍然优先。 */
+html[data-skin="liquid-glass"] button[data-lg-press="1"]{
+  transform:translateY(var(--lg-press-y,0)) scale(var(--lg-press-scale,.965));
+  transition-duration:var(--lg-dur-press);
+  transition-timing-function:var(--lg-ease-press);
+  background-image:var(--lg-press-image);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.72),inset 0 -1px 0 rgba(0,0,0,.06),
+    var(--lg-disp-warm),var(--lg-disp-cool);
+  will-change:transform;
+}
+html[data-skin="liquid-glass"] button[data-lg-release="1"]{
+  transform:translateY(0) scale(var(--lg-release-to,1));
+  transition-duration:var(--lg-dur-release);
+  transition-timing-function:var(--lg-ease-back);
+}
+/* AI 面板 / 控制台里未列入主清单的控件：同样用半透明薄光，不用 --wash 实色块。 */
+html[data-skin="liquid-glass"] :is(
+  .ai-panel-close,.agent-collapse,.agent-expand,.agent-return-doc,.ai-mode-capsule,
+  .ai-analysis-btn,.ai-changeset-toggle,.ai-changeset-expand,.ai-changeset-batch,
+  .ai-task-history-actions button,.ai-input-row button,.folder-dir-toggle,
+  .console-group-toggle,.console-docs-icon
+){
+  --lg-hover-scale:1.015;--lg-press-scale:.965;
+  transform:scale(1);
+  transition:transform var(--lg-dur-hover-out) var(--lg-ease-standard);
+}
+html[data-skin="liquid-glass"] :is(
+  .ai-panel-close,.agent-collapse,.agent-expand,.agent-return-doc,.ai-mode-capsule,
+  .ai-analysis-btn,.ai-changeset-toggle,.ai-changeset-expand,.ai-changeset-batch,
+  .ai-task-history-actions button,.ai-input-row button,.folder-dir-toggle,
+  .console-group-toggle,.console-docs-icon
+):hover{
+  background-color:transparent;
+  background-image:var(--lg-hover-image);
+  box-shadow:var(--lg-hover-lift),var(--lg-disp-warm),var(--lg-disp-cool);
+  transform:scale(var(--lg-hover-scale));
+  transition-duration:var(--lg-dur-hover);
+  transition-timing-function:var(--lg-ease-glide);
+}
+/* 沉浸写作的「展开工具栏」与大纲边缘把手也浮在玻璃上：同样不能出现实色悬停块。 */
+html[data-skin="liquid-glass"] :is(#exit-focus,#outline-peek):hover{
+  background-color:transparent;
+  background-image:var(--lg-hover-image);
+  box-shadow:var(--lg-hover-lift),var(--lg-disp-warm),var(--lg-disp-cool);
+}
+/* 主题/皮肤交叉淡入只动 opacity：View Transitions 默认就是整页交叉淡入，
+   这里只把时长换成令牌值，不自定义位移、不缩放整页。 */
+::view-transition-old(root),
+::view-transition-new(root){
+  animation-duration:var(--lg-vt-dur,180ms);
+  animation-timing-function:var(--lg-ease-standard,cubic-bezier(.4,0,.2,1));
+}
+/* 选中态：半透明强调色 + 内描边，与悬停可区分但不叠成实心。 */
+html[data-skin="liquid-glass"] :is(
+  .toolbar button[aria-pressed=true],.toolbar-menu button[aria-pressed=true],
+  #panel-tabs .panel-tab[aria-pressed=true],
+  #outline button.active,.folder-chip > button.chip-name.active,
+  .folder-doc > button.doc-name.active,.style-list button[aria-checked=true],
+  .ai-menu-item[aria-pressed=true],.ai-menu-item[aria-checked=true],.ai-menu-item.active
+){
+  background-color:var(--lg-selected-bg);background-image:none;
+  box-shadow:var(--lg-selected-ring);
+}
+html[data-skin="liquid-glass"] :is(
+  .toolbar button[aria-pressed=true],.toolbar-menu button[aria-pressed=true],
+  #panel-tabs .panel-tab[aria-pressed=true],
+  #outline button.active,.folder-chip > button.chip-name.active,
+  .folder-doc > button.doc-name.active,.style-list button[aria-checked=true],
+  .ai-menu-item[aria-pressed=true],.ai-menu-item[aria-checked=true],.ai-menu-item.active
+):hover{
+  background-color:var(--lg-selected-bg);background-image:var(--lg-hover-image);
+  box-shadow:var(--lg-selected-ring),var(--lg-disp-warm),var(--lg-disp-cool);
+}
+/* 选中态按钮按下时，选中态底色/描边会盖掉通用按压阴影；这里用同特异性、后置规则
+   把按压内阴影和色散补回来，保留「边缘增厚」的反馈。 */
+html[data-skin="liquid-glass"] :is(
+  .toolbar button[aria-pressed=true],.toolbar-menu button[aria-pressed=true],
+  #panel-tabs .panel-tab[aria-pressed=true],
+  #outline button.active,.folder-chip > button.chip-name.active,
+  .folder-doc > button.doc-name.active,.style-list button[aria-checked=true],
+  .ai-menu-item[aria-pressed=true],.ai-menu-item[aria-checked=true],.ai-menu-item.active
+)[data-lg-press="1"]{
+  background-image:var(--lg-press-image);
+  box-shadow:inset 0 1px 0 rgba(255,255,255,.72),inset 0 -1px 0 rgba(0,0,0,.06),
+    var(--lg-disp-warm),var(--lg-disp-cool);
+}
+html[data-skin="liquid-glass"][data-theme="dark"] :is(
+  .toolbar button[aria-pressed=true],.toolbar-menu button[aria-pressed=true],
+  #panel-tabs .panel-tab[aria-pressed=true],
+  #outline button.active,.folder-chip > button.chip-name.active,
+  .folder-doc > button.doc-name.active,.style-list button[aria-checked=true],
+  .ai-menu-item[aria-pressed=true],.ai-menu-item[aria-checked=true],.ai-menu-item.active
+)[data-lg-press="1"]{
+  box-shadow:inset 0 1px 0 rgba(214,238,206,.48),inset 0 -1px 0 rgba(0,0,0,.20),
+    var(--lg-disp-warm),var(--lg-disp-cool);
+}
+/* 键盘焦点：保留 2px 焦点环，改成外发光；不参与动画。 */
+html[data-skin="liquid-glass"] button:focus-visible{
+  outline:2px solid var(--focus-ring);outline-offset:3px;
+  box-shadow:0 0 0 2px var(--focus-ring),0 0 12px rgba(82,107,82,.25);
+}
+html[data-skin="liquid-glass"] button:disabled,
+html[data-skin="liquid-glass"] .task-box[aria-disabled="true"]{transform:none!important;background-image:none;box-shadow:none}
+
+/* P2：勾选、样式单选。勾号/圆点生长 140–160ms，底色 120ms（过渡声明在按下规则之前，
+   这样按下/释放仍能覆盖时长）。 */
+html[data-skin="liquid-glass"] .task-box::after{
+  content:"";position:absolute;width:7px;height:4px;left:3px;top:3px;
+  border-left:1.5px solid var(--paper);border-bottom:1.5px solid var(--paper);
+  transform:rotate(-45deg) scale(.3);opacity:0;
+  transition:transform 160ms var(--lg-ease-back),opacity 140ms var(--lg-ease-standard);
+}
+html[data-skin="liquid-glass"] .task-box[aria-checked="true"]::after{
+  transform:rotate(-45deg) scale(1);opacity:1;
+}
+html[data-skin="liquid-glass"] .style-list button::before{
+  transform:scale(0);opacity:0;
+  transition:transform 140ms var(--lg-ease-back),opacity 120ms var(--lg-ease-standard);
+}
+html[data-skin="liquid-glass"] .style-list button[aria-checked="true"]::before{
+  transform:scale(1);opacity:1;
+}
+
+/* P2：菜单从触发点生长。--lg-origin 由 app.js 在打开的那一帧按触发按钮算好；
+   拿不到触发点时右锚菜单回退 100% 0、左锚回退 0 0。关闭由短退场助手加 data-lg-closing。 */
+html[data-skin="liquid-glass"] :is(.toolbar-menu,.ai-menu):not([hidden]){
+  transform-origin:var(--lg-origin,100% 0);
+  animation:lg-menu-in var(--lg-dur-menu) var(--lg-ease-enter);
+}
+html[data-skin="liquid-glass"] :is(.toolbar-menu,.ai-menu)[data-lg-closing]{
+  animation:lg-menu-out var(--lg-dur-menu-out) var(--lg-ease-exit) forwards;
+  pointer-events:none;
+}
+html[data-skin="liquid-glass"] .style-list:not([hidden]){
+  transform-origin:top;
+  animation:lg-submenu-in 120ms var(--lg-ease-enter);
+}
+html[data-skin="liquid-glass"] .style-list[data-lg-closing]{
+  animation:lg-submenu-out 120ms var(--lg-ease-exit) forwards;pointer-events:none;
+}
+@keyframes lg-menu-in{
+  from{opacity:0;transform:scale(.95) translateY(-6px)}
+  to{opacity:1;transform:scale(1) translateY(0)}
+}
+@keyframes lg-menu-out{
+  from{opacity:1;transform:scale(1) translateY(0)}
+  to{opacity:0;transform:scale(.98) translateY(-3px)}
+}
+@keyframes lg-submenu-in{
+  from{opacity:0;transform:scaleY(.96)}
+  to{opacity:1;transform:scaleY(1)}
+}
+@keyframes lg-submenu-out{
+  from{opacity:1;transform:scaleY(1)}
+  to{opacity:0;transform:scaleY(.96)}
+}
+
+/* P2：面板滑入，不整体缩放（缩放会让文字发虚、每帧重采样 backdrop-filter）。 */
+html[data-skin="liquid-glass"] #ai-panel:not([hidden]){
+  animation:lg-panel-in var(--lg-dur-panel) var(--lg-ease-glide);
+}
+html[data-skin="liquid-glass"] body[data-agent="left"] #ai-panel:not([hidden]){
+  animation-name:lg-panel-in-left;
+}
+html[data-skin="liquid-glass"] body[data-dock="drawer"] #ai-panel:not([hidden]){
+  animation:lg-drawer-in 280ms var(--lg-ease-glide);
+}
+@keyframes lg-panel-in{
+  from{opacity:.86;transform:translateX(18px)}
+  to{opacity:1;transform:translateX(0)}
+}
+@keyframes lg-panel-in-left{
+  from{opacity:.86;transform:translateX(-18px)}
+  to{opacity:1;transform:translateX(0)}
+}
+@keyframes lg-drawer-in{
+  from{opacity:.86;transform:translateX(100%)}
+  to{opacity:1;transform:translateX(0)}
+}
+/* 抽屉窄屏滑动期间临时撤掉 backdrop-filter，避免整屏每帧重采样；结束后一次性恢复。 */
+html[data-skin="liquid-glass"][data-lg-motion="cheap"] #ai-panel::before{
+  backdrop-filter:none;background-color:rgba(255,255,255,.15);
+}
+html[data-skin="liquid-glass"][data-theme="dark"][data-lg-motion="cheap"] #ai-panel::before{
+  background-color:rgba(214,238,206,.10);
+}
+/* 移动端大纲抽屉：时长统一 240ms（退场同为 240ms，沿用既有 transform 过渡）。 */
+@media(max-width:899px){
+  html[data-skin="liquid-glass"] .sidebar{transition-duration:var(--lg-dur-slow);transition-timing-function:var(--lg-ease-glide)}
+}
+html[data-skin="liquid-glass"] .ai-history-drawer:not([hidden]){
+  animation:lg-history-in 160ms var(--lg-ease-enter);
+}
+/* 选区工具条 / 行内建议 / 扩展设置浮层：小浮层从 4px 外轻弹进来。
+   扩展设置用 translateX(-50%) 居中，关键帧必须原样保留，否则会横向跳位。 */
+html[data-skin="liquid-glass"] :is(.ai-selection-toolbar,.inline-suggestion):not([hidden]){
+  animation:lg-float-in 160ms var(--lg-ease-enter);
+}
+html[data-skin="liquid-glass"] .extras-switch-panel:not([hidden]){
+  animation:lg-float-center-in 160ms var(--lg-ease-enter);
+}
+@keyframes lg-float-in{
+  from{opacity:0;transform:translateY(-4px) scale(.97)}
+  to{opacity:1;transform:translateY(0) scale(1)}
+}
+@keyframes lg-float-center-in{
+  from{opacity:0;transform:translateX(-50%) scale(.97)}
+  to{opacity:1;transform:translateX(-50%) scale(1)}
+}
+@keyframes lg-history-in{
+  from{opacity:0;transform:translateY(12px)}
+  to{opacity:1;transform:translateY(0)}
+}
+/* 控制台文档侧页：列宽瞬时切换，只给内容一点滑入；收起时 display:none 会自然中断。 */
+html[data-skin="liquid-glass"] body[data-mode="console"] .doc-drawer:not([data-collapsed]) .paper-scroll{
+  animation:lg-doc-drawer-in 180ms var(--lg-ease-glide);
+}
+@keyframes lg-doc-drawer-in{
+  from{opacity:0;transform:translateX(10px)}
+  to{opacity:1;transform:translateX(0)}
+}
+
+/* P2：查找 / 帮助小窗。帮助窗的居中位移必须写进关键帧，不能丢掉 translate(-50%,-50%)。 */
+html[data-skin="liquid-glass"] .find-window:not([hidden]){
+  animation:lg-find-in 180ms var(--lg-ease-enter);
+}
+@keyframes lg-find-in{
+  from{opacity:0;transform:translateY(-8px) scale(.97)}
+  to{opacity:1;transform:translateY(0) scale(1)}
+}
+html[data-skin="liquid-glass"] .help-window:not([hidden]){
+  animation:lg-help-in 180ms var(--lg-ease-enter);
+}
+@keyframes lg-help-in{
+  from{opacity:0;transform:translate(-50%,-50%) scale(.96)}
+  to{opacity:1;transform:translate(-50%,-50%) scale(1)}
+}
+@media(max-width:640px),(max-width:960px) and (max-height:480px){
+  html[data-skin="liquid-glass"] .help-window:not([hidden]){
+    animation-name:lg-help-in-mobile;
+  }
+}
+@keyframes lg-help-in-mobile{
+  from{opacity:0;transform:translateY(-50%) scale(.96)}
+  to{opacity:1;transform:translateY(-50%) scale(1)}
+}
+
+/* P2：对话框。开场 200ms（scale .96 + 10px），遮罩 180ms；退场由 app.js 加 data-lg-closing。 */
+html[data-skin="liquid-glass"] dialog[open]{
+  animation:lg-dialog-in 200ms var(--lg-ease-enter);
+}
+html[data-skin="liquid-glass"] dialog[open]::backdrop{
+  animation:lg-backdrop-in var(--lg-dur-base) var(--lg-ease-standard);
+}
+html[data-skin="liquid-glass"] dialog[data-lg-closing]{
+  animation:lg-dialog-out var(--lg-dur-dialog-out) var(--lg-ease-exit) forwards;
+  pointer-events:none;
+}
+@keyframes lg-dialog-in{
+  from{opacity:0;transform:translateY(10px) scale(.96)}
+  to{opacity:1;transform:translateY(0) scale(1)}
+}
+@keyframes lg-dialog-out{
+  from{opacity:1;transform:translateY(0) scale(1)}
+  to{opacity:0;transform:translateY(0) scale(.98)}
+}
+@keyframes lg-backdrop-in{
+  from{opacity:0}
+  to{opacity:1}
+}
+
+/* P2：Toast。入场从下方 10px 轻弹，退场向下淡出；连续 toast 只换文字，不重放。 */
+html[data-skin="liquid-glass"] #toast{
+  transform:translate(-50%,10px) scale(.97);
+  transition:opacity 160ms var(--lg-ease-exit),transform 160ms var(--lg-ease-exit);
+}
+html[data-skin="liquid-glass"] #toast.show{
+  transform:translate(-50%,0) scale(1);
+  transition:opacity 180ms var(--lg-ease-enter),transform 180ms var(--lg-ease-back);
+}
+
+/* P2：侧栏 tab 指示条。只动 transform：切换时一次性设好目标宽度，
+   再用 scaleX(旧宽/新宽) 过渡到 1，避免圆角在滑动中被拉扁。 */
+html[data-skin="liquid-glass"] #panel-tabs{position:relative}
+html[data-skin="liquid-glass"] .panel-tab-indicator{
+  display:block;position:absolute;left:0;bottom:0;height:2px;width:16px;
+  border-radius:2px;pointer-events:none;opacity:0;
+  background:linear-gradient(90deg,transparent,var(--accent) 28%,var(--accent) 72%,transparent);
+  box-shadow:0 0 8px rgba(82,107,82,.35);
+}
+html[data-skin="liquid-glass"] .panel-tab-indicator[data-visible="true"]{opacity:1}
+html[data-skin="liquid-glass"] .panel-tab{transition:color 140ms var(--lg-ease-standard)}
+/* 分段控件（IDE / 控制台）：一块半透明指示块 200ms 滑动，文字不缩放。 */
+html[data-skin="liquid-glass"] .mode-switch{position:relative}
+html[data-skin="liquid-glass"] .mode-switch .seg-indicator{
+  display:block;position:absolute;top:1px;bottom:1px;left:0;width:40px;border-radius:5px;pointer-events:none;
+  background:var(--lg-selected-bg);box-shadow:var(--lg-selected-ring);
+  transform-origin:left center;
+}
+html[data-skin="liquid-glass"] .mode-switch button{position:relative;z-index:1;background-image:none}
+
+/* P3：色散只在控件的悬停/按压态出现；大面板不加，避免文字边缘出现彩色描边。
+   已是状态材质，不做过渡：切换时直接替换。 */
+
+/* 粗指针 / 触屏：没有悬停态（避免点按后 :hover 粘住），按压反馈保留。
+   选中态不能被这条重置抹掉，所以单独把半透明强调色放回去。 */
+@media(hover:none),(pointer:coarse){
+  html[data-skin="liquid-glass"] :is(
+    .topbar button,.toolbar button,.file-actions button,.window-head button,.dialog-actions button,
+    .find-row button,.folder-bar button,.workspace-bar button,#panel-tabs .panel-tab,
+    .toolbar-menu button,.ai-menu button,.ai-panel-action,.ai-history-action,
+    .folder-chip > button,.folder-doc > button,#outline button,.style-list button,
+    .mode-switch button,.agent-switch button,.ai-selection-toolbar button,.inline-suggestion button,
+    .doc-drawer-head button,.ai-panel-close,.agent-collapse,.agent-expand,.agent-return-doc,
+    .ai-mode-capsule,.ai-analysis-btn,.ai-changeset-toggle,.ai-changeset-expand,.ai-changeset-batch,
+    .ai-task-history-actions button,.ai-input-row button,.folder-dir-toggle,
+    .console-group-toggle,.console-docs-icon
+  /* 触摸按下/释放期间不能把 :hover 复位套回去：否则会把 data-lg-press 的
+     0.965 收缩和按压阴影一起抹平。松手后仍由 release 属性接管回弹。
+     用 :where() 包住 :not() 保持原有特异性，避免反过来压过选中态配色。 */
+  ):where(:not([data-lg-press="1"])):where(:not([data-lg-release="1"])):hover{
+    background-color:transparent;background-image:none;box-shadow:none;transform:scale(1);
+  }
+  html[data-skin="liquid-glass"] :is(
+    .toolbar button[aria-pressed=true],.toolbar-menu button[aria-pressed=true],
+    #panel-tabs .panel-tab[aria-pressed=true],
+    #outline button.active,.folder-chip > button.chip-name.active,
+    .folder-doc > button.doc-name.active,.style-list button[aria-checked=true],
+    .ai-menu-item[aria-pressed=true],.ai-menu-item[aria-checked=true],.ai-menu-item.active
+  ):hover{
+    background-color:var(--lg-selected-bg);
+  }
+}
+
+/* 减少动态效果：保留材质，关闭全部新增动效（现有全局规则只关了 transition）。 */
+@media(prefers-reduced-motion:reduce){
+  html[data-skin="liquid-glass"] *,
+  html[data-skin="liquid-glass"] *::before,
+  html[data-skin="liquid-glass"] *::after{
+    animation:none!important;
+    transition-duration:1ms!important;
+  }
+  html[data-skin="liquid-glass"] .lg-pointer::after{opacity:0!important}
+  html[data-skin="liquid-glass"] dialog[open]::backdrop{animation:none!important}
+  html[data-skin="liquid-glass"] :is(.sidebar,.console-rail).lg-pointer{background-image:var(--lg-tint)}
+  html[data-skin="liquid-glass"] #toast{transform:translate(-50%,0) scale(1)}
+  html[data-skin="liquid-glass"] .lg-ambient{animation:none!important;transform:translate3d(0,0,0) scale(1.02)}
+}
+
+/* 减少透明度（若可用）：提高玻璃不透明度、撤掉模糊，保留 1px 边光与圆角。 */
+@media(prefers-reduced-transparency:reduce){
+  html[data-skin="liquid-glass"]{
+    --lg-tint:rgba(244,246,238,.92);
+    --lg-blur:none;--lg-blur-float:none;
+  }
+  html[data-skin="liquid-glass"][data-theme="dark"]{
+    --lg-tint:rgba(22,29,23,.92);
+  }
+}
 
 /* ===== 2026-12-22 新样式 ①：磨砂玻璃（全端，无折射） =====
    和液态玻璃同一套层次（环境光底层 + 半透明表面 + 细化高光边），但只靠 CSS 的

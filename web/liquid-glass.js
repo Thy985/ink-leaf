@@ -16,6 +16,14 @@ export const GLASS_SELECTOR = [
   '.extras-switch-panel', '.ai-selection-toolbar', '.inline-suggestion', '#toast',
 ].join(',');
 
+// 只有结构玻璃面参与「靠近边缘时高光更亮」；浮层与控件不做，避免菜单文字被高光干扰。
+const STRUCTURAL_SELECTOR = '.topbar, .toolbar, .sidebar, .ai-panel, .console-rail, .console-composer, footer';
+const PRESS_SELECTOR = 'button, .task-box';
+const HIGHLIGHT_IDLE = 120;      // 指针静止多久后停止 rAF
+const HIGHLIGHT_EDGE = 96;       // 距边多少 px 内开始增强
+const HIGHLIGHT_LARGE_W = 900;   // 超过这个尺寸降到 24fps
+const HIGHLIGHT_LARGE_H = 600;
+
 // 圆角矩形内点到边界的距离（内部为正）。用标准圆角盒 SDF 取反，
 // 这样四条直边与四个圆角共用同一套梯度，位移方向不会在拐角处跳变。
 export function roundedRectInnerDistance(x, y, w, h, radius) {
@@ -159,11 +167,24 @@ function mount() {
     state.timer = 0;
     const el = state.el;
     if (!el.isConnected) return;
-    const rect = el.getBoundingClientRect();
+    // P3：拖动改宽期间不重建位移图，让 preserveAspectRatio="none" 把已有图自然拉长；
+    // 松手后由 pointerup 统一补一次（见 setupInteractions）。
+    if (document.documentElement.dataset.lgResizing === 'true') return;
+    // 面板/菜单入场与退场动画期间不重建：入场 scale/translate 会让 getBoundingClientRect
+    // 返回变换后的尺寸，位移图会被永久拉伸。offsetWidth/offsetHeight 是布局尺寸，不受变换影响。
+    const running = typeof el.getAnimations === 'function'
+      ? el.getAnimations().some((animation) => animation.playState === 'running')
+      : false;
+    if (running) {
+      state.timer = setTimeout(() => refresh(state), 32);
+      return;
+    }
     // 尺寸取偶数：拖动面板改宽时缓存不会按像素爆炸，位移图被拉伸 ≤1px，肉眼无差。
-    const w = Math.round(rect.width / 2) * 2;
-    const h = Math.round(rect.height / 2) * 2;
+    const w = Math.round(el.offsetWidth / 2) * 2;
+    const h = Math.round(el.offsetHeight / 2) * 2;
     if (w < 6 || h < 6) return; // [hidden] / display:none：等 ResizeObserver 在显示时再补
+    // 尺寸变化 <8px 视为抖动：拖动过程中反复重取只会让边缘闪，静置后再一次补齐。
+    if (state.lastW && Math.abs(w - state.lastW) < 8 && Math.abs(h - state.lastH) < 8) return;
     const cs = getComputedStyle(el);
     const radius = Math.max(0, Math.min(parseFloat(cs.borderTopLeftRadius) || 0, Math.min(w, h) / 2));
     const key = w + 'x' + h + 'r' + Math.round(radius);
@@ -171,14 +192,16 @@ function mount() {
     const url = mapUrlFor(w, h, radius);
     if (!url) return;
     state.lastKey = key;
+    state.lastW = w;
+    state.lastH = h;
     state.feImage.setAttribute('href', url);
     state.feMap.setAttribute('scale', String(glassParams(w, h).strength));
     el.style.setProperty('--lg-filter', `url(#${state.id})`);
   }
 
-  function schedule(state) {
+  function schedule(state, delay = MAP_DEBOUNCE) {
     if (state.timer) clearTimeout(state.timer);
-    state.timer = setTimeout(() => refresh(state), MAP_DEBOUNCE);
+    state.timer = setTimeout(() => refresh(state), delay);
   }
 
   function attach(el) {
@@ -208,7 +231,7 @@ function mount() {
     feMap.setAttribute('yChannelSelector', 'G');
     filter.append(feImage, feMap);
     defs.append(filter);
-    const state = { el, id, filter, feImage, feMap, lastKey: '', timer: 0, ro: null };
+    const state = { el, id, filter, feImage, feMap, lastKey: '', lastW: 0, lastH: 0, timer: 0, ro: null };
     state.ro = new ResizeObserver(() => schedule(state));
     state.ro.observe(el);
     states.set(el, state);
@@ -243,13 +266,298 @@ function mount() {
   });
   observer.observe(document.body, { childList: true, subtree: true });
 
+  // P0/P1/P3：按压反馈、指针高光与拖动期间的重建抑制。全部监听器集中在 mount 内，
+  // 关闭皮肤时一并摘掉，不在文档上留下任何常驻副作用。
+  const stopInteractions = setupInteractions({ states, schedule });
+
   // 关闭时拆干净：断开监听、拆掉所有滤镜与 --lg-filter、移走环境光和 defs、摘掉 data-skin。
   // CSS 规则全部挂在 html[data-skin="liquid-glass"] 下，属性一摘就回到原样式，无需逐条还原背景。
   return () => {
+    stopInteractions();
     observer.disconnect();
     for (const el of [...states.keys()]) detach(el);
     svg.remove();
     ambient.remove();
     root.removeAttribute('data-skin');
+  };
+}
+
+// P0/P1/P3 的运行时：一个文档级 pointermove（passive）、一个 rAF 循环、一个人工按压状态机。
+// 所有写入都只碰 CSS 自定义属性与 data 属性，不重建位移图、不读布局（矩形只在进入/滚动/resize 时取）。
+function setupInteractions({ states, schedule }) {
+  const root = document.documentElement;
+  const reduceQuery = matchMedia('(prefers-reduced-motion: reduce)');
+  const fineQuery = matchMedia('(hover: hover) and (pointer: fine)');
+  const reduced = () => reduceQuery.matches;
+  const fine = () => fineQuery.matches;
+
+  let active = null;
+  let raf = 0;
+  let lastWrite = 0;
+  let slow = false;
+  let fpsStart = 0;
+  let fpsFrames = 0;
+  let paused = false;
+
+  function clearActive() {
+    if (active) active.el.classList.remove('lg-pointer');
+    active = null;
+    if (raf) cancelAnimationFrame(raf);
+    raf = 0;
+  }
+
+  function writePointer(face) {
+    const style = face.el.style;
+    style.setProperty('--lg-mx', `${face.mx.toFixed(1)}px`);
+    style.setProperty('--lg-my', `${face.my.toFixed(1)}px`);
+    style.setProperty('--lg-tx', `${face.tx.toFixed(1)}px`);
+    style.setProperty('--lg-ty', `${face.ty.toFixed(1)}px`);
+    if (!face.structural) return;
+    const rect = face.rect;
+    if (!rect || rect.width <= 0 || rect.height <= 0) return;
+    const distance = Math.min(face.mx, face.my, rect.width - face.mx, rect.height - face.my);
+    // 只在距任一边 ≤96px 时增强；其余位置保持 1，避免整面被无谓压暗。
+    const edge = distance > HIGHLIGHT_EDGE
+      ? 1
+      : 0.75 + 0.5 * Math.max(0, 1 - distance / HIGHLIGHT_EDGE);
+    style.setProperty('--lg-edge', edge.toFixed(3));
+  }
+
+  function tick(now) {
+    raf = 0;
+    const face = active;
+    if (!face || paused) return;
+    // 低帧率保护：连续 1s 平均帧间隔 >28ms 时关闭尾迹并暂停环境光，恢复后不自动重开。
+    if (!slow) {
+      if (!fpsStart) {
+        fpsStart = now;
+        fpsFrames = 0;
+      }
+      fpsFrames += 1;
+      if (now - fpsStart >= 1000) {
+        if ((now - fpsStart) / fpsFrames > 28) {
+          slow = true;
+          root.dataset.lgSlow = 'true';
+        }
+        fpsStart = now;
+        fpsFrames = 0;
+      }
+    }
+    if (now - face.lastMove > HIGHLIGHT_IDLE) return; // 静止后停循环，高光留在原位
+    if (lastWrite && now - lastWrite < face.interval) {
+      raf = requestAnimationFrame(tick);
+      return;
+    }
+    lastWrite = now;
+    face.mx += (face.px - face.mx) * 0.24;
+    face.my += (face.py - face.my) * 0.24;
+    face.tx += (face.mx - face.tx) * 0.35;
+    face.ty += (face.my - face.ty) * 0.35;
+    // 尾迹视觉偏移夹在 14px 内：低速时自然落后，高速时也不会拖出第二个光斑。
+    const dx = face.tx - face.mx;
+    const dy = face.ty - face.my;
+    const distance = Math.hypot(dx, dy);
+    if (distance > 14) {
+      face.tx = face.mx + (dx / distance) * 14;
+      face.ty = face.my + (dy / distance) * 14;
+    }
+    writePointer(face);
+    raf = requestAnimationFrame(tick);
+  }
+
+  function enter(el, event) {
+    clearActive();
+    const rect = el.getBoundingClientRect();
+    const x = event.clientX - rect.left;
+    const y = event.clientY - rect.top;
+    active = {
+      el,
+      rect,
+      structural: el.matches(STRUCTURAL_SELECTOR),
+      px: x, py: y, mx: x, my: y, tx: x, ty: y,
+      lastMove: performance.now(),
+      interval: (rect.width > HIGHLIGHT_LARGE_W || rect.height > HIGHLIGHT_LARGE_H) ? 1000 / 24 : 1000 / 30,
+    };
+    lastWrite = 0;
+    writePointer(active);
+    el.classList.add('lg-pointer');
+    raf = requestAnimationFrame(tick);
+  }
+
+  function onPointerMove(event) {
+    if (paused || reduced() || !fine()) return;
+    const target = event.target;
+    const el = target && target.closest ? target.closest(GLASS_SELECTOR) : null;
+    if (!el) {
+      if (active) clearActive();
+      return;
+    }
+    if (!active || active.el !== el) enter(el, event);
+    else {
+      const rect = active.rect || (active.rect = el.getBoundingClientRect());
+      active.px = event.clientX - rect.left;
+      active.py = event.clientY - rect.top;
+    }
+    active.lastMove = performance.now();
+    if (!raf) raf = requestAnimationFrame(tick);
+  }
+
+  // 滚动/resize 会让缓存矩形失效：重取一次，不在 rAF 里读布局。
+  function invalidateRect() {
+    if (active && active.el.isConnected) active.rect = active.el.getBoundingClientRect();
+  }
+
+  // --- P0 按压 / 释放：纯 CSS 的 :active 无法在释放时区分「仍悬停」，会丢掉 240ms 回弹。 ---
+  let pressed = null;
+
+  function releaseFace(el) {
+    if (!el) return;
+    el.removeAttribute('data-lg-press');
+    if (!el.isConnected) return;
+    const hovered = el.matches(':hover');
+    const scale = hovered
+      ? (getComputedStyle(el).getPropertyValue('--lg-hover-scale').trim() || '1')
+      : '1';
+    el.style.setProperty('--lg-release-to', scale);
+    el.setAttribute('data-lg-release', '1');
+    clearTimeout(el._lgRelTimer);
+    el._lgRelTimer = setTimeout(() => {
+      el.removeAttribute('data-lg-release');
+      el.style.removeProperty('--lg-release-to');
+    }, 300);
+  }
+
+  function finishPress(el) {
+    if (!el) return;
+    // 按下至少保持 80ms：Enter 的一次性动作也能看见压下-回弹。
+    const wait = Math.max(0, 80 - (performance.now() - (el._lgPressAt || 0)));
+    clearTimeout(el._lgPressTimer);
+    if (wait > 0) el._lgPressTimer = setTimeout(() => releaseFace(el), wait);
+    else releaseFace(el);
+  }
+
+  function press(el) {
+    if (!el || reduced() || pressed === el) return;
+    if (el.disabled || el.getAttribute('aria-disabled') === 'true') return;
+    if (pressed) finishPress(pressed);
+    pressed = el;
+    el._lgPressAt = performance.now();
+    clearTimeout(el._lgRelTimer);
+    el.removeAttribute('data-lg-release');
+    el.style.removeProperty('--lg-release-to');
+    el.setAttribute('data-lg-press', '1');
+  }
+
+  function releasePressed() {
+    if (!pressed) return;
+    const el = pressed;
+    pressed = null;
+    finishPress(el);
+  }
+
+  function onPointerDown(event) {
+    if (event.button !== 0) return;
+    const el = event.target && event.target.closest ? event.target.closest(PRESS_SELECTOR) : null;
+    if (el) press(el);
+  }
+
+  function onKeyDown(event) {
+    if (event.key !== ' ' && event.key !== 'Enter') return;
+    const el = event.target && event.target.closest ? event.target.closest(PRESS_SELECTOR) : null;
+    if (el && !event.repeat) press(el);
+  }
+
+  function onKeyUp(event) {
+    if (event.key !== ' ' && event.key !== 'Enter') return;
+    if (pressed) releasePressed();
+  }
+
+  // --- P3 拖动改宽：拖动中抑制重建，松手后 80ms 补一次（尺寸变化 <8px 由 refresh 跳过）。 ---
+  let resizing = false;
+
+  function onResizeDown(event) {
+    const target = event.target;
+    if (!target || !target.closest) return;
+    if (!target.closest('.ai-panel-gutter, .doc-drawer-gutter')) return;
+    resizing = true;
+    root.dataset.lgResizing = 'true';
+  }
+
+  function onResizeUp() {
+    if (!resizing) return;
+    resizing = false;
+    delete root.dataset.lgResizing;
+    for (const state of states.values()) schedule(state, 80);
+  }
+
+  function pause() {
+    if (paused) return;
+    paused = true;
+    root.dataset.lgPaused = 'true';
+    clearActive();
+    releasePressed();
+    // 拖动中丢焦点/切后台：指针释放事件收不到，必须解除抑制，否则折射图会一直不重建。
+    if (resizing) {
+      resizing = false;
+      delete root.dataset.lgResizing;
+    }
+  }
+
+  function resume() {
+    if (!paused) return;
+    paused = false;
+    delete root.dataset.lgPaused;
+  }
+
+  function onVisibility() {
+    if (document.hidden) pause();
+    else resume();
+  }
+
+  document.addEventListener('pointermove', onPointerMove, { passive: true });
+  document.addEventListener('pointerdown', onPointerDown, true);
+  document.addEventListener('pointerup', releasePressed, true);
+  document.addEventListener('pointercancel', releasePressed, true);
+  document.addEventListener('keydown', onKeyDown, true);
+  document.addEventListener('keyup', onKeyUp, true);
+  document.addEventListener('scroll', invalidateRect, true);
+  window.addEventListener('resize', invalidateRect);
+  document.addEventListener('visibilitychange', onVisibility);
+  window.addEventListener('blur', pause);
+  window.addEventListener('focus', resume);
+  document.addEventListener('pointerdown', onResizeDown, true);
+  document.addEventListener('pointerup', onResizeUp, true);
+  document.addEventListener('pointercancel', onResizeUp, true);
+
+  return () => {
+    document.removeEventListener('pointermove', onPointerMove);
+    document.removeEventListener('pointerdown', onPointerDown, true);
+    document.removeEventListener('pointerup', releasePressed, true);
+    document.removeEventListener('pointercancel', releasePressed, true);
+    document.removeEventListener('keydown', onKeyDown, true);
+    document.removeEventListener('keyup', onKeyUp, true);
+    document.removeEventListener('scroll', invalidateRect, true);
+    window.removeEventListener('resize', invalidateRect);
+    document.removeEventListener('visibilitychange', onVisibility);
+    window.removeEventListener('blur', pause);
+    window.removeEventListener('focus', resume);
+    document.removeEventListener('pointerdown', onResizeDown, true);
+    document.removeEventListener('pointerup', onResizeUp, true);
+    document.removeEventListener('pointercancel', onResizeUp, true);
+    clearActive();
+    if (pressed) {
+      pressed.removeAttribute('data-lg-press');
+      pressed = null;
+    }
+    for (const el of document.querySelectorAll('[data-lg-press],[data-lg-release]')) {
+      clearTimeout(el._lgPressTimer);
+      clearTimeout(el._lgRelTimer);
+      el.removeAttribute('data-lg-press');
+      el.removeAttribute('data-lg-release');
+      el.style.removeProperty('--lg-release-to');
+    }
+    delete root.dataset.lgPaused;
+    delete root.dataset.lgSlow;
+    delete root.dataset.lgResizing;
   };
 }
