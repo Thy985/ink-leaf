@@ -184,14 +184,20 @@ with sync_playwright() as playwright:
         cases.append(f"P0-2 按下 scale≈{pressed:.3f}，释放回弹到 {released:.3f}，无二次弹跳")
 
         # P0-4 — 选中态按钮按下也要有边缘增厚/按压阴影，不能只剩缩放。
-        selected = page.locator('.mode-switch button[aria-pressed="true"]')
+        # 必须让 #source-toggle 真正进入选中态：手动 setAttribute 会被应用的 syncSource 覆盖，
+        # 模拟旧级联时也会误通过。
+        page.evaluate("() => document.getElementById('source-toggle').click()")
+        page.wait_for_timeout(200)
+        assert page.evaluate(
+            "() => document.getElementById('source-toggle').getAttribute('aria-pressed')") == "true"
+        selected = page.locator("#source-toggle")
         selected.hover()
         page.wait_for_timeout(160)
         sel_box = selected.bounding_box()
         page.mouse.move(sel_box["x"] + sel_box["width"] / 2, sel_box["y"] + sel_box["height"] / 2)
         page.mouse.down()
         page.wait_for_timeout(80)
-        sel_pressed = scale_of(page, '.mode-switch button[aria-pressed="true"]')
+        sel_pressed = scale_of(page, "#source-toggle")
         sel_shadow = selected.evaluate("(el) => getComputedStyle(el).boxShadow")
         sel_image = selected.evaluate("(el) => getComputedStyle(el).backgroundImage")
         assert selected.get_attribute("data-lg-press") == "1"
@@ -200,6 +206,13 @@ with sync_playwright() as playwright:
         assert "linear-gradient" in sel_image, sel_image
         page.mouse.up()
         page.wait_for_timeout(320)
+        # 释放会再次点击 source-toggle 退出源码视图；若未触发，再补一次。
+        if page.evaluate(
+                "() => document.getElementById('source-toggle').getAttribute('aria-pressed')") == "true":
+            page.evaluate("() => document.getElementById('source-toggle').click()")
+            page.wait_for_timeout(200)
+        assert page.evaluate(
+            "() => document.getElementById('source-toggle').getAttribute('aria-pressed')") == "false"
         cases.append("P0-4 选中态按下保留按压内阴影与色散，不只剩缩放")
 
         # P0-3 — 键盘 Space 按住出现同样收缩，焦点环不参与形变。
