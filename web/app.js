@@ -11,6 +11,7 @@ import { initEditorExtras } from './editor-extras.js';
 import { createImageViewer } from './image-viewer.js';
 import { APP_VERSION } from './version.js';
 import { iconSvg } from './icons.js';
+import { liquidGlassAvailable, setLiquidGlass } from './liquid-glass.js';
 
 const $ = (id) => document.getElementById(id);
 const editor = $('editor');
@@ -2721,15 +2722,66 @@ window.addEventListener('beforeunload', (event) => {
 });
 
 // Local preferences and document controls.
+function syncThemeColor() {
+  const meta = document.querySelector('meta[name="theme-color"]');
+  const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+  if (meta && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(bg)) meta.content = bg;
+}
 function setTheme(dark) {
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
   document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
   $('theme-toggle').setAttribute('aria-pressed', String(dark));
-  document.querySelector('meta[name="theme-color"]').content = dark ? '#20251f' : '#f6f5f1';
+  syncThemeColor();
   try { localStorage.setItem('inkstone.theme', dark ? 'dark' : 'light'); } catch {}
 }
 $('theme-toggle').onclick = () => setTheme(document.documentElement.dataset.theme !== 'dark');
 try { const theme = localStorage.getItem('inkstone.theme'); setTheme(theme ? theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches); } catch {}
+// 样式皮肤：默认 / 磨砂玻璃（全端）/ 宣纸 / 暮蓝 / 墨绿 / 极简高对比，桌面端另有液态玻璃。
+// 选择记在本地 inkstone.style；旧版本只存过 inkstone.liquidGlass（on/off），读不到新键时按它迁移。
+// 此前桌面端默认就开着液态玻璃，所以没有旧键或旧键为 on 时保持 liquid-glass，只有显式 off 才回默认。
+// 液态玻璃的折射由 liquid-glass.js 挂载/拆除，其余样式只写 <html data-skin>，配色与材质在 skins.css。
+const STYLE_NAMES = {
+  default: '默认', frost: '磨砂玻璃', 'liquid-glass': '液态玻璃',
+  xuan: '宣纸', dusk: '暮蓝', forest: '墨绿', mono: '极简高对比',
+};
+let currentStyle = 'default';
+let styleBeforeGlass = 'default';
+function syncStyleMenu() {
+  $('style-toggle').textContent = `样式：${STYLE_NAMES[currentStyle] || STYLE_NAMES.default}`;
+  for (const button of $('style-list').querySelectorAll('[role="menuitemradio"]')) {
+    if (button.dataset.style === 'liquid-glass') button.hidden = !liquidGlassAvailable();
+    button.setAttribute('aria-checked', String(button.dataset.style === currentStyle));
+  }
+}
+function applyStyle(style, persist = false) {
+  if (!STYLE_NAMES[style]) style = 'default';
+  if (style === 'liquid-glass' && !liquidGlassAvailable()) style = 'default';
+  if (style === 'liquid-glass' && currentStyle !== 'liquid-glass') styleBeforeGlass = currentStyle;
+  // 先拆液态玻璃（拆除时会摘掉 html 的 data-skin），再写新皮肤的属性，避免两个皮肤互相覆盖。
+  setLiquidGlass(false);
+  if (style === 'liquid-glass') setLiquidGlass(true);
+  else if (style === 'default') document.documentElement.removeAttribute('data-skin');
+  else document.documentElement.dataset.skin = style;
+  currentStyle = style;
+  if (persist) { try { localStorage.setItem('inkstone.style', style); } catch {} }
+  syncStyleMenu();
+  syncThemeColor();
+}
+function setStyle(style) { applyStyle(style, true); }
+// 原生菜单「视图 → 液态玻璃」走 desktop:command 的 'glass'：在液态玻璃与上一个非玻璃样式之间切换。
+function toggleLiquidGlass() {
+  if (!liquidGlassAvailable()) return;
+  setStyle(currentStyle === 'liquid-glass' ? (styleBeforeGlass || 'default') : 'liquid-glass');
+}
+syncStyleMenu();
+let savedStyle = '';
+try {
+  savedStyle = localStorage.getItem('inkstone.style') || '';
+  if (!savedStyle) savedStyle = localStorage.getItem('inkstone.liquidGlass') === 'off' ? 'default' : 'liquid-glass';
+} catch { savedStyle = 'liquid-glass'; }
+// 迁移结果一次性落盘：旧键只在升级后首次启动读一次，之后一律以 inkstone.style 为准，
+// 避免网页端（没有液态玻璃、applyStyle 会退到默认）每次加载都重放迁移。
+applyStyle(savedStyle, true);
 let outlinePinned = false;
 const sidebarEl = document.querySelector('.sidebar');
 const outlinePeek = $('outline-peek');
@@ -2791,9 +2843,22 @@ $('syntax-toggle').onclick = () => { if (!composing) $('syntax-dialog').showModa
 // 改视图和改环境的动作进菜单」（评审 2026-12-03）——否则 19 个格式按钮之外还要再挂
 // 11 个控件，内容宽 1150 以下必然折行。
 const moreToggle = $('more-toggle'), moreMenu = $('more-menu');
+const styleToggle = $('style-toggle'), styleList = $('style-list');
+// 「样式」二级列表：默认收起；点样式项展开单选列表，选完与菜单一起收起。
+const closeStyleList = (refocus = false) => {
+  if (styleList.hidden) return;
+  styleList.hidden = true;
+  styleToggle.setAttribute('aria-expanded', 'false');
+  if (refocus) styleToggle.focus();
+};
+// 菜单项可能按平台隐藏（如网页端没有「液态玻璃」），二级列表收起时其中的选项也不算在内：
+// 键盘导航与首焦点只数可见项。
+const moreMenuItems = () => [...moreMenu.querySelectorAll('[role="menuitem"],[role="menuitemradio"]')]
+  .filter((item) => !item.hidden && !item.closest('[hidden]'));
 const closeMore = (refocus = false) => {
   if (moreMenu.hidden) return;
   moreMenu.hidden = true;
+  closeStyleList();
   moreToggle.setAttribute('aria-expanded', 'false');
   if (refocus) moreToggle.focus();
 };
@@ -2808,24 +2873,54 @@ moreToggle.onclick = () => {
   }
   moreMenu.hidden = !open;
   moreToggle.setAttribute('aria-expanded', String(open));
-  if (open) moreMenu.querySelector('[role="menuitem"]')?.focus();
+  if (open) moreMenuItems()[0]?.focus();
 };
+// 「样式」项只展开二级列表、不收起菜单；展开后焦点落到当前选中的样式上。
+styleToggle.onclick = () => {
+  const open = styleList.hidden;
+  styleList.hidden = !open;
+  styleToggle.setAttribute('aria-expanded', String(open));
+  if (open) {
+    const checked = styleList.querySelector('[role="menuitemradio"][aria-checked="true"]:not([hidden])')
+      || styleList.querySelector('[role="menuitemradio"]:not([hidden])');
+    checked?.focus();
+  }
+};
+styleList.addEventListener('click', (event) => {
+  const button = event.target.closest('[role="menuitemradio"]');
+  if (!button) return;
+  setStyle(button.dataset.style);
+  closeMore();
+  const active = document.activeElement;
+  if (!active || active === document.body || moreMenu.contains(active)) moreToggle.focus();
+});
 // 选完即收；焦点还给 ⋯（否则点完菜单项，焦点落在被隐藏的按钮上，实际掉到 body，
 // 键盘用户再按 Tab 会从文档头重走）。严格沉浸会把工具栏一起收起，此时 focus() 落空，
 // 与「不还焦点」等价，不必额外分支。
 moreMenu.addEventListener('click', (event) => {
-  if (!event.target.closest('[role="menuitem"]')) return;
+  const item = event.target.closest('[role="menuitem"]');
+  if (!item || item === styleToggle) return; // 样式项由上面的 onclick 展开二级列表
   closeMore();
   if (!moreMenu.hidden) return;
   const active = document.activeElement;
   if (!active || active === document.body || moreMenu.contains(active)) moreToggle.focus();
 });
 moreMenu.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape') { event.preventDefault(); closeMore(true); return; }
+  const inStyleList = Boolean(document.activeElement?.closest('#style-list'));
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    // 二级列表展开时 Esc 先收子层，再按一次才关整个「⋯」菜单。
+    if (inStyleList) closeStyleList(true);
+    else closeMore(true);
+    return;
+  }
   // Tab 会离开菜单：先收起，别留下一个「看不见但仍展开」的菜单挡住后续焦点。
   if (event.key === 'Tab') { closeMore(); return; }
-  const items = [...moreMenu.querySelectorAll('[role="menuitem"]')];
+  if (event.key === 'ArrowRight' && document.activeElement === styleToggle) { event.preventDefault(); styleToggle.click(); return; }
+  if (event.key === 'ArrowLeft' && inStyleList) { event.preventDefault(); closeStyleList(true); return; }
+  const items = moreMenuItems();
   const at = items.indexOf(document.activeElement);
+  if (!items.length) return;
   if (event.key === 'ArrowDown') { event.preventDefault(); items[(at + 1) % items.length].focus(); }
   else if (event.key === 'ArrowUp') { event.preventDefault(); items[(at - 1 + items.length) % items.length].focus(); }
   else if (event.key === 'Home') { event.preventDefault(); items[0].focus(); }
@@ -3593,6 +3688,7 @@ function nativeCommand(action, payload) {
   if (action === 'importDocx') return importDocx();
   if (action === 'editDocx') return editDocxInWindow();
   if (action === 'find' || action === 'replace') { openFind(); if (action === 'replace') $('replace-input').focus(); return; }
+  if (action === 'glass') return toggleLiquidGlass();
   const ids = {source:'source-toggle',focus:'focus-toggle',theme:'theme-toggle',outline:'sidebar-toggle',help:'help-toggle'};
   if (ids[action]) $(ids[action]).click();
 }

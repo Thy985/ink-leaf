@@ -72,6 +72,72 @@ const releaseServer=http.createServer((req,res)=>{
    const entries=Menu.getApplicationMenu().items.flatMap(i=>i.submenu?.items||[]);
    for(const accelerator of ['CommandOrControl+N','CommandOrControl+O','CommandOrControl+S','CommandOrControl+Shift+S','CommandOrControl+K'])if(!entries.some(i=>i.accelerator===accelerator))throw Error('Missing accelerator '+accelerator);
   });ok('Windows 原生菜单与文件/格式快捷键注册');
+  // 2026-12-22 样式系统：原生「视图 → 液态玻璃」开关与液态玻璃挂载/拆除生命周期。
+  const clickGlassMenu=()=>app.evaluate(({Menu})=>{
+   const view=Menu.getApplicationMenu().items.find(i=>i.label==='视图');
+   const glass=view?.submenu?.items.find(i=>i.label==='液态玻璃');
+   if(!glass)throw Error('视图菜单缺少「液态玻璃」');
+   glass.click();
+  });
+  const glassState=()=>page.evaluate(()=>{
+   const filters=[...document.querySelectorAll('.lg-defs filter')].map(f=>'url(#'+f.id+')');
+   const refs=[...document.querySelectorAll('*')].map(el=>el.style.getPropertyValue('--lg-filter')).filter(Boolean);
+   return {
+    skin:document.documentElement.dataset.skin||'',
+    ambient:document.querySelectorAll('.lg-ambient').length,
+    defs:document.querySelectorAll('.lg-defs').length,
+    filters:filters.length,
+    refs:refs.length,
+    danglingRefs:refs.filter(ref=>!filters.includes(ref)).length,
+    stored:(()=>{try{return localStorage.getItem('inkstone.style');}catch{return null;}})(),
+   };
+  });
+  // 全新用户数据目录：桌面端默认启用液态玻璃，环境光与 defs 各一份，多数布局面拿到 --lg-filter。
+  let glass=await glassState();
+  assert.equal(glass.skin,'liquid-glass');
+  assert.equal(glass.ambient,1,'环境光层应恰好一份');
+  assert.equal(glass.defs,1,'defs 容器应恰好一份');
+  assert.ok(glass.filters>=8,'应已为布局面挂上位移滤镜: '+JSON.stringify(glass));
+  assert.equal(glass.danglingRefs,0,'--lg-filter 必须引用现存 filter');
+  assert.equal(glass.stored,'liquid-glass','默认样式已落盘到 inkstone.style');
+  // 隐藏存在的「⋯」菜单在展开（有尺寸）后由 ResizeObserver 补挂滤镜。
+  await page.locator('#more-toggle').click();await delay(400);
+  const menuFilter=await page.evaluate(()=>document.getElementById('more-menu').style.getPropertyValue('--lg-filter'));
+  assert.ok(/^url\(#lg-refract-\d+\)$/.test(menuFilter),'展开菜单应补挂 --lg-filter: '+menuFilter);
+  await page.keyboard.press('Escape');await delay(100);
+  // 原生菜单关闭：拆干净，不留环境光、defs、滤镜引用与 data-skin，并回退到上一个非玻璃样式。
+  await clickGlassMenu();await delay(350);
+  glass=await glassState();
+  assert.equal(glass.skin,'');assert.equal(glass.ambient,0);assert.equal(glass.defs,0);assert.equal(glass.filters,0);assert.equal(glass.refs,0);
+  assert.equal(glass.stored,'default');
+  await clickGlassMenu();await delay(350);
+  glass=await glassState();
+  assert.equal(glass.skin,'liquid-glass');assert.equal(glass.ambient,1);assert.equal(glass.defs,1);assert.equal(glass.danglingRefs,0);
+  // 菜单切到磨砂玻璃再切回液态玻璃：先拆玻璃再写皮肤，重新挂载不带旧残留。
+  await page.locator('#more-toggle').click();await delay(100);
+  await page.locator('#style-toggle').click();await delay(80);
+  await page.locator('#style-list [data-style="frost"]').click();await delay(300);
+  glass=await glassState();
+  assert.equal(glass.skin,'frost');assert.equal(glass.ambient,0);assert.equal(glass.defs,0);assert.equal(glass.refs,0);assert.equal(glass.stored,'frost');
+  await page.locator('#more-toggle').click();await delay(100);
+  await page.locator('#style-toggle').click();await delay(80);
+  await page.locator('#style-list [data-style="liquid-glass"]').click();await delay(350);
+  glass=await glassState();
+  assert.equal(glass.skin,'liquid-glass');assert.equal(glass.ambient,1);assert.equal(glass.defs,1);assert.equal(glass.danglingRefs,0);
+  // 快速连切 6 次（开→关→…→开）：observer/RO/定时器不能留下重复节点或悬挂滤镜。
+  for(let i=0;i<6;i++){await clickGlassMenu();await delay(25);}
+  await delay(400);
+  glass=await glassState();
+  assert.equal(glass.skin,'liquid-glass');assert.equal(glass.ambient,1);assert.equal(glass.defs,1);assert.equal(glass.danglingRefs,0);
+  assert.equal(glass.stored,'liquid-glass');
+  await clickGlassMenu();await delay(350);
+  glass=await glassState();
+  assert.equal(glass.skin,'frost');assert.equal(glass.ambient,0);assert.equal(glass.defs,0);assert.equal(glass.refs,0);
+  assert.equal(glass.stored,'frost');
+  await clickGlassMenu();await delay(350);
+  glass=await glassState();
+  assert.equal(glass.skin,'liquid-glass');
+  ok('液态玻璃生命周期：原生菜单/样式菜单切换、运行时浮层补挂、快速连切无残留');
   // v0.10: 帮助菜单检查更新 → 应用内对话框就地下载安装包，不再跳浏览器。
   const clickUpdates=()=>app.evaluate(({Menu})=>Menu.getApplicationMenu().getMenuItemById('check-updates').click());
   const updateDialog=()=>page.evaluate(()=>({open:document.getElementById('update-dialog').open,title:document.getElementById('update-title').textContent,message:document.getElementById('update-message').textContent,value:document.getElementById('update-confirm').value,text:document.getElementById('update-confirm').textContent,progressHidden:document.getElementById('update-progress').hidden,revealHidden:document.getElementById('update-reveal').hidden}));
