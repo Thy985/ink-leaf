@@ -137,7 +137,8 @@ with sync_playwright() as playwright:
         # C3 — 文字保留例外（D7.3）：菜单项、对话框/表单按钮、破坏性操作用文字而非图标。
         text_exceptions = page.evaluate(
             """() => {
-              const more = [...document.querySelectorAll('#more-menu [role=menuitem]')].map((b) => b.textContent.trim());
+              // 网页端没有仅桌面端显示的「液态玻璃」项，只数可见菜单项。
+              const more = [...document.querySelectorAll('#more-menu [role=menuitem]:not([hidden])')].map((b) => b.textContent.trim());
               const dialogButtons = [...document.querySelectorAll('dialog button')].map((b) => b.textContent.trim());
               return {
                 more,
@@ -148,7 +149,7 @@ with sync_playwright() as playwright:
               };
             }"""
         )
-        assert len(text_exceptions["more"]) == 5 and all(text_exceptions["more"]), text_exceptions
+        assert len(text_exceptions["more"]) == 6 and all(text_exceptions["more"]), text_exceptions
         assert text_exceptions["moreIcons"] == 0, text_exceptions
         assert all(text_exceptions["findButtons"]) and text_exceptions["findIcons"] == [0, 0, 0, 0], text_exceptions
         assert all(text_exceptions["dialogButtons"]), text_exceptions

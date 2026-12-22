@@ -24,7 +24,7 @@ URL = os.environ.get("INKSTONE_WEB_URL", "http://127.0.0.1:4173/")
 RESULTS = ROOT / "test-results" / "web" / "toolbar-menu-results.json"
 RESULTS.parent.mkdir(parents=True, exist_ok=True)
 
-MENU_ITEMS = ["AI 面板", "导出 HTML", "语法速查", "切换主题", "使用说明"]
+MENU_ITEMS = ["AI 面板", "导出 HTML", "语法速查", "切换主题", "样式：默认", "使用说明"]
 
 
 def wait_server():
@@ -110,12 +110,13 @@ with sync_playwright() as playwright:
         assert page.locator("#more-menu").is_visible()
         assert page.locator("#more-toggle").get_attribute("aria-expanded") == "true"
         items = page.evaluate(
-            "() => [...document.querySelectorAll('#more-menu [role=menuitem]')].map((b) => b.textContent.trim())"
+            # 网页端没有「液态玻璃」（仅桌面端显示），隐藏项不计入菜单清单。
+            "() => [...document.querySelectorAll('#more-menu [role=menuitem]:not([hidden])')].map((b) => b.textContent.trim())"
         )
         assert items == MENU_ITEMS, items
         # Focus lands on the first item so the menu is usable from the keyboard.
         assert page.evaluate("() => document.activeElement?.id") == "ai-panel-toggle"
-        cases.append("T3 「⋯」菜单五项齐全、打开后焦点落在首项")
+        cases.append("T3 「⋯」菜单六项齐全、打开后焦点落在首项")
 
         # T4 — the menu is drawn outside the toolbar's clip box (fixed positioning):
         # all six rows and the last one's bottom edge are inside the viewport.
@@ -154,6 +155,34 @@ with sync_playwright() as playwright:
         # 键盘用户再按 Tab 会从文档头重走（复审 minor）。
         assert page.evaluate("() => document.activeElement?.id") == "more-toggle"
         cases.append("T6b 选中菜单项后焦点回到「⋯」")
+
+        # T6d — 「样式」二级单选：展开、选择即生效并收起，选择记到本地；切回默认摘掉皮肤。
+        # 网页端没有「液态玻璃」（仅桌面端），可见选项里不应出现它。
+        page.locator("#more-toggle").click()
+        page.wait_for_timeout(120)
+        page.locator("#style-toggle").click()
+        page.wait_for_timeout(120)
+        assert page.locator("#style-list").is_visible()
+        style_options = page.evaluate(
+            "() => [...document.querySelectorAll('#style-list [role=menuitemradio]')].filter((b) => b.getClientRects().length).map((b) => b.dataset.style)"
+        )
+        assert style_options == ["default", "frost", "xuan", "dusk", "forest", "mono"], style_options
+        page.locator('#style-list [data-style="xuan"]').click()
+        page.wait_for_timeout(150)
+        assert page.locator("#more-menu").is_hidden()
+        assert page.locator("html").get_attribute("data-skin") == "xuan"
+        assert page.evaluate("() => localStorage.getItem('inkstone.style')") == "xuan"
+        assert page.evaluate("() => document.activeElement?.id") == "more-toggle"
+        assert page.evaluate("() => document.getElementById('style-toggle').textContent") == "样式：宣纸"
+        page.locator("#more-toggle").click()
+        page.wait_for_timeout(120)
+        page.locator("#style-toggle").click()
+        page.wait_for_timeout(120)
+        page.locator('#style-list [data-style="default"]').click()
+        page.wait_for_timeout(150)
+        assert page.locator("html").get_attribute("data-skin") is None
+        assert page.evaluate("() => localStorage.getItem('inkstone.style')") == "default"
+        cases.append("T6d 样式二级列表单选：宣纸生效并记住，切回默认摘掉皮肤")
 
         # T6c — 方向键在菜单内循环移动，Home / End 到首尾。
         page.locator("#more-toggle").click()

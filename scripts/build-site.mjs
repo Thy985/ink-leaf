@@ -34,6 +34,8 @@ const RUNTIME_FILES = [
   // 独立查看器页面（image-viewer.html / image-viewer-page.js）只在桌面安装包里由自定义协议提供，不进站点。
   'image-viewer.js',
   'image-viewer.css',
+  // 桌面端液态玻璃皮肤：app.js 静态 import；网页里 initLiquidGlass 自判平台后空转。
+  'liquid-glass.js',
 ];
 
 await rm(target, { recursive: true, force: true });
