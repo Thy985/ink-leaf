@@ -714,6 +714,11 @@ html[data-theme=dark] .toolbar-menu{box-shadow:0 18px 48px #0007}
   .brand{min-width:32px;min-height:32px}
 }
 #panel-tabs{justify-content:flex-start;gap:6px}
+/* 2026-12-22 液态玻璃交互层的两个指示块：默认不显示，只有 html[data-skin="liquid-glass"]
+   下由 skins.css 放出。元素由 app.js 创建并写 transform，这里只定几何。 */
+.panel-tab-indicator,.seg-indicator{display:none}
+.panel-tab-indicator{position:absolute;left:0;bottom:0;height:2px;border-radius:2px;pointer-events:none}
+.seg-indicator{pointer-events:none}
 .panel-tab{display:inline-flex;align-items:center;justify-content:center;gap:4px;min-width:32px;padding:6px 6px}
 .panel-tab[aria-pressed=true]{background:var(--wash);color:var(--accent)}
 .workspace-bar button,.folder-bar button{display:inline-flex;align-items:center;justify-content:center;gap:4px}

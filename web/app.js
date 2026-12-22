@@ -3206,17 +3206,164 @@ window.addEventListener('beforeunload', (event) => {
 });
 
 // Local preferences and document controls.
+// 2026-12-22 液态玻璃交互层（P0–P3）的 UI 侧助手：
+// 短退场必须保留 hidden 的最终语义（动画结束再隐藏），不另造一套开合状态；
+// 所有动画只写 transform / opacity，时长与缓动取自 skins.css 的 --lg-dur-* / --lg-ease-*。
+const glassActive = () => document.documentElement.dataset.skin === 'liquid-glass';
+const glassMotion = () => glassActive() && !matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+function cancelOverlayClose(el) {
+  if (!el) return;
+  clearTimeout(el._lgCloseTimer);
+  el.removeAttribute('data-lg-closing');
+  el.style.removeProperty('pointer-events');
+}
+
+function closeOverlayAnimated(el, duration, done) {
+  if (!el || el.hidden) { done?.(); return; }
+  if (!glassMotion()) { el.hidden = true; done?.(); return; }
+  el.setAttribute('data-lg-closing', '');
+  el.style.pointerEvents = 'none';
+  clearTimeout(el._lgCloseTimer);
+  el._lgCloseTimer = setTimeout(() => {
+    el.hidden = true;
+    el.removeAttribute('data-lg-closing');
+    el.style.removeProperty('pointer-events');
+    done?.();
+  }, duration);
+}
+
+// 菜单从触发按钮中心生长：原点相对菜单左上角，夹到距边 ≥12px。
+function setMenuOrigin(menu, trigger, fallback = '100% 0') {
+  if (!menu) return;
+  const rect = menu.getBoundingClientRect();
+  const anchor = trigger?.getBoundingClientRect?.();
+  if (!anchor || !rect.width || !rect.height) {
+    menu.style.setProperty('--lg-origin', fallback);
+    return;
+  }
+  const x = Math.min(Math.max(anchor.left + anchor.width / 2 - rect.left, 12), rect.width - 12);
+  const y = Math.min(Math.max(anchor.top + anchor.height / 2 - rect.top, 12), rect.height - 12);
+  menu.style.setProperty('--lg-origin', `${Math.round(x)}px ${Math.round(y)}px`);
+}
+
+// 对话框退场：Esc 的 cancel 在捕获阶段拦下，动画结束再真正 close；
+// 非玻璃 / 减少动态效果时保持原生即时关闭。
+function closeDialogAnimated(dialog, value) {
+  if (!dialog || !dialog.open || dialog.hasAttribute('data-lg-closing')) return;
+  const finish = () => {
+    dialog.removeAttribute('data-lg-closing');
+    if (!dialog.open) return;
+    if (value === undefined) dialog.close();
+    else dialog.close(value);
+  };
+  if (!glassMotion()) { finish(); return; }
+  dialog.setAttribute('data-lg-closing', '');
+  clearTimeout(dialog._lgCloseTimer);
+  dialog._lgCloseTimer = setTimeout(finish, 140);
+}
+document.addEventListener('cancel', (event) => {
+  const dialog = event.target;
+  if (!(dialog instanceof HTMLDialogElement) || !dialog.open || !glassMotion()) return;
+  event.preventDefault();
+  closeDialogAnimated(dialog);
+}, true);
+// form method="dialog" 的「取消/确定」走原生提交、会瞬时移除 open；
+// 玻璃下在提交阶段拦一次，按 submitter 的 value 关，语义与原生一致，只是晚 140ms。
+document.addEventListener('submit', (event) => {
+  const form = event.target;
+  if (!(form instanceof HTMLFormElement) || form.method !== 'dialog') return;
+  const dialog = form.closest('dialog');
+  if (!dialog || !dialog.open || !glassMotion()) return;
+  event.preventDefault();
+  closeDialogAnimated(dialog, event.submitter?.value ?? '');
+}, true);
+
+// 主题/皮肤交叉淡入：只走 View Transitions，不自定义位移、不缩放整页。
+// 首屏 applyStyle 早于 ink-app-ready，直接切换，避免启动时闪一次全页快照。
+function runViewTransition(update, duration) {
+  if (!document.startViewTransition || !document.body.classList.contains('ink-app-ready')
+    || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    update();
+    return;
+  }
+  document.documentElement.style.setProperty('--lg-vt-dur', duration);
+  try { document.startViewTransition(() => update()); } catch { update(); }
+}
+
+// 指示条 FLIP：一次性设好目标宽度，再用 translateX + scaleX(旧宽/新宽) 过渡到 1。
+// 起点读当前视觉矩形而不是上一次的目标值——快速连点时从半路继续滑，不瞬移。
+function moveIndicator(indicator, parent, x, width, animate, duration) {
+  if (!indicator || !parent) return;
+  const parentRect = parent.getBoundingClientRect();
+  const current = indicator.getBoundingClientRect();
+  const currentX = current.left - parentRect.left;
+  const currentW = current.width;
+  const canAnimate = animate && glassMotion() && currentW > 0 && width > 0;
+  indicator.style.transition = 'none';
+  indicator.style.width = `${width}px`;
+  indicator.style.transformOrigin = 'left center';
+  if (canAnimate) {
+    indicator.style.transform = `translateX(${currentX}px) scaleX(${currentW / width})`;
+    void indicator.offsetWidth;
+    indicator.style.transition = `transform ${duration}ms var(--lg-ease-glide)`;
+    indicator.style.transform = `translateX(${x}px) scaleX(1)`;
+  } else {
+    indicator.style.transform = `translateX(${x}px)`;
+  }
+}
+
+function ensureIndicator(parent, className) {
+  if (!parent) return null;
+  let indicator = parent.querySelector(`:scope > .${className}`);
+  if (!indicator) {
+    indicator = document.createElement('span');
+    indicator.className = className;
+    indicator.setAttribute('aria-hidden', 'true');
+    parent.append(indicator);
+  }
+  return indicator;
+}
+
+function syncTabIndicator(animate = true) {
+  const tabs = $('panel-tabs');
+  if (!tabs) return;
+  const indicator = ensureIndicator(tabs, 'panel-tab-indicator');
+  const active = tabs.querySelector('.panel-tab[aria-pressed="true"]');
+  if (!active || !active.getClientRects().length) {
+    indicator?.setAttribute('data-visible', 'false');
+    return;
+  }
+  indicator.setAttribute('data-visible', 'true');
+  moveIndicator(indicator, tabs, active.offsetLeft + 8, Math.max(8, active.offsetWidth - 16), animate, 240);
+}
+
+function syncModeIndicator(animate = true) {
+  const group = $('mode-switch');
+  if (!group) return;
+  const indicator = ensureIndicator(group, 'seg-indicator');
+  const active = group.querySelector('[aria-pressed="true"]');
+  if (!active || !active.getClientRects().length) return;
+  moveIndicator(indicator, group, active.offsetLeft, active.offsetWidth, animate, 200);
+}
+window.addEventListener('resize', () => { syncTabIndicator(false); syncModeIndicator(false); });
+
 function syncThemeColor() {
   const meta = document.querySelector('meta[name="theme-color"]');
   const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
   if (meta && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(bg)) meta.content = bg;
 }
 function setTheme(dark) {
-  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
-  document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
-  $('theme-toggle').setAttribute('aria-pressed', String(dark));
-  syncThemeColor();
-  try { localStorage.setItem('inkstone.theme', dark ? 'dark' : 'light'); } catch {}
+  const update = () => {
+    document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+    $('theme-toggle').setAttribute('aria-pressed', String(dark));
+    syncThemeColor();
+    try { localStorage.setItem('inkstone.theme', dark ? 'dark' : 'light'); } catch {}
+  };
+  // 主题交叉淡入只在液态玻璃下发生；其他皮肤保持原有即时切换。
+  if (glassActive()) runViewTransition(update, '180ms');
+  else update();
 }
 $('theme-toggle').onclick = () => setTheme(document.documentElement.dataset.theme !== 'dark');
 try { const theme = localStorage.getItem('inkstone.theme'); setTheme(theme ? theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches); } catch {}
@@ -3240,16 +3387,24 @@ function syncStyleMenu() {
 function applyStyle(style, persist = false) {
   if (!STYLE_NAMES[style]) style = 'default';
   if (style === 'liquid-glass' && !liquidGlassAvailable()) style = 'default';
-  if (style === 'liquid-glass' && currentStyle !== 'liquid-glass') styleBeforeGlass = currentStyle;
-  // 先拆液态玻璃（拆除时会摘掉 html 的 data-skin），再写新皮肤的属性，避免两个皮肤互相覆盖。
-  setLiquidGlass(false);
-  if (style === 'liquid-glass') setLiquidGlass(true);
-  else if (style === 'default') document.documentElement.removeAttribute('data-skin');
-  else document.documentElement.dataset.skin = style;
-  currentStyle = style;
-  if (persist) { try { localStorage.setItem('inkstone.style', style); } catch {} }
-  syncStyleMenu();
-  syncThemeColor();
+  const involvesGlass = style === 'liquid-glass' || currentStyle === 'liquid-glass';
+  const update = () => {
+    if (style === 'liquid-glass' && currentStyle !== 'liquid-glass') styleBeforeGlass = currentStyle;
+    // 先拆液态玻璃（拆除时会摘掉 html 的 data-skin），再写新皮肤的属性，避免两个皮肤互相覆盖。
+    setLiquidGlass(false);
+    if (style === 'liquid-glass') setLiquidGlass(true);
+    else if (style === 'default') document.documentElement.removeAttribute('data-skin');
+    else document.documentElement.dataset.skin = style;
+    currentStyle = style;
+    if (persist) { try { localStorage.setItem('inkstone.style', style); } catch {} }
+    syncStyleMenu();
+    syncThemeColor();
+    // 皮肤切换会重建指示块所在文档，切换后重新对齐一次（不播放滑动）。
+    requestAnimationFrame(() => { syncTabIndicator(false); syncModeIndicator(false); });
+  };
+  // 皮肤交叉淡入 220ms；进入/离开液态玻璃都算，其余皮肤之间保持即时切换。
+  if (involvesGlass) runViewTransition(update, '220ms');
+  else update();
 }
 function setStyle(style) { applyStyle(style, true); }
 // 原生菜单「视图 → 液态玻璃」走 desktop:command 的 'glass'：在液态玻璃与上一个非玻璃样式之间切换。
@@ -3330,9 +3485,9 @@ const moreToggle = $('more-toggle'), moreMenu = $('more-menu');
 const styleToggle = $('style-toggle'), styleList = $('style-list');
 // 「样式」二级列表：默认收起；点样式项展开单选列表，选完与菜单一起收起。
 const closeStyleList = (refocus = false) => {
-  if (styleList.hidden) return;
-  styleList.hidden = true;
+  if (styleList.hidden || styleList.hasAttribute('data-lg-closing')) return;
   styleToggle.setAttribute('aria-expanded', 'false');
+  closeOverlayAnimated(styleList, 120);
   if (refocus) styleToggle.focus();
 };
 // 菜单项可能按平台隐藏（如网页端没有「液态玻璃」），二级列表收起时其中的选项也不算在内：
@@ -3340,13 +3495,18 @@ const closeStyleList = (refocus = false) => {
 const moreMenuItems = () => [...moreMenu.querySelectorAll('[role="menuitem"],[role="menuitemradio"]')]
   .filter((item) => !item.hidden && !item.closest('[hidden]'));
 const closeMore = (refocus = false) => {
-  if (moreMenu.hidden) return;
-  moreMenu.hidden = true;
+  if (moreMenu.hidden || moreMenu.hasAttribute('data-lg-closing')) return;
   closeStyleList();
+  closeOverlayAnimated(moreMenu, 110);
   moreToggle.setAttribute('aria-expanded', 'false');
   if (refocus) moreToggle.focus();
 };
 moreToggle.onclick = () => {
+  // 关闭动画期间再点触发按钮：先取消退场，再按当前状态重新打开，避免变成「又关一次」。
+  if (moreMenu.hasAttribute('data-lg-closing')) {
+    cancelOverlayClose(moreMenu);
+    moreMenu.hidden = true;
+  }
   const open = moreMenu.hidden;
   if (open) {
     // 工具栏自己会裁纵向溢出（横向滚动条 + overflow-y:hidden），绝对定位的菜单会被切掉，
@@ -3354,20 +3514,30 @@ moreToggle.onclick = () => {
     const rect = moreToggle.getBoundingClientRect();
     moreMenu.style.top = `${Math.round(rect.bottom + 6)}px`;
     moreMenu.style.right = `${Math.max(8, Math.round(innerWidth - rect.right))}px`;
+    moreMenu.hidden = false;
+    setMenuOrigin(moreMenu, moreToggle);
+    moreToggle.setAttribute('aria-expanded', 'true');
+    moreMenuItems()[0]?.focus();
+  } else {
+    closeMore();
   }
-  moreMenu.hidden = !open;
-  moreToggle.setAttribute('aria-expanded', String(open));
-  if (open) moreMenuItems()[0]?.focus();
 };
 // 「样式」项只展开二级列表、不收起菜单；展开后焦点落到当前选中的样式上。
 styleToggle.onclick = () => {
+  if (styleList.hasAttribute('data-lg-closing')) {
+    cancelOverlayClose(styleList);
+    styleList.hidden = true;
+  }
   const open = styleList.hidden;
-  styleList.hidden = !open;
-  styleToggle.setAttribute('aria-expanded', String(open));
   if (open) {
+    styleList.hidden = false;
+    styleList.style.setProperty('--lg-origin', '0 0');
+    styleToggle.setAttribute('aria-expanded', 'true');
     const checked = styleList.querySelector('[role="menuitemradio"][aria-checked="true"]:not([hidden])')
       || styleList.querySelector('[role="menuitemradio"]:not([hidden])');
     checked?.focus();
+  } else {
+    closeStyleList();
   }
 };
 styleList.addEventListener('click', (event) => {
@@ -3385,7 +3555,6 @@ moreMenu.addEventListener('click', (event) => {
   const item = event.target.closest('[role="menuitem"]');
   if (!item || item === styleToggle) return; // 样式项由上面的 onclick 展开二级列表
   closeMore();
-  if (!moreMenu.hidden) return;
   const active = document.activeElement;
   if (!active || active === document.body || moreMenu.contains(active)) moreToggle.focus();
 });
@@ -3446,12 +3615,16 @@ const FORMAT_LABELS = {
   table: '表格', hr: '分割线', math: '公式', html: 'HTML',
 };
 const closeFormatMenu = (refocus = false) => {
-  if (formatMenu.hidden) return;
-  formatMenu.hidden = true;
+  if (formatMenu.hidden || formatMenu.hasAttribute('data-lg-closing')) return;
   formatToggle.setAttribute('aria-expanded', 'false');
+  closeOverlayAnimated(formatMenu, 110);
   if (refocus) formatToggle.focus();
 };
 formatToggle.onclick = () => {
+  if (formatMenu.hasAttribute('data-lg-closing')) {
+    cancelOverlayClose(formatMenu);
+    formatMenu.hidden = true;
+  }
   if (!formatMenu.hidden) { closeFormatMenu(); return; }
   formatMenu.hidden = false;
   // 与「⋯」同理：工具栏会裁纵向溢出，菜单必须按视口坐标贴按钮下沿；靠右对齐后再夹进视口。
@@ -3459,6 +3632,7 @@ formatToggle.onclick = () => {
   const right = Math.max(8, Math.min(Math.round(innerWidth - rect.right), Math.round(innerWidth - formatMenu.offsetWidth - 8)));
   formatMenu.style.top = `${Math.round(rect.bottom + 6)}px`;
   formatMenu.style.right = `${right}px`;
+  setMenuOrigin(formatMenu, formatToggle);
   formatToggle.setAttribute('aria-expanded', 'true');
   formatMenu.querySelector('[role="menuitem"]')?.focus();
 };
@@ -3949,6 +4123,9 @@ window.inkstoneView.applyPatch = (patch) => {
 };
 // CSP-free readiness marker for automated tests: the app never needs unsafe-eval to wait for it.
 document.body.classList.add('ink-app-ready');
+// 指示块首帧只定位置、不播放滑动（此时皮肤已按本地偏好就绪）。
+syncTabIndicator(false);
+syncModeIndicator(false);
 // whenReady 挂载点：文档视图已渲染、块模型就绪后触发一次（外部视图挂载的钩子）。
 window.inkstoneView.ready = true;
 if (window.inkstoneView.readyCallback) { const cb = window.inkstoneView.readyCallback; window.inkstoneView.readyCallback = null; cb(); }
@@ -4146,8 +4323,7 @@ function initUpdateUI() {
     const action = $('update-confirm').value;
     if (action === 'download') startUpdateDownload();
     else if (action === 'install') startUpdateInstall();
-    else dialog.close('ok');
-  };
+    else closeDialogAnimated(dialog, 'ok');  };
   $('update-reveal').onclick = async () => {
     if (!updateState.filePath) return;
     try { await desktop.update.reveal(updateState.filePath); }
@@ -4333,6 +4509,7 @@ function switchPanel(mode) {
   $('panel-outline').setAttribute('aria-pressed', String(!showFolders && !showWorkspace));
   $('panel-folders').setAttribute('aria-pressed', String(showFolders));
   $('panel-workspace').setAttribute('aria-pressed', String(showWorkspace));
+  syncTabIndicator();
   if (showFolders && folderState.activeFolder && !folderState.lastScan) rescanFolder();
   // 工作区索引是懒建的：只有真正打开面板时才扫描，避免导入文件夹时多做一次全盘读取。
   if (showWorkspace) refreshWorkspacePanel();
@@ -4688,6 +4865,22 @@ restoreViewMode();
 syncAgentDock({ onDrawer: () => toast('窗口较窄，Agent 已切换为抽屉') });
 // Web / Android 没有 desktop.ai，initAI 不运行；补一个只含空态的壳，三态入口三端一致。
 if (!isAIAvailable()) ensureAgentPanelShell();
+// 抽屉态全屏滑入时，窄视口临时撤掉 backdrop-filter（廉价模式），动画结束恢复；
+// 停靠/浮动面板不启用，避免常驻结构面材质跳变。
+let lgCheapTimer;
+{
+  const panel = document.getElementById('ai-panel');
+  if (panel && typeof MutationObserver === 'function') {
+    const syncCheap = () => {
+      if (panel.hidden || !glassActive() || document.body.dataset.dock !== 'drawer' || innerWidth >= 900) return;
+      document.documentElement.dataset.lgMotion = 'cheap';
+      clearTimeout(lgCheapTimer);
+      lgCheapTimer = setTimeout(() => { delete document.documentElement.dataset.lgMotion; }, 300);
+    };
+    new MutationObserver(syncCheap).observe(panel, { attributes: true, attributeFilter: ['hidden'] });
+    document.addEventListener('inkleaf:dock', syncCheap);
+  }
+}
 // 三态控件只在面板头挂一次（工具栏那份已收进「⋯」，工具栏只显示一个「AI 面板」入口）。
 // 文案必须与实际形态一致：抽屉态下右 / 左都是全屏抽屉，标「抽屉」而不是「并排」；
 // left 位标「靠左」（two-modes spec §10.6），不写有误导的「仅 Agent」。
@@ -4738,6 +4931,7 @@ const syncModeSwitch = (value) => {
   for (const button of document.querySelectorAll('.mode-switch [data-mode-value]')) {
     button.setAttribute('aria-pressed', String(button.dataset.modeValue === value));
   }
+  syncModeIndicator();
 };
 document.addEventListener('inkleaf:view-mode', ({ detail }) => {
   syncModeSwitch(detail.value);
