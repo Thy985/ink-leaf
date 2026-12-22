@@ -1039,3 +1039,11 @@ body[data-mode="console"][data-dock="drawer"] .console-docs{display:none}
 @media(pointer:coarse){
   .console-rail-actions button,.console-send,.console-docs-icon,.console-doc-item,.console-docs-folder,.console-doc-dir-btn,.console-group-toggle,.console-group-select,#console-files-toggle{min-height:44px}
 }
+/* 2026-12-22 WYSIWYG 表格：表格网格始终可见，只有当前格是 contenteditable run（.cell-editor）。
+   上面的 .rich-block.active 规则会把普通富块的预览藏掉，这里只对 .table-preview 覆盖回来；
+   回退到 .block-source 双态的畸形表没有 .table-preview，继续沿用旧规则。 */
+#editor .table-preview .table-wysiwyg th,
+#editor .table-preview .table-wysiwyg td{cursor:text}
+#editor .table-wysiwyg .cell-editor{outline:none;display:inline;cursor:text;white-space:pre-wrap}
+#editor .table-wysiwyg .cell-editor.is-editing{box-shadow:inset 0 -2px 0 color-mix(in srgb,var(--accent) 55%,transparent)}
+#editor .table-wysiwyg .cell-editor .syntax-mark{display:inline}

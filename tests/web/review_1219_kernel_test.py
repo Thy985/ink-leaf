@@ -313,24 +313,24 @@ with sync_playwright() as playwright:
         # 双击进原文：原文以覆盖层呈现，块高与下方块 top 都不变；Esc 退出回到预览
         blur(page)
         idle = probe(page)
-        table = page.evaluate(
-            """() => { const el = document.querySelector('#editor .block.table');
+        code_block = page.evaluate(
+            """() => { const el = document.querySelector('#editor .block.code');
               const r = el.getBoundingClientRect(); return { x: r.left + 60, y: r.top + 20 }; }"""
         )
-        page.mouse.dblclick(table["x"], table["y"])
+        page.mouse.dblclick(code_block["x"], code_block["y"])
         page.wait_for_timeout(250)
         editing = probe(page)
         row = [r for r in editing if "source-editing" in r["cls"]]
-        assert row, f"双击表格后没有进入原文态：{[r['cls'] for r in editing]}"
+        assert row, f"双击代码块后没有进入原文态：{[r['cls'] for r in editing]}"
         assert row[0]["sourceDisplay"] == "block", f"原文态应当可见：{row[0]}"
         assert row[0]["previewVisibility"] == "hidden", f"原文态下预览应当只是不可见而非退场：{row[0]}"
         assert geometry(idle) == geometry(editing), f"进入原文态后几何变了：{geometry(idle)} → {geometry(editing)}"
         cases.append("D1：双击富块进入原文态（覆盖层），块高与下方块 top 都不变")
 
         # 原文态可编辑：输入落进源文本
-        page.keyboard.type("| 列三 |\n")
+        page.keyboard.type("// 列三\n")
         page.wait_for_timeout(250)
-        assert "| 列三 |" in md(page), f"原文态输入没有落进源文本：{md(page)!r}"
+        assert "// 列三" in md(page), f"原文态输入没有落进源文本：{md(page)!r}"
 
         page.keyboard.press("Escape")
         page.wait_for_timeout(200)
