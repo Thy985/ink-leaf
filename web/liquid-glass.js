@@ -1,7 +1,7 @@
 // 桌面端液态玻璃皮肤：只在 Electron 桌面里启用，Web 与 Android 不加载效果。
 // 折射来自 SVG feDisplacementMap：Chromium 允许 backdrop-filter 引用 SVG 滤镜，
 // 位移图按元素尺寸/圆角现场生成——边缘是向内弯折的透镜带，中间保持平直，再加一层很轻的流动。
-// 只负责“造玻璃”：属性挂在 <html data-skin="liquid-glass"> 上，具体配色与表面在 styles.css 里。
+// 只负责“造玻璃”：属性挂在 <html data-skin="liquid-glass"> 上，具体配色与表面在 skins.css 里。
 
 const NS = 'http://www.w3.org/2000/svg';
 const SKIN = 'liquid-glass';
@@ -112,17 +112,12 @@ export function setLiquidGlass(enabled) {
   return true;
 }
 
-// 兼容入口：默认按启用挂载，也可传 { enabled: false }。
-export function initLiquidGlass(options = {}) {
-  return setLiquidGlass(options.enabled !== false);
-}
-
 function mount() {
   const root = document.documentElement;
   root.dataset.skin = SKIN;
 
   // 环境光底层：玻璃要透出、要弯折的东西。铺在 root 背景之上、所有内容之下（z-index:-1），
-  // 因此 body 与各容器背景都要让位（见 styles.css 液态玻璃段落）。
+  // 因此 body 与各容器背景都要让位（见 skins.css 液态玻璃段落）。
   const ambient = document.createElement('div');
   ambient.className = 'lg-ambient';
   ambient.setAttribute('aria-hidden', 'true');

@@ -13,6 +13,7 @@ const target = path.join(root, 'dist', 'site');
 const RUNTIME_FILES = [
   'index.html',
   'styles.css',
+  'skins.css',
   'app.js',
   // 图标按钮的内联 SVG 图标集：app.js 静态 import，必须随站点一起发布。
   'icons.js',
@@ -34,7 +35,7 @@ const RUNTIME_FILES = [
   // 独立查看器页面（image-viewer.html / image-viewer-page.js）只在桌面安装包里由自定义协议提供，不进站点。
   'image-viewer.js',
   'image-viewer.css',
-  // 桌面端液态玻璃皮肤：app.js 静态 import；网页里 initLiquidGlass 自判平台后空转。
+  // 桌面端液态玻璃皮肤：app.js 静态 import；网页里 setLiquidGlass 自判平台后空转。
   'liquid-glass.js',
 ];
 

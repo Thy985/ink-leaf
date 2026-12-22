@@ -1,8 +1,8 @@
 'use strict';
 
-// 桌面端液态玻璃（带折射）的纯几何与位移图契约。
+// 桌面端液态玻璃（带折射）的纯几何、位移图契约与平台判定。
 // 不启动 Electron：只验 buildGlassField 的边缘方向、中心中性、尺寸上限与参数上下限，
-// 以及非桌面环境下 initLiquidGlass 不产生任何副作用。
+// 以及 liquidGlassAvailable 排除网页/安卓、非桌面环境下 setLiquidGlass 不产生任何副作用。
 
 const test = require('node:test');
 const assert = require('node:assert');
@@ -89,9 +89,35 @@ test('位移图分辨率有上限，且对同一尺寸稳定可复现', async ()
 });
 
 test('非桌面环境不启用皮肤，开关调用也不留副作用', async () => {
-  const { initLiquidGlass, liquidGlassAvailable, setLiquidGlass } = await load();
+  const { liquidGlassAvailable, setLiquidGlass } = await load();
   assert.equal(liquidGlassAvailable(), false);
-  assert.equal(initLiquidGlass(), false);
   assert.equal(setLiquidGlass(true), false);
   assert.equal(setLiquidGlass(false), false);
+});
+
+test('平台判定只认 Electron 桌面壳，网页伪造桥接与安卓桥接都排除', async () => {
+  const { liquidGlassAvailable } = await load();
+  const keys = ['window', 'navigator', 'document'];
+  const saved = Object.fromEntries(keys.map((key) => [key, Object.getOwnPropertyDescriptor(globalThis, key)]));
+  const set = (key, value) => Object.defineProperty(globalThis, key, { value, configurable: true, writable: true });
+  try {
+    set('window', {});
+    assert.equal(liquidGlassAvailable(), false, '没有 window.desktop');
+    set('window', { desktop: {} });
+    set('navigator', { userAgent: 'Mozilla/5.0 Chrome/130' });
+    set('document', { body: {} });
+    assert.equal(liquidGlassAvailable(), false, '网页误装 window.desktop 但 UA 不是 Electron');
+    set('navigator', { userAgent: 'Mozilla/5.0 Electron/44.0.0 Chrome/130' });
+    assert.equal(liquidGlassAvailable(), true, 'Electron 桌面壳');
+    set('document', { body: null });
+    assert.equal(liquidGlassAvailable(), false, 'body 尚未就绪');
+    set('document', { body: {} });
+    set('window', { desktop: {}, InkLeafAndroid: { postMessage() {} } });
+    assert.equal(liquidGlassAvailable(), false, '安卓 WebView 带桥接');
+  } finally {
+    for (const key of keys) {
+      if (saved[key]) Object.defineProperty(globalThis, key, saved[key]);
+      else delete globalThis[key];
+    }
+  }
 });

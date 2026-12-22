@@ -119,7 +119,7 @@ with sync_playwright() as playwright:
         cases.append("T3 「⋯」菜单六项齐全、打开后焦点落在首项")
 
         # T4 — the menu is drawn outside the toolbar's clip box (fixed positioning):
-        # all six rows and the last one's bottom edge are inside the viewport.
+        # all seven rows and the last one's bottom edge are inside the viewport.
         box = page.evaluate(
             """() => {
               const menu = document.getElementById('more-menu').getBoundingClientRect();
@@ -130,7 +130,7 @@ with sync_playwright() as playwright:
         )
         assert box["lastBottom"] <= box["bottom"] + 1, box
         assert box["bottom"] <= box["vh"] and box["right"] <= box["vw"], box
-        cases.append("T4 菜单不被工具栏 overflow 裁切，六行都在视口内")
+        cases.append("T4 菜单不被工具栏 overflow 裁切，七行都在视口内")
 
         # T5 — Esc closes and returns focus to the trigger.
         page.keyboard.press("Escape")
@@ -201,6 +201,65 @@ with sync_playwright() as playwright:
         page.keyboard.press("Escape")
         page.wait_for_timeout(120)
         cases.append("T6c 方向键/Home/End 在菜单内移动焦点")
+
+        # T6e — 「样式」二级列表的键盘路径：ArrowRight 展开并落到当前项，方向键移动、
+        # Enter 选择；ArrowLeft 与 Esc 都只收子层、菜单保留，再按 Esc 才关整个菜单。
+        page.locator("#more-toggle").click()
+        page.wait_for_timeout(120)
+        for _ in range(4):
+            page.keyboard.press("ArrowDown")
+        assert page.evaluate("() => document.activeElement?.id") == "style-toggle"
+        page.keyboard.press("ArrowRight")
+        page.wait_for_timeout(80)
+        assert page.locator("#style-list").is_visible()
+        assert page.locator("#style-toggle").get_attribute("aria-expanded") == "true"
+        assert page.evaluate("() => document.activeElement?.dataset.style") == "default"
+        page.keyboard.press("ArrowDown")
+        assert page.evaluate("() => document.activeElement?.dataset.style") == "frost"
+        page.keyboard.press("ArrowDown")
+        assert page.evaluate("() => document.activeElement?.dataset.style") == "xuan"
+        page.keyboard.press("Enter")
+        page.wait_for_timeout(150)
+        assert page.locator("#more-menu").is_hidden()
+        assert page.locator("html").get_attribute("data-skin") == "xuan"
+        assert page.evaluate("() => localStorage.getItem('inkstone.style')") == "xuan"
+        assert page.evaluate("() => document.activeElement?.id") == "more-toggle"
+        assert page.evaluate("() => document.getElementById('style-toggle').textContent") == "样式：宣纸"
+        # 再次展开：Esc 在子层先收起子层（菜单保留、焦点回「样式」项）。
+        page.locator("#more-toggle").click()
+        page.wait_for_timeout(120)
+        for _ in range(4):
+            page.keyboard.press("ArrowDown")
+        page.keyboard.press("ArrowRight")
+        page.wait_for_timeout(80)
+        assert page.evaluate("() => document.activeElement?.dataset.style") == "xuan"
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(80)
+        assert page.locator("#style-list").is_hidden()
+        assert page.locator("#more-menu").is_visible()
+        assert page.locator("#style-toggle").get_attribute("aria-expanded") == "false"
+        assert page.evaluate("() => document.activeElement?.id") == "style-toggle"
+        # ArrowLeft 同样只收子层；再按 Esc 才关整个菜单并把焦点还给「⋯」。
+        page.keyboard.press("ArrowRight")
+        page.wait_for_timeout(80)
+        assert page.locator("#style-list").is_visible()
+        page.keyboard.press("ArrowLeft")
+        page.wait_for_timeout(80)
+        assert page.locator("#style-list").is_hidden()
+        assert page.locator("#more-menu").is_visible()
+        assert page.evaluate("() => document.activeElement?.id") == "style-toggle"
+        page.keyboard.press("Escape")
+        page.wait_for_timeout(80)
+        assert page.locator("#more-menu").is_hidden()
+        assert page.evaluate("() => document.activeElement?.id") == "more-toggle"
+        # 恢复默认样式，避免影响后续用例。
+        page.locator("#more-toggle").click()
+        page.wait_for_timeout(100)
+        page.locator("#style-toggle").click()
+        page.wait_for_timeout(80)
+        page.locator('#style-list [data-style="default"]').click()
+        page.wait_for_timeout(120)
+        cases.append("T6e 样式二级列表键盘路径：ArrowRight 展开、方向键+Enter 选择、Esc/ArrowLeft 先收子层")
 
         page.locator("#more-toggle").click()
         page.wait_for_timeout(120)

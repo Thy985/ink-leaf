@@ -2725,7 +2725,7 @@ window.addEventListener('beforeunload', (event) => {
 function syncThemeColor() {
   const meta = document.querySelector('meta[name="theme-color"]');
   const bg = getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
-  if (meta && /^#[0-9a-f]{3,6}$/i.test(bg)) meta.content = bg;
+  if (meta && /^#(?:[0-9a-f]{3}|[0-9a-f]{6})$/i.test(bg)) meta.content = bg;
 }
 function setTheme(dark) {
   document.documentElement.dataset.theme = dark ? 'dark' : 'light';
@@ -2738,7 +2738,8 @@ $('theme-toggle').onclick = () => setTheme(document.documentElement.dataset.them
 try { const theme = localStorage.getItem('inkstone.theme'); setTheme(theme ? theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches); } catch {}
 // 样式皮肤：默认 / 磨砂玻璃（全端）/ 宣纸 / 暮蓝 / 墨绿 / 极简高对比，桌面端另有液态玻璃。
 // 选择记在本地 inkstone.style；旧版本只存过 inkstone.liquidGlass（on/off），读不到新键时按它迁移。
-// 液态玻璃的折射由 liquid-glass.js 挂载/拆除，其余样式只写 <html data-skin>，配色与材质在 styles.css。
+// 此前桌面端默认就开着液态玻璃，所以没有旧键或旧键为 on 时保持 liquid-glass，只有显式 off 才回默认。
+// 液态玻璃的折射由 liquid-glass.js 挂载/拆除，其余样式只写 <html data-skin>，配色与材质在 skins.css。
 const STYLE_NAMES = {
   default: '默认', frost: '磨砂玻璃', 'liquid-glass': '液态玻璃',
   xuan: '宣纸', dusk: '暮蓝', forest: '墨绿', mono: '极简高对比',
@@ -2778,8 +2779,9 @@ try {
   savedStyle = localStorage.getItem('inkstone.style') || '';
   if (!savedStyle) savedStyle = localStorage.getItem('inkstone.liquidGlass') === 'off' ? 'default' : 'liquid-glass';
 } catch { savedStyle = 'liquid-glass'; }
-// 非桌面端没有液态玻璃：applyStyle 会退到默认样式，但不改写本地偏好，换到桌面端仍可按原选择启用。
-applyStyle(savedStyle);
+// 迁移结果一次性落盘：旧键只在升级后首次启动读一次，之后一律以 inkstone.style 为准，
+// 避免网页端（没有液态玻璃、applyStyle 会退到默认）每次加载都重放迁移。
+applyStyle(savedStyle, true);
 let outlinePinned = false;
 const sidebarEl = document.querySelector('.sidebar');
 const outlinePeek = $('outline-peek');
@@ -2904,10 +2906,16 @@ moreMenu.addEventListener('click', (event) => {
   if (!active || active === document.body || moreMenu.contains(active)) moreToggle.focus();
 });
 moreMenu.addEventListener('keydown', (event) => {
-  if (event.key === 'Escape') { event.preventDefault(); closeMore(true); return; }
+  const inStyleList = Boolean(document.activeElement?.closest('#style-list'));
+  if (event.key === 'Escape') {
+    event.preventDefault();
+    // 二级列表展开时 Esc 先收子层，再按一次才关整个「⋯」菜单。
+    if (inStyleList) closeStyleList(true);
+    else closeMore(true);
+    return;
+  }
   // Tab 会离开菜单：先收起，别留下一个「看不见但仍展开」的菜单挡住后续焦点。
   if (event.key === 'Tab') { closeMore(); return; }
-  const inStyleList = Boolean(document.activeElement?.closest('#style-list'));
   if (event.key === 'ArrowRight' && document.activeElement === styleToggle) { event.preventDefault(); styleToggle.click(); return; }
   if (event.key === 'ArrowLeft' && inStyleList) { event.preventDefault(); closeStyleList(true); return; }
   const items = moreMenuItems();
