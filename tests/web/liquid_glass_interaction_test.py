@@ -146,6 +146,43 @@ with sync_playwright() as playwright:
         page.wait_for_timeout(320)
         cases.append("P2-8 主题切换触发 View Transitions 交叉淡入，无硬切")
 
+        # P2/F7 — 不支持 startViewTransition 时走 120ms veil 兜底，中点上新主题。
+        page.evaluate(
+            """() => {
+              window.__lgVT = document.startViewTransition;
+              document.startViewTransition = undefined;
+            }"""
+        )
+        theme_before = page.evaluate("() => document.documentElement.dataset.theme")
+        page.evaluate("() => document.getElementById('theme-toggle').click()")
+        page.wait_for_timeout(40)
+        assert page.locator(".lg-theme-veil").count() == 1
+        veil_duration = page.evaluate(
+            "() => getComputedStyle(document.querySelector('.lg-theme-veil')).animationDuration")
+        assert veil_duration == "0.12s", veil_duration
+        page.wait_for_timeout(60)
+        assert page.evaluate("() => document.documentElement.dataset.theme") != theme_before
+        target_bg = page.evaluate(
+            """() => {
+              const probe = document.createElement('div');
+              probe.style.background = 'var(--bg)';
+              probe.style.display = 'none';
+              document.body.append(probe);
+              const bg = getComputedStyle(probe).backgroundColor;
+              probe.remove();
+              return bg;
+            }"""
+        )
+        veil_bg = page.evaluate(
+            "() => getComputedStyle(document.querySelector('.lg-theme-veil')).backgroundColor")
+        assert veil_bg == target_bg, (veil_bg, target_bg)
+        page.wait_for_timeout(140)
+        assert page.locator(".lg-theme-veil").count() == 0
+        page.evaluate("() => { document.startViewTransition = window.__lgVT; }")
+        page.evaluate("() => document.getElementById('theme-toggle').click()")
+        page.wait_for_timeout(300)
+        cases.append("P2/F7 无 View Transitions 时 120ms veil 兜底，中点切换主题")
+
         # P0-1 — 悬停没有不透明背景，换成半透明渐变。
         bold = page.locator('.toolbar button[data-command="bold"]')
         bold.hover()
@@ -169,6 +206,7 @@ with sync_playwright() as playwright:
         cases.append("P0-1 悬停为半透明渐变 + 内顶光，无实色 rgb() 背景")
 
         # P0-2 — 按下 80ms 收缩到 0.965 区间，释放回弹后回到悬停尺度。
+        # 峰值用真实采样：释放目标为悬停 1.015，规范允许相对目标 1.2% 的过冲。
         box = bold.bounding_box()
         page.mouse.move(box["x"] + box["width"] / 2, box["y"] + box["height"] / 2)
         page.mouse.down()
@@ -177,11 +215,45 @@ with sync_playwright() as playwright:
         assert bold.get_attribute("data-lg-press") == "1"
         assert pressed < 0.99, pressed
         page.mouse.up()
-        page.wait_for_timeout(320)
+        peak = 0.0
+        for _ in range(34):
+            sampled = scale_of(page, '.toolbar button[data-command="bold"]')
+            peak = max(peak, sampled)
+            page.wait_for_timeout(8)
+        page.wait_for_timeout(40)
         released = scale_of(page, '.toolbar button[data-command="bold"]')
-        assert 0.99 < released < 1.04, released
+        hover_scale = float(page.evaluate(
+            """() => getComputedStyle(document.querySelector('.toolbar button[data-command="bold"]'))
+              .getPropertyValue('--lg-hover-scale').trim()""") or "1.015")
+        peak_limit = hover_scale * 1.012
+        assert peak <= peak_limit + 0.0005, (peak, peak_limit)
+        assert peak > hover_scale, (peak, hover_scale)
+        assert abs(released - hover_scale) < 0.004, (released, hover_scale)
         assert bold.get_attribute("data-lg-press") is None
-        cases.append(f"P0-2 按下 scale≈{pressed:.3f}，释放回弹到 {released:.3f}，无二次弹跳")
+        cases.append(
+            f"P0-2 按下 scale≈{pressed:.3f}，释放峰值 {peak:.4f} ≤ {peak_limit:.4f}，"
+            f"回到悬停 {released:.3f}")
+
+        # P1/F6 — 侧栏高光离开时淡出约 220ms，期间不跑 rAF、不重建背景。
+        sidebar = page.locator(".sidebar")
+        sidebar_box = sidebar.bounding_box()
+        page.mouse.move(sidebar_box["x"] + sidebar_box["width"] / 2, sidebar_box["y"] + 80)
+        page.wait_for_timeout(80)
+        assert sidebar.evaluate("(el) => el.classList.contains('lg-pointer')")
+        fade_full = float(sidebar.evaluate(
+            "(el) => getComputedStyle(el).getPropertyValue('--lg-pointer-fade')") or "1")
+        assert abs(fade_full - 1.0) < 0.01, fade_full
+        paper_box = page.locator(".paper-scroll").bounding_box()
+        page.mouse.move(paper_box["x"] + paper_box["width"] / 2, paper_box["y"] + 120)
+        page.wait_for_timeout(45)
+        assert sidebar.evaluate("(el) => el.classList.contains('lg-pointer-out')")
+        fade_mid = float(sidebar.evaluate(
+            "(el) => getComputedStyle(el).getPropertyValue('--lg-pointer-fade')") or "0")
+        assert 0.01 < fade_mid < 0.99, fade_mid
+        page.wait_for_timeout(240)
+        assert sidebar.evaluate(
+            "(el) => !el.classList.contains('lg-pointer') && !el.classList.contains('lg-pointer-out')")
+        cases.append(f"P1/F6 侧栏高光离开时 220ms 淡出（45ms 时 alpha≈{fade_mid:.2f}）")
 
         # P0-4 — 选中态按钮按下也要有边缘增厚/按压阴影，不能只剩缩放。
         # 必须让 #source-toggle 真正进入选中态：手动 setAttribute 会被应用的 syncSource 覆盖，
@@ -479,6 +551,21 @@ with sync_playwright() as playwright:
         assert reduced.evaluate(
             "() => getComputedStyle(document.querySelector('.topbar'), '::before').backdropFilter") != "none"
         cases.append("G-4/P1-6 减少动态效果：环境光与指针高光关闭，玻璃材质仍可见")
+
+        # F7：减少动态效果下即使没有 startViewTransition，也不能出现 veil。
+        reduced.evaluate(
+            """() => {
+              window.__lgVT = document.startViewTransition;
+              document.startViewTransition = undefined;
+            }"""
+        )
+        theme_before = reduced.evaluate("() => document.documentElement.dataset.theme")
+        reduced.evaluate("() => document.getElementById('theme-toggle').click()")
+        reduced.wait_for_timeout(40)
+        assert reduced.locator(".lg-theme-veil").count() == 0
+        assert reduced.evaluate("() => document.documentElement.dataset.theme") != theme_before
+        reduced.evaluate("() => { document.startViewTransition = window.__lgVT; }")
+        cases.append("P2/F7 减少动态效果下无 veil，主题直接切换")
         assert not reduced_errors, reduced_errors
         RESULTS.write_text(
             json.dumps({"passed": len(cases), "cases": cases, "pageErrors": errors + reduced_errors},

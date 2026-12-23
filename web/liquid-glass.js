@@ -20,6 +20,7 @@ export const GLASS_SELECTOR = [
 const STRUCTURAL_SELECTOR = '.topbar, .toolbar, .sidebar, .ai-panel, .console-rail, .console-composer, footer';
 const PRESS_SELECTOR = 'button, .task-box';
 const HIGHLIGHT_IDLE = 120;      // 指针静止多久后停止 rAF
+const HIGHLIGHT_FADE = 220;      // 侧栏/会话栏高光离开时的 alpha 淡出
 const HIGHLIGHT_EDGE = 96;       // 距边多少 px 内开始增强
 const HIGHLIGHT_LARGE_W = 900;   // 超过这个尺寸降到 24fps
 const HIGHLIGHT_LARGE_H = 600;
@@ -299,8 +300,23 @@ function setupInteractions({ states, schedule }) {
   let fpsFrames = 0;
   let paused = false;
 
-  function clearActive() {
-    if (active) active.el.classList.remove('lg-pointer');
+  function clearActive(immediate = false) {
+    const el = active ? active.el : null;
+    if (el) {
+      if (!immediate && !reduced() && el.matches('.sidebar,.console-rail')) {
+        // 背景图不能补间，用已注册的 --lg-pointer-fade 做 220ms alpha 淡出；
+        // 只保留最后一帧位置，不再跑 rAF，也不重建背景/位移图。
+        el.classList.add('lg-pointer-out');
+        clearTimeout(el._lgFadeTimer);
+        el._lgFadeTimer = setTimeout(() => {
+          el.classList.remove('lg-pointer', 'lg-pointer-out');
+          delete el._lgFadeTimer;
+        }, HIGHLIGHT_FADE);
+      } else {
+        clearTimeout(el._lgFadeTimer);
+        el.classList.remove('lg-pointer', 'lg-pointer-out');
+      }
+    }
     active = null;
     if (raf) cancelAnimationFrame(raf);
     raf = 0;
@@ -367,6 +383,9 @@ function setupInteractions({ states, schedule }) {
 
   function enter(el, event) {
     clearActive();
+    clearTimeout(el._lgFadeTimer);
+    delete el._lgFadeTimer;
+    el.classList.remove('lg-pointer-out');
     const rect = el.getBoundingClientRect();
     const x = event.clientX - rect.left;
     const y = event.clientY - rect.top;
@@ -544,7 +563,7 @@ function setupInteractions({ states, schedule }) {
     document.removeEventListener('pointerdown', onResizeDown, true);
     document.removeEventListener('pointerup', onResizeUp, true);
     document.removeEventListener('pointercancel', onResizeUp, true);
-    clearActive();
+    clearActive(true);
     if (pressed) {
       pressed.removeAttribute('data-lg-press');
       pressed = null;
