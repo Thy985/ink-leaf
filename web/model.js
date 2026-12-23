@@ -311,7 +311,7 @@ export function parseTable(raw) {
   const aligns = alignCells.map((cell) => tableAlignOf(cell.text));
   const padRow = (cells, line, lineOffset) => {
     const out = cells.slice(0, columns);
-    while (out.length < columns) out.push({ text: '', start: lineOffset + line.length, end: lineOffset + line.length });
+    while (out.length < columns) out.push({ text: '', start: lineOffset + line.length, end: lineOffset + line.length, missing: true });
     return out;
   };
   const rows = [header];
@@ -393,14 +393,39 @@ export function codeParts(raw) {
 
 export function mathParts(raw) {
   const text = String(raw ?? '');
+  // 与 parseBlocks 的 mathOpen / isMathClose 同口径：开头允许 0–3 个缩进空格，单行闭定界符后
+  // 允许空白，多行开/闭定界符行允许尾随空白与（闭行）0–3 个缩进。prefix + body + suffix
+  // 必须逐字还原 raw，编辑只改 body，不能把定界符或空白并进 TeX 正文。
   const split = (open, close) => {
-    if (!text.startsWith(open) || text.length < open.length + close.length || !text.endsWith(close)) return null;
-    let prefix = open;
-    let start = open.length;
-    if (text[start] === '\n') { prefix += '\n'; start += 1; }
-    let end = text.length - close.length;
-    let suffix = close;
-    if (end > start && text[end - 1] === '\n') { suffix = `\n${close}`; end -= 1; }
+    const lead = /^ {0,3}/.exec(text)?.[0] || '';
+    const openAt = lead.length;
+    if (!text.startsWith(open, openAt) || text.length < openAt + open.length + close.length) return null;
+    const endTrim = text.replace(/[ \t]+$/, '').length;
+    if (endTrim < openAt + open.length + close.length || !text.startsWith(close, endTrim - close.length)) return null;
+    const openEnd = openAt + open.length;
+    let prefix = lead + open;
+    let start = openEnd;
+    const openingLine = /^[ \t]*\n/.exec(text.slice(openEnd));
+    if (openingLine) { prefix = text.slice(0, openEnd + openingLine[0].length); start = prefix.length; }
+    const closeStart = endTrim - close.length;
+    let end = closeStart;
+    let suffix = text.slice(closeStart);
+    const lineStart = text.lastIndexOf('\n', closeStart - 1) + 1;
+    const ownLine = /^[ \t]*$/.test(text.slice(lineStart, closeStart));
+    if (ownLine && lineStart >= start) {
+      if (lineStart === start) {
+        // 空正文：开头换行已归 prefix，闭行缩进必须留在 suffix，不能塞进 body。
+        end = start;
+        suffix = text.slice(start);
+      } else {
+        end = lineStart - 1;
+        suffix = text.slice(end);
+      }
+    } else if (end > start && text[end - 1] === '\n') {
+      suffix = `\n${suffix}`;
+      end -= 1;
+    }
+    if (end < start) return null;
     return { prefix, body: text.slice(start, end), suffix, start, end };
   };
   const dd = split('$$', '$$');

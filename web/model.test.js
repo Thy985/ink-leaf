@@ -631,6 +631,8 @@ test('parseTable pads short rows, truncates extra cells, and rejects non-tables'
   assert.deepEqual(table.rows[1].map((cell) => cell.text), ['only', '']);
   assert.equal(table.rows[1][1].start, short.length);
   assert.equal(table.rows[1][1].end, short.length);
+  assert.equal(table.rows[1][1].missing, true);
+  assert.equal(table.rows[1][0].missing, undefined);
 
   const long = '| a | b |\n| --- | --- |\n| 1 | 2 | 3 |';
   assert.deepEqual(parseTable(long).rows[1].map((cell) => cell.text), ['1', '2']);
@@ -869,6 +871,28 @@ test('mathParts splits $$ and \\[ delimiters and keeps body coordinates', () => 
   assert.equal(mathParts(empty).suffix, '\n$$');
   const legacy = '$$x^2';
   assert.equal(mathParts(legacy).body, '$$x^2');
+});
+
+test('mathParts accepts indentation and trailing whitespace like parseBlocks and preserves round-trip', () => {
+  const cases = [
+    ['$$x^2$$  ', '$$', 'x^2', '$$  '],
+    ['  $$x^2$$', '  $$', 'x^2', '$$'],
+    ['$$\nx\n$$  ', '$$\n', 'x', '\n$$  '],
+    ['  $$\nx\n$$', '  $$\n', 'x', '\n$$'],
+    ['$$\nx\n  $$  ', '$$\n', 'x', '\n  $$  '],
+    ['$$  \nx\n$$', '$$  \n', 'x', '\n$$'],
+    ['\\[\nx+1\n\\]  ', '\\[\n', 'x+1', '\n\\]  '],
+    ['  \\[\nx+1\n\\]', '  \\[\n', 'x+1', '\n\\]'],
+    ['\\[x+1\\]  ', '\\[', 'x+1', '\\]  '],
+  ];
+  for (const [raw, prefix, body, suffix] of cases) {
+    const parts = mathParts(raw);
+    assert.equal(parts.prefix, prefix, raw);
+    assert.equal(parts.body, body, raw);
+    assert.equal(parts.suffix, suffix, raw);
+    assert.equal(parts.prefix + parts.body + parts.suffix, raw, raw);
+    assert.equal(raw.slice(parts.start, parts.end), body, raw);
+  }
 });
 
 test('renderInline keeps escaped dollars literal instead of starting inline math', () => {

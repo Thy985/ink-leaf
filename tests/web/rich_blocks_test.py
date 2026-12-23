@@ -341,6 +341,58 @@ with sync_playwright() as p:
     assert md() == raw, repr(md())
     ok('水平线保持原子渲染块，无块内源码入口且按键不改写相邻内容')
 
+    # 9. 公式块带首尾空白/缩进时，定界符留在装饰层，编辑只改正文且 KaTeX 不退化。
+    math_variants = [
+        ('$$x^2$$  ', 'x^2', '$$x^2+a$$  '),
+        ('  $$x^2$$', 'x^2', '  $$x^2+a$$'),
+        ('$$\nx\n$$  ', 'x', '$$\nx+a\n$$  '),
+        ('  $$\nx\n$$', 'x', '  $$\nx+a\n$$'),
+        ('\\[\nx+1\n\\]  ', 'x+1', '\\[\nx+1+a\n\\]  '),
+        ('  \\[\nx+1\n\\]', 'x+1', '  \\[\nx+1+a\n\\]'),
+        ('$$\n$$', '', '$$\n+a\n$$'),
+        ('$$\n  $$', '', '$$\n+a\n  $$'),
+    ]
+    for raw, body, expected in math_variants:
+        load(raw)
+        blur()
+        assert page.locator('.block.math .math-preview .katex').count() == 1, repr(raw)
+        page.locator('.block.math .math-preview').click()
+        page.wait_for_timeout(100)
+        assert page.locator('.math-editor').is_visible()
+        assert page.locator('.math-editor').text_content() == body, (raw, page.locator('.math-editor').text_content())
+        page.keyboard.type('+a')
+        page.wait_for_timeout(160)
+        assert md() == expected, repr(md())
+        assert page.locator('.block.math .math-preview .katex').count() == 1, repr(raw)
+        assert page.locator('.block.math .math-preview .math-error').count() == 0, repr(raw)
+    ok('公式块首尾空白与缩进不进入 TeX 正文，编辑后定界符保持')
+
+    # 10. 文档末尾代码块/公式块在正文末尾按 ArrowDown 可离开并新建段落输入。
+    load('```js\nconst x = 1;\n```')
+    blur()
+    page.locator('.code-editor').click()
+    page.wait_for_timeout(90)
+    page.keyboard.press('End')
+    page.wait_for_timeout(50)
+    page.keyboard.press('ArrowDown')
+    page.wait_for_timeout(100)
+    page.keyboard.type('Z')
+    page.wait_for_timeout(120)
+    assert md() == '```js\nconst x = 1;\n```\n\nZ', repr(md())
+    assert page.locator('.code-editor').text_content() == 'const x = 1;', page.locator('.code-editor').text_content()
+
+    load('$$\nx+1\n$$')
+    blur()
+    page.locator('.block.math .math-preview').click()
+    page.wait_for_timeout(100)
+    page.keyboard.press('ArrowDown')
+    page.wait_for_timeout(100)
+    page.keyboard.type('Z')
+    page.wait_for_timeout(120)
+    assert md() == '$$\nx+1\n$$\n\nZ', repr(md())
+    assert page.locator('.math-editor').text_content() == 'x+1', page.locator('.math-editor').text_content()
+    ok('末块代码/公式按 ArrowDown 离开并新建段落')
+
     assert not errors, errors
     b.close()
 
