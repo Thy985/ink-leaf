@@ -484,6 +484,114 @@ with sync_playwright() as p:
     assert border['style'] != 'none' and border['width'] > 0, border
     ok('列表/任务/引用活动态保留可见块标记')
 
+    # 23. IME 提交后紧接可打印键/Backspace/Delete/方向键不再把表格管线写坏。
+    canonical = '| A | B |\n| --- | --- |\n| c | d |'
+    cdp = page.context.new_cdp_session(page)
+
+    def ime_commit(text='pin', out='拼'):
+        cdp.send('Input.imeSetComposition', {'text': text, 'selectionStart': len(text), 'selectionEnd': len(text)})
+        page.wait_for_timeout(70)
+        cdp.send('Input.insertText', {'text': out})
+        page.wait_for_timeout(160)
+
+    load(canonical); blur(); click_cell(1, 0)
+    ime_commit()
+    assert md() == '| A | B |\n| --- | --- |\n| c拼 | d |', repr(md())
+    page.keyboard.type('X'); page.wait_for_timeout(80)
+    assert md() == '| A | B |\n| --- | --- |\n| c拼X | d |', repr(md())
+    assert active_cell() == (1, 0)
+
+    load(canonical); blur(); click_cell(1, 0); ime_commit()
+    page.keyboard.press('Backspace'); page.wait_for_timeout(80)
+    assert md() == '| A | B |\n| --- | --- |\n| c | d |', repr(md())
+
+    load(canonical); blur(); click_cell(1, 0); ime_commit()
+    page.keyboard.press('Delete'); page.wait_for_timeout(80)
+    assert md() == '| A | B |\n| --- | --- |\n| c拼 | d |', repr(md())
+
+    load(canonical); blur(); click_cell(1, 0); ime_commit()
+    page.keyboard.press('ArrowLeft'); page.wait_for_timeout(50)
+    page.keyboard.type('X'); page.wait_for_timeout(80)
+    assert md() == '| A | B |\n| --- | --- |\n| cX拼 | d |', repr(md())
+
+    load('| A | B |\n| --- | --- |\n| c | d |'); blur(); click_cell(0, 1)
+    ime_commit(out='你')
+    assert md() == '| A | B你 |\n| --- | --- |\n| c | d |', repr(md())
+    page.keyboard.type('Q'); page.wait_for_timeout(80)
+    assert md() == '| A | B你Q |\n| --- | --- |\n| c | d |', repr(md())
+    cdp.detach()
+    ok('表格单元格 IME 提交后下一次输入/删除/方向键不破坏表格')
+
+    # 24. 非规范表 IME 提交后选区按新 raw 重映射，光标留在原格而不是跳到表头。
+    load('|a|b|\n|-|-|\n|c|d|'); blur(); click_cell(1, 0)
+    cdp = page.context.new_cdp_session(page)
+    cdp.send('Input.imeSetComposition', {'text': 'pin', 'selectionStart': 3, 'selectionEnd': 3}); page.wait_for_timeout(70)
+    cdp.send('Input.insertText', {'text': '拼'}); page.wait_for_timeout(180)
+    assert md() == '| a | b |\n| --- | --- |\n| c拼 | d |', repr(md())
+    assert active_cell() == (1, 0), active_cell()
+    page.keyboard.type('X'); page.wait_for_timeout(80)
+    assert md() == '| a | b |\n| --- | --- |\n| c拼X | d |', repr(md())
+    cdp.detach()
+    ok('非规范表 IME 规范化后光标仍留在原单元格')
+
+    # 25. 非规范表存在编辑格时，表后段落的非塌陷选区偏移必须按模型 raw.length 计算。
+    for raw_table in [
+        '|a|b|\n|---|---|\n|c|d|',
+        'a | b\n--- | ---\nc | d',
+        '| a | b |\n|:--|--:|\n| c | d |  ',
+        '  | a | b |\n  | --- | --- |\n  | c | d |',
+    ]:
+        load(raw_table + '\n\nhello world'); blur()
+        click_cell(1, 0)
+        page.evaluate('''() => {
+          const p = document.querySelector('#editor .paragraph .block-content');
+          const walker = document.createTreeWalker(p, NodeFilter.SHOW_TEXT);
+          let tn = null;
+          while ((tn = walker.nextNode())) { if (tn.data.includes('world')) break; }
+          const at = tn.data.indexOf('world');
+          const r = document.createRange();
+          r.setStart(tn, at); r.setEnd(tn, at + 5);
+          const s = getSelection(); s.removeAllRanges(); s.addRange(r);
+        }''')
+        page.wait_for_timeout(80)
+        page.keyboard.type('X'); page.wait_for_timeout(100)
+        assert md() == raw_table + '\n\nhello X', repr(md())
+        assert page.locator('.table-wysiwyg').count() == 1
+    ok('非规范表的编辑格不污染后续块的选区偏移')
+
+    # 26. 短行缺多个格时，点击靠后的补格进入对应列，首次输入补出合法管道槽位。
+    short = '| A | B | C |\n| --- | --- | --- |\n| a |'
+    load(short); blur()
+    click_cell(1, 2)
+    assert active_cell() == (1, 2), active_cell()
+    page.keyboard.type('X'); page.wait_for_timeout(100)
+    assert md() == '| A | B | C |\n| --- | --- | --- |\n| a |  | X |', repr(md())
+    assert active_cell() == (1, 2), active_cell()
+    assert [page.locator('.table-wysiwyg td').nth(i).inner_text() for i in range(3)] == ['a', '', 'X']
+    page.keyboard.type('Y'); page.wait_for_timeout(80)
+    assert md() == '| A | B | C |\n| --- | --- | --- |\n| a |  | XY |', repr(md())
+
+    load(short); blur(); click_cell(1, 1)
+    page.keyboard.type('X'); page.wait_for_timeout(100)
+    assert md() == '| A | B | C |\n| --- | --- | --- |\n| a | X |  |', repr(md())
+    assert active_cell() == (1, 1), active_cell()
+    ok('短行缺多格时点击补格落在对应列并补全管道')
+
+    # 27. 活动单元格内点击行内原子左右半区分别落在原子前/后，不再一律吸回原子前。
+    atom_raw = '| A | B |\n| --- | --- |\n| 前 $x^2$ 后 | y |'
+    load(atom_raw); blur(); click_cell(1, 0)
+    atom = page.locator('.cell-editor .inline-atom[data-mark="math"]')
+    box = atom.bounding_box()
+    page.mouse.click(box['x'] + box['width'] * 0.85, box['y'] + box['height'] / 2); page.wait_for_timeout(80)
+    page.keyboard.type('Z'); page.wait_for_timeout(100)
+    assert md() == '| A | B |\n| --- | --- |\n| 前 $x^2$Z 后 | y |', repr(md())
+    atom = page.locator('.cell-editor .inline-atom[data-mark="math"]')
+    box = atom.bounding_box()
+    page.mouse.click(box['x'] + box['width'] * 0.15, box['y'] + box['height'] / 2); page.wait_for_timeout(80)
+    page.keyboard.type('Y'); page.wait_for_timeout(100)
+    assert md() == '| A | B |\n| --- | --- |\n| 前 Y$x^2$Z 后 | y |', repr(md())
+    ok('活动单元格内行内原子按左右半区落点输入')
+
     assert not errors, errors
     b.close()
 
