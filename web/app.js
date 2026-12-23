@@ -3684,10 +3684,56 @@ document.addEventListener('submit', (event) => {
 
 // 主题/皮肤交叉淡入：只走 View Transitions，不自定义位移、不缩放整页。
 // 首屏 applyStyle 早于 ink-app-ready，直接切换，避免启动时闪一次全页快照。
-function runViewTransition(update, duration) {
-  if (!document.startViewTransition || !document.body.classList.contains('ink-app-ready')
-    || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+function prefersReducedTransparency() {
+  return matchMedia('(prefers-reduced-transparency: reduce)').matches;
+}
+
+// 不支持 View Transitions 时的一次性遮罩：120ms 内 opacity 0→.32→0，
+// 属性在新旧中点切换；遮罩颜色在中点更新为目标皮肤的 --bg。
+function runThemeVeil(update) {
+  const veil = document.createElement('div');
+  veil.className = 'lg-theme-veil';
+  veil.setAttribute('aria-hidden', 'true');
+  const readBg = () => getComputedStyle(document.documentElement).getPropertyValue('--bg').trim();
+  veil.style.setProperty('--lg-veil-bg', readBg() || 'transparent');
+  document.body.append(veil);
+  let updated = false;
+  let finished = false;
+  const apply = () => {
+    if (updated) return;
+    updated = true;
     update();
+    const bg = readBg();
+    if (bg) veil.style.setProperty('--lg-veil-bg', bg);
+  };
+  const finish = () => {
+    if (finished) return;
+    finished = true;
+    apply();
+    veil.remove();
+  };
+  const mid = setTimeout(apply, 60);
+  veil.addEventListener('animationend', () => {
+    clearTimeout(mid);
+    finish();
+  }, { once: true });
+  // animationend 在后台标签页可能不派发；180ms 后兜底收尾。
+  setTimeout(() => {
+    clearTimeout(mid);
+    finish();
+  }, 180);
+}
+
+function runViewTransition(update, duration) {
+  const ready = document.body.classList.contains('ink-app-ready');
+  if (!ready || matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    update();
+    return;
+  }
+  if (!document.startViewTransition) {
+    // 减少透明度下不再叠半透明遮罩，直接切换。
+    if (prefersReducedTransparency()) update();
+    else runThemeVeil(update);
     return;
   }
   document.documentElement.style.setProperty('--lg-vt-dur', duration);

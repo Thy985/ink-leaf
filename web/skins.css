@@ -267,20 +267,42 @@ html[data-skin="liquid-glass"] dialog::backdrop{background:rgba(36,48,38,.26);ba
 html[data-skin="liquid-glass"][data-theme="dark"] dialog::backdrop{background:rgba(4,8,5,.46)}
 html[data-skin="liquid-glass"] .ai-history-drawer{box-shadow:none}
 
+/* P2/F7：不支持 View Transitions 时的一次性主题遮罩。全屏、只动 opacity，
+   不缩放结构面；属性由 app.js 在 60ms 中点切换。 */
+.lg-theme-veil{
+  position:fixed;inset:0;z-index:9999;pointer-events:none;
+  background:var(--lg-veil-bg,var(--bg));
+  opacity:0;animation:lg-theme-veil 120ms cubic-bezier(.4,0,.2,1) both;
+}
+@keyframes lg-theme-veil{
+  0%,100%{opacity:0}
+  50%{opacity:.32}
+}
+@media(prefers-reduced-motion:reduce){
+  .lg-theme-veil{animation:none;display:none}
+}
+@media(prefers-reduced-transparency:reduce){
+  .lg-theme-veil{display:none}
+}
+
 /* ===== 液态玻璃交互层（P0–P3，2026-12-22） =====
    三条硬约束：结构玻璃面不缩放；折射图不参与动画；动效只走 transform / opacity。
    指针高光只写 CSS 自定义属性（不重建位移图），控件形变只发生在按钮与勾选框上。 */
 
 /* P1：两层同源径向光——主光跟指针，尾迹慢半拍、偏冷，模拟光穿过有厚度的玻璃。
    --lg-edge 由 JS 在靠近边缘时放大到 1.25；结构面之外不计算。 */
+/* P1/F6：侧栏/会话栏的高光叠在自身背景上，background-image 不能补间；
+   用一个可插值的数字乘数只调 alpha，做出 220ms 淡出。离开后不再跑 rAF。 */
+@property --lg-pointer-fade{syntax:"<number>";inherits:false;initial-value:1}
 html[data-skin="liquid-glass"]{
+  --lg-pointer-fade:1;
   --lg-pointer-live:
     radial-gradient(240px circle at var(--lg-mx,50%) var(--lg-my,50%),
-      rgb(var(--lg-pointer-main-rgb) / calc(var(--lg-pointer-main-a) * var(--lg-edge,1))),
-      rgb(var(--lg-pointer-main-rgb) / calc(var(--lg-pointer-soft-a) * var(--lg-edge,1))) 42%,
+      rgb(var(--lg-pointer-main-rgb) / calc(var(--lg-pointer-main-a) * var(--lg-edge,1) * var(--lg-pointer-fade,1))),
+      rgb(var(--lg-pointer-main-rgb) / calc(var(--lg-pointer-soft-a) * var(--lg-edge,1) * var(--lg-pointer-fade,1))) 42%,
       transparent 72%),
     radial-gradient(340px circle at var(--lg-tx,50%) var(--lg-ty,50%),
-      rgb(var(--lg-pointer-trail-rgb) / calc(var(--lg-pointer-trail-a) * var(--lg-pointer-trail-scale,1))),
+      rgb(var(--lg-pointer-trail-rgb) / calc(var(--lg-pointer-trail-a) * var(--lg-pointer-trail-scale,1) * var(--lg-pointer-fade,1))),
       transparent 72%);
 }
 html[data-skin="liquid-glass"] :is(.topbar,.toolbar,.ai-panel,.console-composer,footer)::after{
@@ -292,9 +314,14 @@ html[data-skin="liquid-glass"] :is(.topbar,.toolbar,.ai-panel,.console-composer,
   opacity:1;transition-duration:140ms;
 }
 /* 侧栏与会话栏自己滚动：绝对定位的覆盖层会跟着内容滚走，所以高光直接叠进元素背景。
-   状态替换是瞬时的（background-image 禁止过渡），跟随本身仍逐帧只改变量。 */
+   跟随本身仍逐帧只改变量；离开时用 --lg-pointer-fade 做 220ms alpha 淡出，
+   不重建背景图、不跑 rAF。 */
 html[data-skin="liquid-glass"] :is(.sidebar,.console-rail).lg-pointer{
   background-image:var(--lg-pointer-live),var(--lg-tint);
+}
+html[data-skin="liquid-glass"] :is(.sidebar,.console-rail).lg-pointer-out{
+  transition:--lg-pointer-fade 220ms var(--lg-ease-standard);
+  --lg-pointer-fade:0;
 }
 html[data-skin="liquid-glass"][data-lg-slow="true"]{--lg-pointer-trail-scale:0}
 
