@@ -7,7 +7,7 @@
 // 语料快照契约见 tests/corpus/README.md；探针与装置不进 web/，见设计 4.1。
 import fs from 'node:fs';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { createRequire } from 'node:module';
 import {
   ROOT, GATE_DIR, ANDROID_DIR, DEBUG_GATE_ASSETS, DEFAULT_CORPUS, DEFAULT_OUT,
@@ -136,46 +136,86 @@ async function runAndroid(entries, opts, outFile, logFile) {
   if (!fs.existsSync(apk)) throw new Error(`APK 未产出：${apk}`);
   adb(['install', '-r', apk], opts.device);
 
-  // 强制停止后带 extra 冷启动；探针只在「调试构建 + intent extra」双条件下进入。
+  // 采集用「流式读 logcat」而不是反复 `logcat -d` 全量 dump：
+  // 设备 main 缓冲区默认只有 256 KiB，探针 200 行 JSON（外加 Chromium 的 CONSOLE 重复转发行）
+  // 加系统噪声会把缓冲区写满，最早的一批行被挤掉——实测曾丢掉 001–023 共 23 条，而 DONE 仍报 200，
+  // 门禁于是报「结果数 177 与语料 200 不一致」。流式按到达顺序消费，不依赖缓冲区容量；
+  // 缓冲区调大只作兜底（部分机型不允许调整，失败不影响门禁）。
+  try { adb(['logcat', '-G', '16M'], opts.device); } catch { /* 忽略：流式采集不依赖缓冲区大小 */ }
+
   adb(['shell', 'am', 'force-stop', 'com.inkleaf.android'], opts.device);
   adb(['logcat', '-c'], opts.device);
+
+  const rows = [];
+  const seen = new Set();
+  const matchedLines = [];
+  let doneCount = null;
+  let truncated = 0;
+
+  const child = spawn(ADB, ['-s', opts.device, 'logcat', '-v', 'brief'], { stdio: ['ignore', 'pipe', 'pipe'] });
+  let stderr = '';
+  let exited = false;
+  child.stderr.on('data', (chunk) => { stderr += String(chunk); });
+  child.on('exit', () => { exited = true; });
+
+  // 消息体形如 `INKLEAF-PROBE {...} | line 42 | <url>`；JSON 取首个 { 到末个 }。
+  const handleLine = (line) => {
+    if (!line.includes('INKLEAF-PROBE')) return;
+    if (line.includes('CONSOLE(')) return; // chromium 重复转发行，避免与自研 tag 行重复计数
+    matchedLines.push(line);
+    const start = line.indexOf('{');
+    const end = line.lastIndexOf('}');
+    if (start >= 0 && end > start) {
+      try {
+        const row = JSON.parse(line.slice(start, end + 1));
+        if (row && row.id && !seen.has(row.id)) { seen.add(row.id); rows.push(row); }
+      } catch { truncated += 1; } // 被截断或非合法 JSON：计数并如实报告，不静默丢弃
+      return;
+    }
+    if (line.includes('DONE ')) {
+      const m = /DONE\s+(\d+)/.exec(line);
+      if (m) doneCount = Number(m[1]);
+    }
+  };
+
+  let buffer = '';
+  child.stdout.setEncoding('utf8');
+  child.stdout.on('data', (chunk) => {
+    buffer += chunk;
+    let idx = buffer.indexOf('\n');
+    while (idx >= 0) {
+      handleLine(buffer.slice(0, idx).replace(/\r$/, ''));
+      buffer = buffer.slice(idx + 1);
+      idx = buffer.indexOf('\n');
+    }
+  });
+
+  // 带 extra 冷启动；探针只在「调试构建 + intent extra」双条件下进入。
   adb(['shell', 'am', 'start', '-n', 'com.inkleaf.android/.MainActivity',
     '--ez', 'inkleaf_probe', 'true'], opts.device);
 
-  const rows = [];
-  let doneCount = null;
-  const matchedLines = [];
   const deadline = Date.now() + opts.androidTimeout * 1000;
+  let doneAt = null;
   while (Date.now() < deadline) {
-    await sleep(800);
-    let out = '';
-    try { out = adb(['logcat', '-d'], opts.device); } catch { continue; }
-    for (const line of out.split(/\r?\n/)) {
-      if (!line.includes('INKLEAF-PROBE')) continue;
-      if (line.includes('CONSOLE(')) continue; // chromium 重复转发行，避免与自研 tag 行重复计数
-      matchedLines.push(line);
-      // 消息体形如 `INKLEAF-PROBE {...} | line 42 | <url>`；JSON 取首个 { 到末个 }。
-      const start = line.indexOf('{');
-      if (start >= 0) {
-        const end = line.lastIndexOf('}');
-        if (end > start) {
-          try {
-            const row = JSON.parse(line.slice(start, end + 1));
-            if (!rows.some((r) => r.id === row.id)) rows.push(row);
-          } catch { /* 半行日志忽略，下一轮重采 */ }
-        }
-      } else if (line.includes('DONE ')) {
-        const m = /DONE\s+(\d+)/.exec(line);
-        if (m) doneCount = Number(m[1]);
-      }
+    await sleep(300);
+    if (exited) break;
+    if (doneCount !== null) {
+      if (doneAt === null) doneAt = Date.now();
+      if (rows.length >= entries.length) break;
+      if (Date.now() - doneAt > 3000) break; // DONE 之后留 3 秒宽限，仍缺行就如实失败
     }
-    if (doneCount !== null && rows.length >= entries.length) break;
   }
+  if (buffer.trim()) handleLine(buffer.trim());
+  try { child.kill(); } catch { /* 已退出 */ }
 
   fs.writeFileSync(logFile, matchedLines.join('\n') + '\n', 'utf8');
-  if (doneCount === null) throw new Error(`Android 探针未在 ${opts.androidTimeout}s 内输出 DONE（采集到 ${rows.length} 行）`);
+  if (doneCount === null) {
+    const tail = stderr.trim() ? `，logcat stderr：${stderr.trim().slice(0, 200)}` : '';
+    throw new Error(`Android 探针未在 ${opts.androidTimeout}s 内输出 DONE（采集到 ${rows.length} 行${tail}）`);
+  }
   if (rows.length !== entries.length) {
-    throw new Error(`Android 端结果数 ${rows.length} 与语料 ${entries.length} 不一致（logcat DONE=${doneCount}）`);
+    const cut = truncated ? `，另有 ${truncated} 行被截断或非合法 JSON` : '';
+    throw new Error(`Android 端结果数 ${rows.length} 与语料 ${entries.length} 不一致（logcat DONE=${doneCount}${cut}）`);
   }
   fs.writeFileSync(outFile, JSON.stringify({ version: 1, host: 'android', device: opts.device, results: rows }, null, 2), 'utf8');
   return rows;
