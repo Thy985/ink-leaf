@@ -1,7 +1,7 @@
 # 三端块结构一致性：Web / Electron / Android 真机，200 份语料
 
 - 命令：`node scripts/gate-consistency.mjs`
-- 时间：2026-12-24 20:17:16 +08:00
+- 时间：2026-12-24 21:22:54 +08:00
 - 退出码：0
 - 结论：三端各 200 条，digest / blocks / types 全部相同
 
@@ -55,48 +55,9 @@ BUILD SUCCESSFUL in 2s
 [consistency] 语料 200 份；各端条数：{"web":200,"electron":200,"android":200}
 [consistency] 跨端一致：digest / blocks / types 全部相同。
 
---- 门禁报告（test-results/v017/consistency/report.json） ---
+--- 真机证据（原始产物在 test-results/v017/consistency/，按 docs/superpowers/evidence/README.md 第 2 节归档） ---
 
-{
-  "total": 200,
-  "counts": {
-    "web": 200,
-    "electron": 200,
-    "android": 200
-  },
-  "mismatches": [],
-  "nodeMismatches": [],
-  "artifacts": {
-    "web": "D:\\Projects\\Active\\ink-leaf\\.worktrees\\feat-v017-foundation\\test-results\\v017\\consistency\\web.json",
-    "electron": "D:\\Projects\\Active\\ink-leaf\\.worktrees\\feat-v017-foundation\\test-results\\v017\\consistency\\electron.json",
-    "android": "D:\\Projects\\Active\\ink-leaf\\.worktrees\\feat-v017-foundation\\test-results\\v017\\consistency\\android.json",
-    "androidLog": "D:\\Projects\\Active\\ink-leaf\\.worktrees\\feat-v017-foundation\\test-results\\v017\\consistency\\android.log.txt"
-  },
-  "corpus": "D:\\Projects\\Active\\ink-leaf\\.worktrees\\feat-v017-foundation\\tests\\corpus\\corpus.json"
-}
-
---- 真机 logcat 摘录（tag INKLEAF-PROBE，首 2 行 / 末 2 行） ---
-
-12-24 20:17:12.646 16595 16595 I INKLEAF-PROBE: INKLEAF-PROBE {"id":"001-markdown-it","digest":"08bbb54301a75dc86f62cad98356d7ce5c6c8e382577976929496d8fce424c57","blocks":166,"types":{"blank":67,"code":10,"heading":14,"list":41,"paragraph":22,"quote":12}} | line 42 | https://appassets.androidplatform.net/assets/gate/probe.js
-12-24 20:17:12.652 16595 16595 I INKLEAF-PROBE: INKLEAF-PROBE {"id":"002-linkify-it","digest":"f59c4588991807b2b839a8b6b19e31d48a44b4c29e448dc5766874165af45e0d","blocks":122,"types":{"blank":57,"code":3,"heading":16,"list":24,"paragraph":20,"quote":2}} | line 42 | https://appassets.androidplatform.net/assets/gate/probe.js
-…
-12-24 20:17:12.976 16595 16595 I INKLEAF-PROBE: INKLEAF-PROBE {"id":"200-crlf-100","digest":"6db6dae9c0407816e5be4a60fe35468e37bddcd51241e7d25560592754035197","blocks":18,"types":{"blank":8,"code":1,"footnoteDef":1,"heading":2,"hr":2,"html":1,"linkDef":1,"paragraph":1,"quote":1}} | line 42 | https://appassets.androidplatform.net/assets/gate/probe.js
-12-24 20:17:12.977 16595 16595 I INKLEAF-PROBE: INKLEAF-PROBE DONE 200 | line 47 | https://appassets.androidplatform.net/assets/gate/probe.js
-
-android.json 记录设备：USFBB23621200619
-android.json 条数：200
-
---- 修正后复跑（含真机） ---
-
-- 时间：2026-12-24 20:47:31 +08:00
-- 命令：`node scripts/gate-consistency.mjs`
-- 退出码：0
-- 设备：USFBB23621200619；android.json 条数：200；logcat INKLEAF-PROBE 行数：201
-
-输出尾部：
-
-```
-32 actionable tasks: 32 up-to-date
-[consistency] 语料 200 份；各端条数：{"web":200,"electron":200,"android":200}
-[consistency] 跨端一致：digest / blocks / types 全部相同。
-```
+- 设备序列号：USFBB23621200619
+- android.json 结果条数：200
+- android.log.txt 自研 tag 行数：201（其中 DONE 行 1；流式采集，每行只记一次）
+- report.json：total=200 web=200 electron=200 android=200 mismatches=0 nodeMismatches=0

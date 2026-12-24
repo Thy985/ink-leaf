@@ -1,7 +1,7 @@
 # schema 发布门禁（渲染层 localStorage）：导出 → 全新 profile 写回 → 逐键比对
 
 - 命令：`node scripts/gate-schema-localstorage.mjs`
-- 时间：2026-12-24 20:17:04 +08:00
+- 时间：2026-12-24 21:22:42 +08:00
 - 退出码：0
 - 结论：渲染层持久化键往返一致，恢复后应用可正常读回
 

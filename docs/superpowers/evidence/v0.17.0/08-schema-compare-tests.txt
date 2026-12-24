@@ -1,0 +1,91 @@
+# schema 门禁比较逻辑单测（裁定②③）
+
+- 命令：`node --test tests/gate-schema-compare.test.cjs`
+- 时间：2026-12-24 21:24:13 +08:00
+- 退出码：0
+- 结论：时间戳两类口径与 DTO 白名单的通过/失败路径全部覆盖
+
+--- 输出 ---
+
+TAP version 13
+# Subtest: 可刷新字段：相等 / 向后刷新均通过
+ok 1 - 可刷新字段：相等 / 向后刷新均通过
+  ---
+  duration_ms: 3.0348
+  type: 'test'
+  ...
+# Subtest: 可刷新字段：倒退即失败
+ok 2 - 可刷新字段：倒退即失败
+  ---
+  duration_ms: 0.4624
+  type: 'test'
+  ...
+# Subtest: 可刷新字段：刷新值早于导出时刻即失败
+ok 3 - 可刷新字段：刷新值早于导出时刻即失败
+  ---
+  duration_ms: 0.3589
+  type: 'test'
+  ...
+# Subtest: 可刷新字段：非 ISO 即失败
+ok 4 - 可刷新字段：非 ISO 即失败
+  ---
+  duration_ms: 0.4874
+  type: 'test'
+  ...
+# Subtest: 可刷新字段：缺失即失败
+ok 5 - 可刷新字段：缺失即失败
+  ---
+  duration_ms: 1.924
+  type: 'test'
+  ...
+# Subtest: 不可刷新字段：相等（含 null 与 null）通过
+ok 6 - 不可刷新字段：相等（含 null 与 null）通过
+  ---
+  duration_ms: 0.5492
+  type: 'test'
+  ...
+# Subtest: 不可刷新字段：任何差异（含 null vs 字符串）失败
+ok 7 - 不可刷新字段：任何差异（含 null vs 字符串）失败
+  ---
+  duration_ms: 0.457
+  type: 'test'
+  ...
+# Subtest: diffJson：落盘往返一致通过；时间戳之外的差异失败
+ok 8 - diffJson：落盘往返一致通过；时间戳之外的差异失败
+  ---
+  duration_ms: 2.335
+  type: 'test'
+  ...
+# Subtest: DTO 白名单：允许省略的字段缺失通过
+ok 9 - DTO 白名单：允许省略的字段缺失通过
+  ---
+  duration_ms: 1.5558
+  type: 'test'
+  ...
+# Subtest: DTO 白名单：非白名单字段缺失即失败
+ok 10 - DTO 白名单：非白名单字段缺失即失败
+  ---
+  duration_ms: 1.4014
+  type: 'test'
+  ...
+# Subtest: DTO 白名单：已出现字段值不一致即失败
+ok 11 - DTO 白名单：已出现字段值不一致即失败
+  ---
+  duration_ms: 0.6121
+  type: 'test'
+  ...
+# Subtest: 白名单条目都带理由
+ok 12 - 白名单条目都带理由
+  ---
+  duration_ms: 0.2305
+  type: 'test'
+  ...
+1..12
+# tests 12
+# suites 0
+# pass 12
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 226.1228

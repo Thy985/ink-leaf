@@ -1,43 +1,51 @@
 # 机器门：npm run check + npm test
 
 - 命令：`npm run check; npm test`
-- 时间：2026-12-24 20:18:27 +08:00
+- 时间：2026-12-24 21:24:12 +08:00
 - 退出码：0
 - 结论：语法检查与单元测试全绿
 
 --- 输出 ---
 
+（输出已裁剪：只保留最后 40 行，共 2872 行）
 
-> inkstone-desktop@0.16.0 check
-> node --check desktop/main.cjs && node --check desktop/files.cjs && node --check desktop/folders.cjs && node --check desktop/preload.cjs && node --check desktop/update.cjs && node --check desktop/ai.cjs && node --check web/app.js && node --check web/liquid-glass.js && node --check web/model.js && node --check web/version.js && node --check tests/web-typing.cjs && node --check web/renderer.js && node --check web/ai.js && node --check web/search.js && node --check scripts/build-web.mjs && node --check scripts/build-site.mjs && node --check web/mobile.js && node --check web/agent-panel-state.js && node --check web/proposals.js && node --check web/inline-suggestion.js && node --check scripts/sync-android.mjs && node --check desktop/ai/provider.mjs && node --check desktop/ai/schema.mjs && node --check desktop/ai/tools.mjs && node --check desktop/ai/harness.mjs && node --check desktop/ai/workspace.mjs && node --check desktop/ai/task-runtime.cjs && node --check desktop/ai/task-store.cjs && node --check desktop/ai/changeset-store.cjs && node --check web/editor-extras.js && node --check web/ai-scope.js && node --check web/drafts.js && node --check desktop/ai/scope.cjs && node --check desktop/docx-export.cjs && node --check desktop/docx-import.cjs && node --check desktop/docx-formula-raster.cjs && node --check desktop/pdf-export.cjs && node --check desktop/pdf-outline.cjs && node --check desktop/pdf-preview.cjs && node --check desktop/pdf-viewer-preload.cjs && node --check web/pdf-viewer.js && node --check desktop/image-preview.cjs && node --check desktop/image-viewer-preload.cjs && node --check web/image-viewer.js && node --check web/image-viewer-page.js && node --check desktop/docx-editor.cjs && node --check desktop/docx-editor-preload.cjs && node --check scripts/build-docx-editor.mjs && node --check docx-editor/vite.config.mjs && node --check tests/docx-editor-bridge.test.cjs && node --check tests/docx-editor-e2e.cjs && node --check tests/docx-editor-corpus.test.cjs && node --check tests/docx-corpus-fixtures.cjs && node --check tests/docx-editor-corpus-e2e.cjs && node --check scripts/build-corpus.mjs && node --check scripts/gate-consistency.mjs && node --check tests/gate/consistency/lib.mjs && node --check tests/gate/consistency/electron-main.cjs && node --check tests/gate/consistency/probe.js && node --check scripts/gate-inplace-diff.mjs && node --check tests/gate/inplace-diff/harness.mjs && node --check tests/gate/inplace-diff/cases.mjs && node --check scripts/gate-schema.mjs && node --check scripts/gate-schema-localstorage.mjs && node --check scripts/gate-fork-common.mjs && node --check scripts/gate-fork-converters.mjs && node --check scripts/gate-fork-platform.mjs && node --check scripts/gate-fork-schema.mjs
-
-
-> inkstone-desktop@0.16.0 test
-
-…（中间 2769 行已省略：node --check 与逐条用例输出）…
-
+  ...
+# Subtest: mathParts accepts indentation and trailing whitespace like parseBlocks and preserves round-trip
+ok 463 - mathParts accepts indentation and trailing whitespace like parseBlocks and preserves round-trip
   ---
-  duration_ms: 0.7803
+  duration_ms: 0.4406
+  type: 'test'
+  ...
+# Subtest: renderInline keeps escaped dollars literal instead of starting inline math
+ok 464 - renderInline keeps escaped dollars literal instead of starting inline math
+  ---
+  duration_ms: 0.3271
+  type: 'test'
+  ...
+# Subtest: renderInline hides HTML comments as syntax markers in ordinary blocks
+ok 465 - renderInline hides HTML comments as syntax markers in ordinary blocks
+  ---
+  duration_ms: 0.9267
   type: 'test'
   ...
 # Subtest: renderInline supports CommonMark angle-bracket URL and email autolinks
-ok 454 - renderInline supports CommonMark angle-bracket URL and email autolinks
+ok 466 - renderInline supports CommonMark angle-bracket URL and email autolinks
   ---
-  duration_ms: 0.6357
+  duration_ms: 0.9155
   type: 'test'
   ...
 # Subtest: renderInline leaves unsafe angle-bracket URLs literal
-ok 455 - renderInline leaves unsafe angle-bracket URLs literal
+ok 467 - renderInline leaves unsafe angle-bracket URLs literal
   ---
-  duration_ms: 0.5953
+  duration_ms: 0.6484
   type: 'test'
   ...
-1..455
-# tests 463
+1..467
+# tests 475
 # suites 0
-# pass 463
+# pass 475
 # fail 0
 # cancelled 0
 # skipped 0
 # todo 0
-# duration_ms 26258.7455
+# duration_ms 30646.6905
