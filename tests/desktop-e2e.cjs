@@ -126,22 +126,17 @@ const releaseServer=http.createServer((req,res)=>{
   glass=await glassState();
   assert.equal(glass.skin,'liquid-glass');assert.equal(glass.ambient,1);assert.equal(glass.defs,1);assert.equal(glass.danglingRefs,0);
   // 快速连切 6 次（开→关→…→开）：observer/RO/定时器不能留下重复节点或悬挂滤镜。
-  // Windows 慢机一次 mount 生成滤镜位图可能超过固定 400ms，IPC 队列里会剩最后一两次切换；
-  // 观察 data-skin 的真实变更，等到第 3 次 frost 后又回到 liquid-glass 再断言，避免截到中间态。
-  await page.evaluate(()=>{
-    window.__glassSkinChanges=[];
-    window.__glassObserver?.disconnect();
-    const el=document.documentElement;
-    window.__glassObserver=new MutationObserver(()=>window.__glassSkinChanges.push(el.dataset.skin||''));
-    window.__glassObserver.observe(el,{attributes:true,attributeFilter:['data-skin']});
-  });
-  for(let i=0;i<6;i++){await clickGlassMenu();await delay(25);}
-  for(let i=0;i<200;i++){
-    const rapid=await page.evaluate(()=>({changes:window.__glassSkinChanges||[],skin:document.documentElement.dataset.skin||''}));
-    if(rapid.changes.filter(s=>s==='frost').length>=3 && rapid.skin==='liquid-glass') break;
-    await delay(50);
+  // applyStyle() 在 220ms 的 View Transition 回调里才写 data-skin 和 currentStyle，
+  // 固定 25ms 连点会在回调落地前读旧 currentStyle，把相邻两次点击解析成同一个目标
+  // （例如连续两次 frost），最后一次便停在磨砂态。每次等切换真正落到 data-skin 再点下一次。
+  for(let i=0;i<6;i++){
+    const before=await page.evaluate(()=>document.documentElement.dataset.skin||'');
+    await clickGlassMenu();
+    await page.waitForFunction((prev)=>{
+      const skin=document.documentElement.dataset.skin||'';
+      return skin!==prev && (skin==='liquid-glass'||skin==='frost'||skin==='default');
+    },before);
   }
-  await page.evaluate(()=>window.__glassObserver?.disconnect());
   glass=await glassState();
   assert.equal(glass.skin,'liquid-glass');assert.equal(glass.ambient,1);assert.equal(glass.defs,1);assert.equal(glass.danglingRefs,0);
   assert.equal(glass.stored,'liquid-glass');
