@@ -5,15 +5,14 @@
 
 ## 汇总
 
-- 总数：200 份（public 60 / synthetic 140）
-- 总字节：535487（上限 6 MiB）
+- 总数：200 份（public 100 / synthetic 100）
+- 总字节：810204（上限 6 MiB）
 
 ### 按许可
 
-- Apache-2.0：15 份（https://www.apache.org/licenses/LICENSE-2.0）
-- BSD-3-Clause：11 份（https://opensource.org/licenses/BSD-3-Clause）
-- CC0-1.0：140 份（https://creativecommons.org/publicdomain/zero/1.0/）
-- MIT：34 份（https://opensource.org/licenses/MIT）
+- Apache-2.0：9 份（https://www.apache.org/licenses/LICENSE-2.0）
+- CC0-1.0：100 份（https://creativecommons.org/publicdomain/zero/1.0/）
+- MIT：91 份（https://opensource.org/licenses/MIT）
 
 ## 逐份清单
 
@@ -259,7 +258,84 @@
 - 上游地址：https://github.com/marijnh/orderedmap
 - 行尾：lf；脱敏标记：0 处
 
-### 035-ejs
+### 035-mime
+
+- 来源：mime 2.6.0 — README.md（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/broofa/mime
+- 行尾：lf；脱敏标记：0 处
+
+### 036-vue
+
+- 来源：vue 3.5.13 — README.md（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/vuejs/core
+- 行尾：lf；脱敏标记：0 处
+
+### 037-fdir
+
+- 来源：fdir 6.5.0 — README.md（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/thecodrr/fdir
+- 行尾：lf；脱敏标记：0 处
+
+### 038-esbuild
+
+- 来源：esbuild 0.25.11 — README.md（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/evanw/esbuild
+- 行尾：lf；脱敏标记：0 处
+
+### 039-vite
+
+- 来源：vite 7.2.4 — README.md（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/vitejs/vite
+- 行尾：lf；脱敏标记：0 处
+
+### 040-postcss
+
+- 来源：postcss 8.5.35 — README.md（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/postcss/postcss
+- 行尾：lf；脱敏标记：0 处
+
+### 041-json5
+
+- 来源：json5 2.2.3 — README.md（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/json5/json5
+- 行尾：lf；脱敏标记：0 处
+
+### 042-csstype
+
+- 来源：csstype 3.2.4 — README.md（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/frenic/csstype
+- 行尾：lf；脱敏标记：0 处
+
+### 043-node-html-parser
+
+- 来源：node-html-parser 9.0.22 — README.md（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/taoqf/node-html-parser
+- 行尾：lf；脱敏标记：0 处
+
+### 044-magic-string
+
+- 来源：magic-string 0.30.21 — README.md（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/Rich-Harris/magic-string
+- 行尾：lf；脱敏标记：0 处
+
+### 045-http2-wrapper
+
+- 来源：http2-wrapper 1.0.3 — README.md（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/szmarczak/http2-wrapper
+- 行尾：lf；脱敏标记：0 处
+
+### 046-ejs
 
 - 来源：ejs 3.1.10 — README.md（上游公开仓库文档，脱敏后入库）
 - 许可：Apache-2.0（https://www.apache.org/licenses/LICENSE-2.0）
@@ -267,1019 +343,984 @@
 - 行尾：lf；脱敏标记：1 处
 - 备注：脱敏 EMAIL 1 处
 
-### 036-ai
+### 047-form-data
+
+- 来源：form-data 4.0.6 — README.md（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/form-data/form-data
+- 行尾：lf；脱敏标记：0 处
+
+### 048-tmp
+
+- 来源：tmp 0.2.7 — README.md（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/raszi/node-tmp
+- 行尾：lf；脱敏标记：0 处
+
+### 049-dir-compare
+
+- 来源：dir-compare 4.2.0 — README.md（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/gliviu/dir-compare
+- 行尾：lf；脱敏标记：0 处
+
+### 050-sindresorhus-is
+
+- 来源：@sindresorhus/is 4.6.0 — README.md（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/sindresorhus/is
+- 行尾：lf；脱敏标记：0 处
+
+### 051-safe-buffer
+
+- 来源：safe-buffer 5.1.2 — README.md（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/feross/safe-buffer
+- 行尾：lf；脱敏标记：0 处
+
+### 052-fflate
+
+- 来源：fflate 0.8.4 — README.md（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/101arrowz/fflate
+- 行尾：lf；脱敏标记：0 处
+
+### 053-picomatch
+
+- 来源：picomatch 4.0.7 — README.md（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/micromatch/picomatch
+- 行尾：lf；脱敏标记：0 处
+
+### 054-noble-hashes
+
+- 来源：@noble/hashes 2.4.0 — README.md（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/paulmillr/noble-hashes
+- 行尾：lf；脱敏标记：0 处
+
+### 055-source-map-support
+
+- 来源：source-map-support 0.5.21 — README.md（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/evanw/node-source-map-support
+- 行尾：lf；脱敏标记：0 处
+
+### 056-jiti
+
+- 来源：jiti 2.7.0 — README.md（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/unjs/jiti
+- 行尾：lf；脱敏标记：0 处
+
+### 057-ci-info
+
+- 来源：ci-info 4.4.0 — README.md（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/watson/ci-info
+- 行尾：lf；脱敏标记：0 处
+
+### 058-retry
+
+- 来源：retry 0.12.0 — README.md（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/tim-kos/node-retry
+- 行尾：lf；脱敏标记：0 处
+
+### 059-cacheable-request
+
+- 来源：cacheable-request 7.0.4 — README.md（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/lukechilds/cacheable-request
+- 行尾：lf；脱敏标记：0 处
+
+### 060-proper-lockfile
+
+- 来源：proper-lockfile 4.1.2 — README.md（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/moxystudio/node-proper-lockfile
+- 行尾：lf；脱敏标记：0 处
+
+### 061-escalade
+
+- 来源：escalade 3.2.0 — README.md（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/lukeed/escalade
+- 行尾：lf；脱敏标记：0 处
+
+### 062-ai
 
 - 来源：ai 7.0.183 — README.md（上游公开仓库文档，脱敏后入库）
 - 许可：Apache-2.0（https://www.apache.org/licenses/LICENSE-2.0）
 - 上游地址：https://github.com/vercel/ai
 - 行尾：lf；脱敏标记：0 处
 
-### 037-sprintf-js
+### 063-standard-schema-spec
 
-- 来源：sprintf-js 1.1.3 — README.md（上游公开仓库文档，脱敏后入库）
-- 许可：BSD-3-Clause（https://opensource.org/licenses/BSD-3-Clause）
-- 上游地址：https://github.com/alexei/sprintf.js
+- 来源：@standard-schema/spec 1.1.0 — README.md（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/standard-schema/standard-schema
 - 行尾：lf；脱敏标记：0 处
 
-### 038-bytestreamjs
+### 064-eventsource-parser
 
-- 来源：bytestreamjs 2.0.1 — README.md（上游公开仓库文档，脱敏后入库）
-- 许可：BSD-3-Clause（https://opensource.org/licenses/BSD-3-Clause）
-- 上游地址：https://github.com/PeculiarVentures/ByteStream.js
+- 来源：eventsource-parser 3.1.1 — README.md（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/rexxars/eventsource-parser#readme
 - 行尾：lf；脱敏标记：0 处
 
-### 039-asn1js
+### 065-cacheable-lookup
 
-- 来源：asn1js 3.1.0 — README.md（上游公开仓库文档，脱敏后入库）
-- 许可：BSD-3-Clause（https://opensource.org/licenses/BSD-3-Clause）
-- 上游地址：https://github.com/PeculiarVentures/ASN1.js
+- 来源：cacheable-lookup 5.0.4 — README.md（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/szmarczak/cacheable-lookup
 - 行尾：lf；脱敏标记：0 处
 
-### 040-pkijs
+### 066-electron-rebuild
 
-- 来源：pkijs 3.4.2 — README.md（上游公开仓库文档，脱敏后入库）
-- 许可：BSD-3-Clause（https://opensource.org/licenses/BSD-3-Clause）
-- 上游地址：https://github.com/PeculiarVentures/PKI.js
+- 来源：@electron/rebuild 4.2.1 — README.md（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/electron/rebuild
 - 行尾：lf；脱敏标记：0 处
 
-### 041-global-agent
+### 067-xmldom-xmldom
 
-- 来源：global-agent 3.0.0 — README.md（上游公开仓库文档，脱敏后入库）
-- 许可：BSD-3-Clause（https://opensource.org/licenses/BSD-3-Clause）
-- 上游地址：https://github.com/gajus/global-agent
+- 来源：@xmldom/xmldom 0.8.15 — README.md（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/xmldom/xmldom
 - 行尾：lf；脱敏标记：0 处
 
-### 042-fast-uri
+### 068-async
 
-- 来源：fast-uri 3.1.9 — README.md（上游公开仓库文档，脱敏后入库）
-- 许可：BSD-3-Clause（https://opensource.org/licenses/BSD-3-Clause）
-- 上游地址：https://github.com/fastify/fast-uri
+- 来源：async 3.2.6 — README.md（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/caolan/async
 - 行尾：lf；脱敏标记：0 处
 
-### 043-source-map
+### 069-bluebird
 
-- 来源：source-map 0.6.1 — README.md（上游公开仓库文档，脱敏后入库）
-- 许可：BSD-3-Clause（https://opensource.org/licenses/BSD-3-Clause）
-- 上游地址：https://github.com/mozilla/source-map
+- 来源：bluebird 3.7.2 — README.md（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/petkaantonov/bluebird
 - 行尾：lf；脱敏标记：0 处
 
-### 044-source-map-js
+### 070-readable-stream
 
-- 来源：source-map-js 1.3.0 — README.md（上游公开仓库文档，脱敏后入库）
-- 许可：BSD-3-Clause（https://opensource.org/licenses/BSD-3-Clause）
-- 上游地址：https://github.com/7rulnik/source-map-js
+- 来源：readable-stream 2.3.8 — README.md（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/nodejs/readable-stream
+- 行尾：lf；脱敏标记：8 处
+- 备注：脱敏 EMAIL 8 处
+
+### 071-async-exit-hook
+
+- 来源：async-exit-hook 2.0.1 — README.md（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/tapppi/async-exit-hook
 - 行尾：lf；脱敏标记：0 处
 
-### 045-highlight-js
+### 072-string-decoder
 
-- 来源：highlight.js 11.12.0 — README.md（上游公开仓库文档，脱敏后入库）
-- 许可：BSD-3-Clause（https://opensource.org/licenses/BSD-3-Clause）
-- 上游地址：https://github.com/highlightjs/highlight.js
+- 来源：string_decoder 1.1.1 — README.md（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/nodejs/string_decoder
 - 行尾：lf；脱敏标记：0 处
 
-### 046-duplexer2
+### 073-base64-js
 
-- 来源：duplexer2 0.1.4 — README.md（上游公开仓库文档，脱敏后入库）
-- 许可：BSD-3-Clause（https://opensource.org/licenses/BSD-3-Clause）
-- 上游地址：https://github.com/deoxxa/duplexer2
-- 行尾：lf；脱敏标记：2 处
-- 备注：脱敏 EMAIL 2 处
-
-### 047-roarr
-
-- 来源：roarr 2.15.4 — README.md（上游公开仓库文档，脱敏后入库）
-- 许可：BSD-3-Clause（https://opensource.org/licenses/BSD-3-Clause）
-- 上游地址：https://github.com/gajus/roarr
+- 来源：base64-js 1.5.1 — README.md（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/beatgammit/base64-js
 - 行尾：lf；脱敏标记：0 处
 
-### 048-playwright
+### 074-universalify
 
-- 来源：playwright 1.64.1 — README.md（上游公开仓库文档，脱敏后入库）
-- 许可：Apache-2.0（https://www.apache.org/licenses/LICENSE-2.0）
-- 上游地址：https://github.com/microsoft/playwright
+- 来源：universalify 2.0.1 — README.md（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/RyanZim/universalify
 - 行尾：lf；脱敏标记：0 处
 
-### 049-playwright-core
+### 075-buffer-from
 
-- 来源：playwright-core 1.64.1 — README.md（上游公开仓库文档，脱敏后入库）
-- 许可：Apache-2.0（https://www.apache.org/licenses/LICENSE-2.0）
-- 上游地址：https://github.com/microsoft/playwright
+- 来源：buffer-from 1.1.2 — README.md（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/LinusU/buffer-from
 - 行尾：lf；脱敏标记：0 处
 
-### 050-pdfjs-dist
+### 076-yocto-queue
 
-- 来源：pdfjs-dist 6.5.438 — README.md（上游公开仓库文档，脱敏后入库）
-- 许可：Apache-2.0（https://www.apache.org/licenses/LICENSE-2.0）
-- 上游地址：https://github.com/mozilla/pdf.js
+- 来源：yocto-queue 0.1.0 — README.md（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/sindresorhus/yocto-queue
 - 行尾：lf；脱敏标记：0 处
 
-### 051-exponential-backoff
+### 077-clone-response
 
-- 来源：exponential-backoff 3.1.3 — README.md（上游公开仓库文档，脱敏后入库）
-- 许可：Apache-2.0（https://www.apache.org/licenses/LICENSE-2.0）
-- 上游地址：https://github.com/coveooss/exponential-backoff
+- 来源：clone-response 1.0.3 — README.md（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/sindresorhus/clone-response
 - 行尾：lf；脱敏标记：0 处
 
-### 052-sumchecker
+### 078-serialize-error
 
-- 来源：sumchecker 3.0.1 — README.md（上游公开仓库文档，脱敏后入库）
-- 许可：Apache-2.0（https://www.apache.org/licenses/LICENSE-2.0）
-- 上游地址：https://github.com/malept/sumchecker
+- 来源：serialize-error 7.0.1 — README.md（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/sindresorhus/serialize-error
 - 行尾：lf；脱敏标记：0 处
 
-### 053-ai-sdk-provider
+### 079-decompress-response
 
-- 来源：@ai-sdk/provider 4.0.39 — README.md（上游公开仓库文档，脱敏后入库）
-- 许可：Apache-2.0（https://www.apache.org/licenses/LICENSE-2.0）
-- 上游地址：https://github.com/vercel/ai
+- 来源：decompress-response 6.0.0 — README.md（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/sindresorhus/decompress-response
 - 行尾：lf；脱敏标记：0 处
 
-### 054-ai-sdk-gateway
+### 080-estree-walker
 
-- 来源：@ai-sdk/gateway 4.0.156 — README.md（上游公开仓库文档，脱敏后入库）
-- 许可：Apache-2.0（https://www.apache.org/licenses/LICENSE-2.0）
-- 上游地址：https://github.com/vercel/ai
+- 来源：estree-walker 2.0.2 — README.md（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/Rich-Harris/estree-walker
 - 行尾：lf；脱敏标记：0 处
 
-### 055-ai-sdk-openai-compatible
+### 081-has-flag
 
-- 来源：@ai-sdk/openai-compatible 3.0.96 — README.md（上游公开仓库文档，脱敏后入库）
-- 许可：Apache-2.0（https://www.apache.org/licenses/LICENSE-2.0）
-- 上游地址：https://github.com/vercel/ai
+- 来源：has-flag 4.0.0 — README.md（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/sindresorhus/has-flag
 - 行尾：lf；脱敏标记：0 处
 
-### 056-docx-editor-dev-i18n
+### 082-strip-ansi
 
-- 来源：@docx-editor.dev/i18n 2.46.0 — README.md（上游公开仓库文档，脱敏后入库）
-- 许可：Apache-2.0（https://www.apache.org/licenses/LICENSE-2.0）
-- 上游地址：https://github.com/eigenpal/docx-editor
+- 来源：strip-ansi 6.0.1 — README.md（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/chalk/strip-ansi
+- 行尾：lf；脱敏标记：0 处
+
+### 083-vue-element-admin
+
+- 来源：PanJiaChen/vue-element-admin（上游公开仓库中文文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/PanJiaChen/vue-element-admin
+- 行尾：lf；脱敏标记：0 处
+
+### 084-vue-admin-template
+
+- 来源：PanJiaChen/vue-admin-template（上游公开仓库中文文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/PanJiaChen/vue-admin-template
+- 行尾：lf；脱敏标记：0 处
+
+### 085-tdesign-vue-next
+
+- 来源：Tencent/tdesign-vue-next（上游公开仓库中文文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/Tencent/tdesign-vue-next
+- 行尾：lf；脱敏标记：0 处
+
+### 086-egg
+
+- 来源：eggjs/egg（上游公开仓库中文文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/eggjs/egg
+- 行尾：lf；脱敏标记：0 处
+
+### 087-midway
+
+- 来源：midwayjs/midway（上游公开仓库中文文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/midwayjs/midway
+- 行尾：lf；脱敏标记：0 处
+
+### 088-tdesign-react
+
+- 来源：Tencent/tdesign-react（上游公开仓库中文文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/Tencent/tdesign-react
+- 行尾：lf；脱敏标记：0 处
+
+### 089-vant
+
+- 来源：youzan/vant（上游公开仓库中文文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/youzan/vant
+- 行尾：lf；脱敏标记：0 处
+
+### 090-alibaba-hooks
+
+- 来源：alibaba/hooks（上游公开仓库中文文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/alibaba/hooks
 - 行尾：lf；脱敏标记：1 处
 - 备注：脱敏 EMAIL 1 处
 
-### 057-docx-editor-dev-vue
+### 091-cherry-markdown
 
-- 来源：@docx-editor.dev/vue 2.46.0 — README.md（上游公开仓库文档，脱敏后入库）
+- 来源：Tencent/cherry-markdown（上游公开仓库中文文档，脱敏后入库）
 - 许可：Apache-2.0（https://www.apache.org/licenses/LICENSE-2.0）
-- 上游地址：https://github.com/eigenpal/docx-editor
+- 上游地址：https://github.com/Tencent/cherry-markdown
 - 行尾：lf；脱敏标记：0 处
 
-### 058-docx-editor-dev-core
+### 092-dynamic-tp
 
-- 来源：@docx-editor.dev/core 2.46.0 — README.md（上游公开仓库文档，脱敏后入库）
+- 来源：dromara/dynamic-tp（上游公开仓库中文文档，脱敏后入库）
 - 许可：Apache-2.0（https://www.apache.org/licenses/LICENSE-2.0）
-- 上游地址：https://github.com/eigenpal/docx-editor
+- 上游地址：https://github.com/dromara/dynamic-tp
 - 行尾：lf；脱敏标记：0 处
 
-### 059-malept-cross-spawn-promise
+### 093-sa-token
 
-- 来源：@malept/cross-spawn-promise 2.0.0 — README.md（上游公开仓库文档，脱敏后入库）
+- 来源：dromara/Sa-Token（上游公开仓库中文文档，脱敏后入库）
 - 许可：Apache-2.0（https://www.apache.org/licenses/LICENSE-2.0）
-- 上游地址：https://github.com/malept/cross-spawn-promise
+- 上游地址：https://github.com/dromara/Sa-Token
 - 行尾：lf；脱敏标记：0 处
 
-### 060-workflow-serde
+### 094-easy-es
 
-- 来源：@workflow/serde 4.1.0 — README.md（上游公开仓库文档，脱敏后入库）
+- 来源：dromara/easy-es（上游公开仓库中文文档，脱敏后入库）
 - 许可：Apache-2.0（https://www.apache.org/licenses/LICENSE-2.0）
-- 上游地址：https://github.com/vercel/workflow
+- 上游地址：https://github.com/dromara/easy-es
 - 行尾：lf；脱敏标记：0 处
 
-### 061-table-large-01
+### 095-eladmin
+
+- 来源：elunez/eladmin（上游公开仓库中文文档，脱敏后入库）
+- 许可：Apache-2.0（https://www.apache.org/licenses/LICENSE-2.0）
+- 上游地址：https://github.com/elunez/eladmin
+- 行尾：lf；脱敏标记：2 处
+- 备注：脱敏 PHONE 2 处
+
+### 096-tdesign-mobile-vue
+
+- 来源：Tencent/tdesign-mobile-vue（上游公开仓库中文文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/Tencent/tdesign-mobile-vue
+- 行尾：lf；脱敏标记：0 处
+
+### 097-eladmin-mp
+
+- 来源：elunez/eladmin-mp（上游公开仓库中文文档，脱敏后入库）
+- 许可：Apache-2.0（https://www.apache.org/licenses/LICENSE-2.0）
+- 上游地址：https://github.com/elunez/eladmin-mp
+- 行尾：lf；脱敏标记：0 处
+
+### 098-mint-ui
+
+- 来源：ElemeFE/mint-ui（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/ElemeFE/mint-ui
+- 行尾：lf；脱敏标记：0 处
+
+### 099-apisix
+
+- 来源：apache/apisix（上游公开仓库文档，脱敏后入库）
+- 许可：Apache-2.0（https://www.apache.org/licenses/LICENSE-2.0）
+- 上游地址：https://github.com/apache/apisix
+- 行尾：lf；脱敏标记：1 处
+- 备注：脱敏 EMAIL 1 处
+
+### 100-ice
+
+- 来源：alibaba/ice（上游公开仓库文档，脱敏后入库）
+- 许可：MIT（https://opensource.org/licenses/MIT）
+- 上游地址：https://github.com/alibaba/ice
+- 行尾：lf；脱敏标记：0 处
+
+### 101-table-large-01
 
 - 来源：合成样例：table-large-01 覆盖 table-large、table-align、table-edge、mixed-cjk-latin、quote、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 062-table-large-02
+### 102-table-large-02
 
 - 来源：合成样例：table-large-02 覆盖 table-large、table-align、table-edge、mixed-cjk-latin、quote、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 063-table-large-03
+### 103-table-large-03
 
 - 来源：合成样例：table-large-03 覆盖 table-large、table-align、table-edge、mixed-cjk-latin、quote、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 064-table-large-04
+### 104-table-large-04
 
 - 来源：合成样例：table-large-04 覆盖 table-large、table-align、table-edge、mixed-cjk-latin、quote、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 065-table-large-05
+### 105-table-large-05
 
 - 来源：合成样例：table-large-05 覆盖 table-large、table-align、table-edge、mixed-cjk-latin、quote、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 066-table-large-06
+### 106-table-large-06
 
 - 来源：合成样例：table-large-06 覆盖 table-large、table-align、table-edge、mixed-cjk-latin、quote、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 067-table-large-07
+### 107-table-large-07
 
 - 来源：合成样例：table-large-07 覆盖 table-large、table-align、table-edge、mixed-cjk-latin、quote、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 068-table-large-08
+### 108-table-large-08
 
 - 来源：合成样例：table-large-08 覆盖 table-large、table-align、table-edge、mixed-cjk-latin、quote、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 069-table-large-09
+### 109-table-large-09
 
 - 来源：合成样例：table-large-09 覆盖 table-large、table-align、table-edge、mixed-cjk-latin、quote、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 070-table-large-10
+### 110-table-large-10
 
 - 来源：合成样例：table-large-10 覆盖 table-large、table-align、table-edge、mixed-cjk-latin、quote、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 071-table-large-11
+### 111-list-nested-11
 
-- 来源：合成样例：table-large-11 覆盖 table-large、table-align、table-edge、mixed-cjk-latin、quote、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：list-nested-11 覆盖 list-nested、list-task、heading 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 072-table-large-12
+### 112-list-nested-12
 
-- 来源：合成样例：table-large-12 覆盖 table-large、table-align、table-edge、mixed-cjk-latin、quote、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：list-nested-12 覆盖 list-nested、list-task、heading 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 073-list-nested-13
+### 113-list-nested-13
 
 - 来源：合成样例：list-nested-13 覆盖 list-nested、list-task、heading 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 074-list-nested-14
+### 114-list-nested-14
 
 - 来源：合成样例：list-nested-14 覆盖 list-nested、list-task、heading 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 075-list-nested-15
+### 115-list-nested-15
 
 - 来源：合成样例：list-nested-15 覆盖 list-nested、list-task、heading 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 076-list-nested-16
+### 116-list-nested-16
 
 - 来源：合成样例：list-nested-16 覆盖 list-nested、list-task、heading 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 077-list-nested-17
+### 117-list-nested-17
 
 - 来源：合成样例：list-nested-17 覆盖 list-nested、list-task、heading 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 078-list-nested-18
+### 118-list-nested-18
 
 - 来源：合成样例：list-nested-18 覆盖 list-nested、list-task、heading 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 079-list-nested-19
+### 119-list-nested-19
 
 - 来源：合成样例：list-nested-19 覆盖 list-nested、list-task、heading 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 080-list-nested-20
+### 120-list-nested-20
 
 - 来源：合成样例：list-nested-20 覆盖 list-nested、list-task、heading 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 081-list-nested-21
+### 121-list-nested-21
 
 - 来源：合成样例：list-nested-21 覆盖 list-nested、list-task、heading 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 082-list-nested-22
+### 122-list-nested-22
 
 - 来源：合成样例：list-nested-22 覆盖 list-nested、list-task、heading 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 083-list-nested-23
+### 123-math-block-23
 
-- 来源：合成样例：list-nested-23 覆盖 list-nested、list-task、heading 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：math-block-23 覆盖 math-block、math-inline、mixed-cjk-latin、footnote、heading 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 084-list-nested-24
+### 124-math-block-24
 
-- 来源：合成样例：list-nested-24 覆盖 list-nested、list-task、heading 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：math-block-24 覆盖 math-block、math-inline、mixed-cjk-latin、footnote、heading 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 085-list-nested-25
+### 125-math-block-25
 
-- 来源：合成样例：list-nested-25 覆盖 list-nested、list-task、heading 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：math-block-25 覆盖 math-block、math-inline、mixed-cjk-latin、footnote、heading 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 086-list-nested-26
+### 126-math-block-26
 
-- 来源：合成样例：list-nested-26 覆盖 list-nested、list-task、heading 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：math-block-26 覆盖 math-block、math-inline、mixed-cjk-latin、footnote、heading 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 087-math-block-27
+### 127-math-block-27
 
 - 来源：合成样例：math-block-27 覆盖 math-block、math-inline、mixed-cjk-latin、footnote、heading 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 088-math-block-28
+### 128-math-block-28
 
 - 来源：合成样例：math-block-28 覆盖 math-block、math-inline、mixed-cjk-latin、footnote、heading 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 089-math-block-29
+### 129-math-block-29
 
 - 来源：合成样例：math-block-29 覆盖 math-block、math-inline、mixed-cjk-latin、footnote、heading 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 090-math-block-30
+### 130-math-block-30
 
 - 来源：合成样例：math-block-30 覆盖 math-block、math-inline、mixed-cjk-latin、footnote、heading 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 091-math-block-31
+### 131-math-block-31
 
 - 来源：合成样例：math-block-31 覆盖 math-block、math-inline、mixed-cjk-latin、footnote、heading 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 092-math-block-32
+### 132-math-block-32
 
 - 来源：合成样例：math-block-32 覆盖 math-block、math-inline、mixed-cjk-latin、footnote、heading 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 093-math-block-33
+### 133-code-fence-33
 
-- 来源：合成样例：math-block-33 覆盖 math-block、math-inline、mixed-cjk-latin、footnote、heading 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：code-fence-33 覆盖 code-fence、code-indented、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 094-math-block-34
+### 134-code-fence-34
 
-- 来源：合成样例：math-block-34 覆盖 math-block、math-inline、mixed-cjk-latin、footnote、heading 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：code-fence-34 覆盖 code-fence、code-indented、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 095-math-block-35
+### 135-code-fence-35
 
-- 来源：合成样例：math-block-35 覆盖 math-block、math-inline、mixed-cjk-latin、footnote、heading 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：code-fence-35 覆盖 code-fence、code-indented、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 096-math-block-36
+### 136-code-fence-36
 
-- 来源：合成样例：math-block-36 覆盖 math-block、math-inline、mixed-cjk-latin、footnote、heading 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：code-fence-36 覆盖 code-fence、code-indented、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 097-math-block-37
+### 137-code-fence-37
 
-- 来源：合成样例：math-block-37 覆盖 math-block、math-inline、mixed-cjk-latin、footnote、heading 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：code-fence-37 覆盖 code-fence、code-indented、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 098-math-block-38
+### 138-code-fence-38
 
-- 来源：合成样例：math-block-38 覆盖 math-block、math-inline、mixed-cjk-latin、footnote、heading 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：code-fence-38 覆盖 code-fence、code-indented、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 099-code-fence-39
+### 139-code-fence-39
 
 - 来源：合成样例：code-fence-39 覆盖 code-fence、code-indented、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 100-code-fence-40
+### 140-code-fence-40
 
 - 来源：合成样例：code-fence-40 覆盖 code-fence、code-indented、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 101-code-fence-41
+### 141-code-fence-41
 
 - 来源：合成样例：code-fence-41 覆盖 code-fence、code-indented、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 102-code-fence-42
+### 142-code-fence-42
 
 - 来源：合成样例：code-fence-42 覆盖 code-fence、code-indented、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 103-code-fence-43
+### 143-mixed-cjk-43
 
-- 来源：合成样例：code-fence-43 覆盖 code-fence、code-indented、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：mixed-cjk-43 覆盖 mixed-cjk-latin、heading、inline-marks、autolink、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 104-code-fence-44
+### 144-mixed-cjk-44
 
-- 来源：合成样例：code-fence-44 覆盖 code-fence、code-indented、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：mixed-cjk-44 覆盖 mixed-cjk-latin、heading、inline-marks、autolink、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 105-code-fence-45
+### 145-mixed-cjk-45
 
-- 来源：合成样例：code-fence-45 覆盖 code-fence、code-indented、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：mixed-cjk-45 覆盖 mixed-cjk-latin、heading、inline-marks、autolink、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 106-code-fence-46
+### 146-mixed-cjk-46
 
-- 来源：合成样例：code-fence-46 覆盖 code-fence、code-indented、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：mixed-cjk-46 覆盖 mixed-cjk-latin、heading、inline-marks、autolink、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 107-code-fence-47
+### 147-mixed-cjk-47
 
-- 来源：合成样例：code-fence-47 覆盖 code-fence、code-indented、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：mixed-cjk-47 覆盖 mixed-cjk-latin、heading、inline-marks、autolink、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 108-code-fence-48
+### 148-mixed-cjk-48
 
-- 来源：合成样例：code-fence-48 覆盖 code-fence、code-indented、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：mixed-cjk-48 覆盖 mixed-cjk-latin、heading、inline-marks、autolink、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 109-code-fence-49
+### 149-mixed-cjk-49
 
-- 来源：合成样例：code-fence-49 覆盖 code-fence、code-indented、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：mixed-cjk-49 覆盖 mixed-cjk-latin、heading、inline-marks、autolink、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 110-code-fence-50
+### 150-mixed-cjk-50
 
-- 来源：合成样例：code-fence-50 覆盖 code-fence、code-indented、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：mixed-cjk-50 覆盖 mixed-cjk-latin、heading、inline-marks、autolink、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 111-mixed-cjk-51
+### 151-mixed-cjk-51
 
 - 来源：合成样例：mixed-cjk-51 覆盖 mixed-cjk-latin、heading、inline-marks、autolink、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 112-mixed-cjk-52
+### 152-mixed-cjk-52
 
 - 来源：合成样例：mixed-cjk-52 覆盖 mixed-cjk-latin、heading、inline-marks、autolink、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 113-mixed-cjk-53
+### 153-mixed-cjk-53
 
 - 来源：合成样例：mixed-cjk-53 覆盖 mixed-cjk-latin、heading、inline-marks、autolink、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 114-mixed-cjk-54
+### 154-mixed-cjk-54
 
 - 来源：合成样例：mixed-cjk-54 覆盖 mixed-cjk-latin、heading、inline-marks、autolink、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 115-mixed-cjk-55
+### 155-mixed-cjk-55
 
 - 来源：合成样例：mixed-cjk-55 覆盖 mixed-cjk-latin、heading、inline-marks、autolink、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 116-mixed-cjk-56
+### 156-mixed-cjk-56
 
 - 来源：合成样例：mixed-cjk-56 覆盖 mixed-cjk-latin、heading、inline-marks、autolink、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 117-mixed-cjk-57
+### 157-mixed-cjk-57
 
 - 来源：合成样例：mixed-cjk-57 覆盖 mixed-cjk-latin、heading、inline-marks、autolink、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 118-mixed-cjk-58
+### 158-mixed-cjk-58
 
 - 来源：合成样例：mixed-cjk-58 覆盖 mixed-cjk-latin、heading、inline-marks、autolink、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 119-mixed-cjk-59
+### 159-mixed-cjk-59
 
 - 来源：合成样例：mixed-cjk-59 覆盖 mixed-cjk-latin、heading、inline-marks、autolink、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 120-mixed-cjk-60
+### 160-mixed-cjk-60
 
 - 来源：合成样例：mixed-cjk-60 覆盖 mixed-cjk-latin、heading、inline-marks、autolink、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 121-mixed-cjk-61
+### 161-mixed-cjk-61
 
 - 来源：合成样例：mixed-cjk-61 覆盖 mixed-cjk-latin、heading、inline-marks、autolink、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 122-mixed-cjk-62
+### 162-mixed-cjk-62
 
 - 来源：合成样例：mixed-cjk-62 覆盖 mixed-cjk-latin、heading、inline-marks、autolink、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 123-mixed-cjk-63
+### 163-mixed-cjk-63
 
 - 来源：合成样例：mixed-cjk-63 覆盖 mixed-cjk-latin、heading、inline-marks、autolink、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 124-mixed-cjk-64
+### 164-mixed-cjk-64
 
 - 来源：合成样例：mixed-cjk-64 覆盖 mixed-cjk-latin、heading、inline-marks、autolink、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 125-mixed-cjk-65
+### 165-edge-mix-65
 
-- 来源：合成样例：mixed-cjk-65 覆盖 mixed-cjk-latin、heading、inline-marks、autolink、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：edge-mix-65 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 126-mixed-cjk-66
+### 166-edge-mix-66
 
-- 来源：合成样例：mixed-cjk-66 覆盖 mixed-cjk-latin、heading、inline-marks、autolink、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：edge-mix-66 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 127-mixed-cjk-67
+### 167-edge-mix-67
 
-- 来源：合成样例：mixed-cjk-67 覆盖 mixed-cjk-latin、heading、inline-marks、autolink、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：edge-mix-67 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 128-mixed-cjk-68
+### 168-edge-mix-68
 
-- 来源：合成样例：mixed-cjk-68 覆盖 mixed-cjk-latin、heading、inline-marks、autolink、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：edge-mix-68 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 129-mixed-cjk-69
+### 169-edge-mix-69
 
-- 来源：合成样例：mixed-cjk-69 覆盖 mixed-cjk-latin、heading、inline-marks、autolink、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：edge-mix-69 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 130-mixed-cjk-70
+### 170-edge-mix-70
 
-- 来源：合成样例：mixed-cjk-70 覆盖 mixed-cjk-latin、heading、inline-marks、autolink、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：edge-mix-70 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 131-mixed-cjk-71
+### 171-edge-mix-71
 
-- 来源：合成样例：mixed-cjk-71 覆盖 mixed-cjk-latin、heading、inline-marks、autolink、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：edge-mix-71 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 132-mixed-cjk-72
+### 172-edge-mix-72
 
-- 来源：合成样例：mixed-cjk-72 覆盖 mixed-cjk-latin、heading、inline-marks、autolink、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：edge-mix-72 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 133-mixed-cjk-73
+### 173-edge-mix-73
 
-- 来源：合成样例：mixed-cjk-73 覆盖 mixed-cjk-latin、heading、inline-marks、autolink、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：edge-mix-73 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 134-mixed-cjk-74
+### 174-edge-mix-74
 
-- 来源：合成样例：mixed-cjk-74 覆盖 mixed-cjk-latin、heading、inline-marks、autolink、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：edge-mix-74 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 135-mixed-cjk-75
+### 175-edge-mix-75
 
-- 来源：合成样例：mixed-cjk-75 覆盖 mixed-cjk-latin、heading、inline-marks、autolink、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：edge-mix-75 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 136-mixed-cjk-76
+### 176-edge-mix-76
 
-- 来源：合成样例：mixed-cjk-76 覆盖 mixed-cjk-latin、heading、inline-marks、autolink、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：edge-mix-76 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 137-mixed-cjk-77
+### 177-edge-mix-77
 
-- 来源：合成样例：mixed-cjk-77 覆盖 mixed-cjk-latin、heading、inline-marks、autolink、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：edge-mix-77 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 138-mixed-cjk-78
+### 178-edge-mix-78
 
-- 来源：合成样例：mixed-cjk-78 覆盖 mixed-cjk-latin、heading、inline-marks、autolink、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：edge-mix-78 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 139-mixed-cjk-79
+### 179-edge-mix-79
 
-- 来源：合成样例：mixed-cjk-79 覆盖 mixed-cjk-latin、heading、inline-marks、autolink、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：edge-mix-79 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 140-mixed-cjk-80
+### 180-edge-mix-80
 
-- 来源：合成样例：mixed-cjk-80 覆盖 mixed-cjk-latin、heading、inline-marks、autolink、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：edge-mix-80 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 141-mixed-cjk-81
+### 181-long-paragraph-81
 
-- 来源：合成样例：mixed-cjk-81 覆盖 mixed-cjk-latin、heading、inline-marks、autolink、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：long-paragraph-81 覆盖 long-paragraph、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 142-mixed-cjk-82
+### 182-long-paragraph-82
 
-- 来源：合成样例：mixed-cjk-82 覆盖 mixed-cjk-latin、heading、inline-marks、autolink、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：long-paragraph-82 覆盖 long-paragraph、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 143-mixed-cjk-83
+### 183-long-paragraph-83
 
-- 来源：合成样例：mixed-cjk-83 覆盖 mixed-cjk-latin、heading、inline-marks、autolink、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：long-paragraph-83 覆盖 long-paragraph、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 144-mixed-cjk-84
+### 184-long-paragraph-84
 
-- 来源：合成样例：mixed-cjk-84 覆盖 mixed-cjk-latin、heading、inline-marks、autolink、wikilink 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：long-paragraph-84 覆盖 long-paragraph、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 145-edge-mix-85
+### 185-long-paragraph-85
 
-- 来源：合成样例：edge-mix-85 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：long-paragraph-85 覆盖 long-paragraph、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 146-edge-mix-86
+### 186-long-paragraph-86
 
-- 来源：合成样例：edge-mix-86 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：long-paragraph-86 覆盖 long-paragraph、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 147-edge-mix-87
+### 187-long-paragraph-87
 
-- 来源：合成样例：edge-mix-87 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：long-paragraph-87 覆盖 long-paragraph、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 148-edge-mix-88
+### 188-long-paragraph-88
 
-- 来源：合成样例：edge-mix-88 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：long-paragraph-88 覆盖 long-paragraph、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 149-edge-mix-89
+### 189-blank-heavy-89
 
-- 来源：合成样例：edge-mix-89 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：blank-heavy-89 覆盖 blank-heavy、heading、mixed-cjk-latin 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 150-edge-mix-90
+### 190-blank-heavy-90
 
-- 来源：合成样例：edge-mix-90 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：blank-heavy-90 覆盖 blank-heavy、heading、mixed-cjk-latin 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 151-edge-mix-91
+### 191-blank-heavy-91
 
-- 来源：合成样例：edge-mix-91 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：blank-heavy-91 覆盖 blank-heavy、heading、mixed-cjk-latin 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 152-edge-mix-92
+### 192-blank-heavy-92
 
-- 来源：合成样例：edge-mix-92 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：blank-heavy-92 覆盖 blank-heavy、heading、mixed-cjk-latin 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 153-edge-mix-93
+### 193-blank-heavy-93
 
-- 来源：合成样例：edge-mix-93 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：blank-heavy-93 覆盖 blank-heavy、heading、mixed-cjk-latin 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 154-edge-mix-94
+### 194-blank-heavy-94
 
-- 来源：合成样例：edge-mix-94 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：blank-heavy-94 覆盖 blank-heavy、heading、mixed-cjk-latin 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 155-edge-mix-95
+### 195-deep-nesting-95
 
-- 来源：合成样例：edge-mix-95 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：deep-nesting-95 覆盖 deep-nesting、list-nested、emphasis-nesting、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 156-edge-mix-96
+### 196-deep-nesting-96
 
-- 来源：合成样例：edge-mix-96 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：deep-nesting-96 覆盖 deep-nesting、list-nested、emphasis-nesting、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 157-edge-mix-97
+### 197-deep-nesting-97
 
-- 来源：合成样例：edge-mix-97 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：deep-nesting-97 覆盖 deep-nesting、list-nested、emphasis-nesting、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 158-edge-mix-98
+### 198-deep-nesting-98
 
-- 来源：合成样例：edge-mix-98 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：deep-nesting-98 覆盖 deep-nesting、list-nested、emphasis-nesting、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：lf；脱敏标记：0 处
 
-### 159-edge-mix-99
+### 199-crlf-99
 
-- 来源：合成样例：edge-mix-99 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks 对应的 Markdown 边界，本项目自造并放弃权利。
-- 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
-- 行尾：lf；脱敏标记：0 处
-
-### 160-edge-mix-100
-
-- 来源：合成样例：edge-mix-100 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks 对应的 Markdown 边界，本项目自造并放弃权利。
-- 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
-- 行尾：lf；脱敏标记：0 处
-
-### 161-edge-mix-101
-
-- 来源：合成样例：edge-mix-101 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks 对应的 Markdown 边界，本项目自造并放弃权利。
-- 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
-- 行尾：lf；脱敏标记：0 处
-
-### 162-edge-mix-102
-
-- 来源：合成样例：edge-mix-102 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks 对应的 Markdown 边界，本项目自造并放弃权利。
-- 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
-- 行尾：lf；脱敏标记：0 处
-
-### 163-edge-mix-103
-
-- 来源：合成样例：edge-mix-103 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks 对应的 Markdown 边界，本项目自造并放弃权利。
-- 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
-- 行尾：lf；脱敏标记：0 处
-
-### 164-edge-mix-104
-
-- 来源：合成样例：edge-mix-104 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks 对应的 Markdown 边界，本项目自造并放弃权利。
-- 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
-- 行尾：lf；脱敏标记：0 处
-
-### 165-edge-mix-105
-
-- 来源：合成样例：edge-mix-105 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks 对应的 Markdown 边界，本项目自造并放弃权利。
-- 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
-- 行尾：lf；脱敏标记：0 处
-
-### 166-edge-mix-106
-
-- 来源：合成样例：edge-mix-106 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks 对应的 Markdown 边界，本项目自造并放弃权利。
-- 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
-- 行尾：lf；脱敏标记：0 处
-
-### 167-edge-mix-107
-
-- 来源：合成样例：edge-mix-107 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks 对应的 Markdown 边界，本项目自造并放弃权利。
-- 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
-- 行尾：lf；脱敏标记：0 处
-
-### 168-edge-mix-108
-
-- 来源：合成样例：edge-mix-108 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks 对应的 Markdown 边界，本项目自造并放弃权利。
-- 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
-- 行尾：lf；脱敏标记：0 处
-
-### 169-edge-mix-109
-
-- 来源：合成样例：edge-mix-109 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks 对应的 Markdown 边界，本项目自造并放弃权利。
-- 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
-- 行尾：lf；脱敏标记：0 处
-
-### 170-edge-mix-110
-
-- 来源：合成样例：edge-mix-110 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks 对应的 Markdown 边界，本项目自造并放弃权利。
-- 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
-- 行尾：lf；脱敏标记：0 处
-
-### 171-edge-mix-111
-
-- 来源：合成样例：edge-mix-111 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks 对应的 Markdown 边界，本项目自造并放弃权利。
-- 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
-- 行尾：lf；脱敏标记：0 处
-
-### 172-edge-mix-112
-
-- 来源：合成样例：edge-mix-112 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks 对应的 Markdown 边界，本项目自造并放弃权利。
-- 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
-- 行尾：lf；脱敏标记：0 处
-
-### 173-long-paragraph-113
-
-- 来源：合成样例：long-paragraph-113 覆盖 long-paragraph、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
-- 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
-- 行尾：lf；脱敏标记：0 处
-
-### 174-long-paragraph-114
-
-- 来源：合成样例：long-paragraph-114 覆盖 long-paragraph、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
-- 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
-- 行尾：lf；脱敏标记：0 处
-
-### 175-long-paragraph-115
-
-- 来源：合成样例：long-paragraph-115 覆盖 long-paragraph、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
-- 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
-- 行尾：lf；脱敏标记：0 处
-
-### 176-long-paragraph-116
-
-- 来源：合成样例：long-paragraph-116 覆盖 long-paragraph、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
-- 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
-- 行尾：lf；脱敏标记：0 处
-
-### 177-long-paragraph-117
-
-- 来源：合成样例：long-paragraph-117 覆盖 long-paragraph、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
-- 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
-- 行尾：lf；脱敏标记：0 处
-
-### 178-long-paragraph-118
-
-- 来源：合成样例：long-paragraph-118 覆盖 long-paragraph、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
-- 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
-- 行尾：lf；脱敏标记：0 处
-
-### 179-long-paragraph-119
-
-- 来源：合成样例：long-paragraph-119 覆盖 long-paragraph、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
-- 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
-- 行尾：lf；脱敏标记：0 处
-
-### 180-long-paragraph-120
-
-- 来源：合成样例：long-paragraph-120 覆盖 long-paragraph、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
-- 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
-- 行尾：lf；脱敏标记：0 处
-
-### 181-long-paragraph-121
-
-- 来源：合成样例：long-paragraph-121 覆盖 long-paragraph、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
-- 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
-- 行尾：lf；脱敏标记：0 处
-
-### 182-long-paragraph-122
-
-- 来源：合成样例：long-paragraph-122 覆盖 long-paragraph、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
-- 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
-- 行尾：lf；脱敏标记：0 处
-
-### 183-blank-heavy-123
-
-- 来源：合成样例：blank-heavy-123 覆盖 blank-heavy、heading、mixed-cjk-latin 对应的 Markdown 边界，本项目自造并放弃权利。
-- 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
-- 行尾：lf；脱敏标记：0 处
-
-### 184-blank-heavy-124
-
-- 来源：合成样例：blank-heavy-124 覆盖 blank-heavy、heading、mixed-cjk-latin 对应的 Markdown 边界，本项目自造并放弃权利。
-- 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
-- 行尾：lf；脱敏标记：0 处
-
-### 185-blank-heavy-125
-
-- 来源：合成样例：blank-heavy-125 覆盖 blank-heavy、heading、mixed-cjk-latin 对应的 Markdown 边界，本项目自造并放弃权利。
-- 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
-- 行尾：lf；脱敏标记：0 处
-
-### 186-blank-heavy-126
-
-- 来源：合成样例：blank-heavy-126 覆盖 blank-heavy、heading、mixed-cjk-latin 对应的 Markdown 边界，本项目自造并放弃权利。
-- 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
-- 行尾：lf；脱敏标记：0 处
-
-### 187-blank-heavy-127
-
-- 来源：合成样例：blank-heavy-127 覆盖 blank-heavy、heading、mixed-cjk-latin 对应的 Markdown 边界，本项目自造并放弃权利。
-- 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
-- 行尾：lf；脱敏标记：0 处
-
-### 188-blank-heavy-128
-
-- 来源：合成样例：blank-heavy-128 覆盖 blank-heavy、heading、mixed-cjk-latin 对应的 Markdown 边界，本项目自造并放弃权利。
-- 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
-- 行尾：lf；脱敏标记：0 处
-
-### 189-blank-heavy-129
-
-- 来源：合成样例：blank-heavy-129 覆盖 blank-heavy、heading、mixed-cjk-latin 对应的 Markdown 边界，本项目自造并放弃权利。
-- 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
-- 行尾：lf；脱敏标记：0 处
-
-### 190-blank-heavy-130
-
-- 来源：合成样例：blank-heavy-130 覆盖 blank-heavy、heading、mixed-cjk-latin 对应的 Markdown 边界，本项目自造并放弃权利。
-- 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
-- 行尾：lf；脱敏标记：0 处
-
-### 191-deep-nesting-131
-
-- 来源：合成样例：deep-nesting-131 覆盖 deep-nesting、list-nested、emphasis-nesting、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
-- 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
-- 行尾：lf；脱敏标记：0 处
-
-### 192-deep-nesting-132
-
-- 来源：合成样例：deep-nesting-132 覆盖 deep-nesting、list-nested、emphasis-nesting、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
-- 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
-- 行尾：lf；脱敏标记：0 处
-
-### 193-deep-nesting-133
-
-- 来源：合成样例：deep-nesting-133 覆盖 deep-nesting、list-nested、emphasis-nesting、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
-- 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
-- 行尾：lf；脱敏标记：0 处
-
-### 194-deep-nesting-134
-
-- 来源：合成样例：deep-nesting-134 覆盖 deep-nesting、list-nested、emphasis-nesting、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
-- 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
-- 行尾：lf；脱敏标记：0 处
-
-### 195-deep-nesting-135
-
-- 来源：合成样例：deep-nesting-135 覆盖 deep-nesting、list-nested、emphasis-nesting、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
-- 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
-- 行尾：lf；脱敏标记：0 处
-
-### 196-deep-nesting-136
-
-- 来源：合成样例：deep-nesting-136 覆盖 deep-nesting、list-nested、emphasis-nesting、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
-- 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
-- 行尾：lf；脱敏标记：0 处
-
-### 197-deep-nesting-137
-
-- 来源：合成样例：deep-nesting-137 覆盖 deep-nesting、list-nested、emphasis-nesting、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
-- 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
-- 行尾：lf；脱敏标记：0 处
-
-### 198-deep-nesting-138
-
-- 来源：合成样例：deep-nesting-138 覆盖 deep-nesting、list-nested、emphasis-nesting、mixed-cjk-latin、heading 对应的 Markdown 边界，本项目自造并放弃权利。
-- 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
-- 行尾：lf；脱敏标记：0 处
-
-### 199-crlf-139
-
-- 来源：合成样例：crlf-139 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks、crlf 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：crlf-99 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks、crlf 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：crlf；脱敏标记：0 处
 
-### 200-crlf-140
+### 200-crlf-100
 
-- 来源：合成样例：crlf-140 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks、crlf 对应的 Markdown 边界，本项目自造并放弃权利。
+- 来源：合成样例：crlf-100 覆盖 frontmatter、heading-setext、quote、hr、html-block、entity-escape、autolink、linkdef、image、wikilink、footnote、unicode、code-indented、inline-marks、crlf 对应的 Markdown 边界，本项目自造并放弃权利。
 - 许可：CC0-1.0（https://creativecommons.org/publicdomain/zero/1.0/）
 - 行尾：crlf；脱敏标记：0 处
