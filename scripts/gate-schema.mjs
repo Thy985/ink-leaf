@@ -2,6 +2,8 @@
 //
 // 口径：合成满载 fixture → 经各 store 自己的写入/清洗函数落盘 → 导出 → 空环境完整恢复
 // → 重新导出 → 逐字段深比较。任何字段差异即失败。
+// 时间戳两类（裁定②）：openedAt 可被刷新（在场 + ISO 合法 + 不倒退）；其余时间戳逐字段完全相等。
+// 另比对对外 DTO 与落盘 schema（裁定③）：白名单外字段在 DTO 缺失即报错。
 //
 // 红线：只读 schema，不改 schema。凭据（apiKey）只记录「是否已设置」，明文不进任何产物。
 // 本脚本不依赖 Electron 二进制：main.cjs 用与既有单测相同的 electron 桩方式加载，
@@ -41,6 +43,9 @@ async function readJson(file) {
     throw error;
   }
 }
+
+const compare = require(path.join(root, 'scripts/gate-schema-compare.cjs'));
+const { diffJson, checkDtoFields } = compare;
 
 // 与主进程同一套语义：先写临时文件再替换目标，0o600；失败保留原文件。
 async function writeJsonAtomic(file, value) {
@@ -98,15 +103,6 @@ function loadMain(userDataDir) {
   return main;
 }
 
-// 启动 / 写入路径生成的时间戳字段：门禁只校验「在场 + 类型与 ISO 合法」，不比对具体值
-// （恢复重开最近文档时 openedAt 会被刷新，这是写路径行为，不是 schema 丢字段）。
-const VOLATILE_TIME_FIELDS = new Set(['addedAt', 'openedAt', 'createdAt', 'finishedAt', 'appliedAt', 'rolledBackAt']);
-
-function isValidIso(value) {
-  if (value === null) return true;
-  return typeof value === 'string' && !Number.isNaN(Date.parse(value));
-}
-
 async function readExport(dir) {
   const session = await readJson(path.join(dir, FILES.session));
   const tasks = (await readJson(path.join(dir, FILES.tasks)))?.tasks ?? [];
@@ -125,40 +121,6 @@ async function readExport(dir) {
       apiKeySet: Boolean(providerRaw?.apiKey),
     },
   };
-}
-
-function diffJson(expected, actual, pathStr, out) {
-  const expectedObj = expected !== null && typeof expected === 'object';
-  const actualObj = actual !== null && typeof actual === 'object';
-  if (expectedObj !== actualObj) {
-    out.push({ path: pathStr, expected, actual });
-    return;
-  }
-  if (!expectedObj) {
-    if (expected !== actual) out.push({ path: pathStr, expected, actual });
-    return;
-  }
-  if (Array.isArray(expected)) {
-    if (expected.length !== actual.length) {
-      out.push({ path: `${pathStr}.length`, expected: expected.length, actual: actual.length });
-      return;
-    }
-    expected.forEach((value, index) => diffJson(value, actual[index], `${pathStr}[${index}]`, out));
-    return;
-  }
-  for (const key of new Set([...Object.keys(expected), ...Object.keys(actual)])) {
-    if (!(key in expected)) {
-      out.push({ path: `${pathStr}.${key}`, expected: '(缺省)', actual: actual[key] });
-    } else if (!(key in actual)) {
-      out.push({ path: `${pathStr}.${key}`, expected: expected[key], actual: '(缺省)' });
-    } else if (VOLATILE_TIME_FIELDS.has(key)) {
-      if (!isValidIso(expected[key]) || !isValidIso(actual[key])) {
-        out.push({ path: `${pathStr}.${key}`, expected: expected[key], actual: actual[key] });
-      }
-    } else {
-      diffJson(expected[key], actual[key], `${pathStr}.${key}`, out);
-    }
-  }
 }
 
 async function main() {
@@ -254,6 +216,8 @@ async function main() {
     });
 
     const exportA = await readExport(envA);
+    // 导出 A 那一刻的真实时刻：可刷新字段（openedAt）若被刷新，不得早于此刻。
+    const exportAISO = new Date().toISOString();
 
     // ---- 环境 B：空目录，经同一套清洗 / 读取路径恢复 ----
     process.env.INKSTONE_USER_DATA = envB;
@@ -263,7 +227,8 @@ async function main() {
     await writeJsonAtomic(path.join(envB, FILES.session), sessionA);
     const mainB = loadMain(envB);
     // restore 触发 readSession 的读盘清洗（sanitizeSession）；落盘文件随后单独读回比对。
-    await mainB.perform('restore', snapshot);
+    // 返回值里的 session 即对外 DTO（publicFolders / publicRecentDocs 形状），留作 ③ 白名单比对。
+    const restored = await mainB.perform('restore', snapshot);
 
     // tasks / changesets：文件放进空环境后，走各自 store 的读盘 sanitize。
     const tasksA = await readJson(path.join(envA, FILES.tasks));
@@ -297,17 +262,34 @@ async function main() {
     };
 
     const diffs = [];
-    diffJson(exportA.session, exportB.session, 'session', diffs);
-    diffJson(exportA.tasks, exportB.tasks, 'tasks', diffs);
-    diffJson(exportA.changesets, exportB.changesets, 'changesets', diffs);
-    diffJson(exportA.provider, exportB.provider, 'provider', diffs);
+    const diffOpts = { exportAISO };
+    diffJson(exportA.session, exportB.session, 'session', diffs, diffOpts);
+    diffJson(exportA.tasks, exportB.tasks, 'tasks', diffs, diffOpts);
+    diffJson(exportA.changesets, exportB.changesets, 'changesets', diffs, diffOpts);
+    diffJson(exportA.provider, exportB.provider, 'provider', diffs, diffOpts);
 
-    if (diffs.length) {
-      console.error(`schema 往返比对失败（${diffs.length} 处差异）：`);
-      for (const item of diffs.slice(0, 50)) {
-        console.error(`  ${item.path}\n    期望: ${JSON.stringify(item.expected)}\n    实际: ${JSON.stringify(item.actual)}`);
+    // ③ 对外 DTO vs 落盘 schema：白名单之外的字段在 DTO 缺失即报错。
+    const dtoDiffs = [];
+    if (!restored.session) {
+      dtoDiffs.push({ path: 'session', expected: '对外 DTO session', actual: '(未取到)' });
+    } else {
+      checkDtoFields(restored.session, sessionB, '', dtoDiffs);
+    }
+
+    if (diffs.length || dtoDiffs.length) {
+      if (diffs.length) {
+        console.error(`schema 往返比对失败（${diffs.length} 处落盘字段差异）：`);
+        for (const item of diffs.slice(0, 50)) {
+          console.error(`  ${item.path}\n    期望: ${JSON.stringify(item.expected)}\n    实际: ${JSON.stringify(item.actual)}`);
+        }
+        if (diffs.length > 50) console.error(`  …… 另有 ${diffs.length - 50} 处差异`);
       }
-      if (diffs.length > 50) console.error(`  …… 另有 ${diffs.length - 50} 处差异`);
+      if (dtoDiffs.length) {
+        console.error(`对外 DTO 字段覆盖比对失败（${dtoDiffs.length} 处差异）：`);
+        for (const item of dtoDiffs.slice(0, 50)) {
+          console.error(`  ${item.path}\n    期望: ${JSON.stringify(item.expected)}\n    实际: ${JSON.stringify(item.actual)}`);
+        }
+      }
       process.exit(1);
     }
 
