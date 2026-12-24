@@ -1,6 +1,7 @@
 name: Gates
 
-# 0.17 地基版门禁（1.0 规范 5.1 / 11.2）：schema 发布门禁、分叉预警 ①②④、Web↔Electron 一致性。
+# 0.17 地基版门禁（1.0 规范 5.1 / 11.2）：schema 发布门禁、分叉预警 ①②④、
+# Web↔Electron 三端块结构一致性、就地编辑 diff 断言。
 # 与 ci.yml 互不覆盖：本文件只加门禁步骤，既有单元 / 桌面回归仍走 ci.yml。
 
 on:
@@ -19,8 +20,10 @@ concurrency:
 
 jobs:
   gates:
-    name: 地基门禁 (ubuntu-latest)
-    runs-on: ubuntu-latest
+    # 选 windows-latest：Electron 侧门禁在本仓库只有 Windows 桌面回归（ci.yml 的 desktop 作业）
+    # 证明过能跑；Linux 无图形会话要 xvfb，且 Electron 的系统库在 runner 上没有保证。
+    name: 地基门禁 (windows-latest)
+    runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -29,6 +32,14 @@ jobs:
           cache: npm
 
       - run: npm ci
+
+      # 语料快照是生成物（不入库）：门禁必须先由清单生成，再校验它。
+      # 这一步同时就是语料自身的门禁——200 份、覆盖达标、sha256 对得上、无 PII 残留。
+      - name: 生成并校验语料快照
+        run: node scripts/build-corpus.mjs
+
+      - name: 安装 Chromium
+        run: npx playwright install chromium
 
       # 5.1 第①条：全量持久化数据导出 → 空环境恢复 → 逐字段比对。
       - name: schema 发布门禁
@@ -46,9 +57,21 @@ jobs:
       - name: 分叉预警④ schema 转换器字段
         run: node scripts/gate-fork-schema.mjs
 
-      # 3.1 / 5.1 第②条：Web ↔ Electron 三端块结构一致性。
-      # 注意：本步骤依赖 WP-B 产出的 scripts/gate-consistency.mjs（集成到集成分支后才存在）；
+      # 3.1 / 5.1 第②条 + 11.2 第③条：Web ↔ Electron 块结构一致性。
+      # Android 真机不进 CI（无设备，设计 4.6）：真机一致性是发版前的本地门禁，证据入证据包。
       # 不加 continue-on-error——脚本缺失或失败都应让 CI 显式变红，不许静默跳过。
-      # Android 真机不进 CI（无设备，设计 4.6）：一致性在本机真机上作为发版前本地门禁跑。
       - name: Web↔Electron 一致性
         run: node scripts/gate-consistency.mjs --skip-android
+
+      # 3.1 / 5.1 第③条：就地编辑后源码 diff 只含预期行。
+      - name: 就地编辑 diff 断言
+        run: node scripts/gate-inplace-diff.mjs
+
+      - name: 归档门禁结果
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gates-test-results
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 14
