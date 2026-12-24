@@ -58,12 +58,30 @@ sessionStorage 不跨应用退出保留，没有「空环境恢复」的语义�
 
 - **会话公共 DTO 剥离 `addedAt`**：`main.cjs` 的 `publicFolders()` 对外只回 `{path, lastDoc}`，
   落盘 `session.json` 里的 `addedAt` 在主进程内存态 DTO 上不存在；落盘文件本身保留该字段。
-  门禁比对以落盘文件为准，因此不受影响。这是否算对外契约丢字段，留待维护者裁定。
+  2026-12-24 裁定③：该剥离属有意为之，已写入门禁 DTO 白名单（理由见下），不再视为待判缺陷。
+- **会话公共 DTO 同时剥离 `version`**：`version` 是持久化格式标记，仅主进程读盘清洗时使用，
+  会话 DTO 不向渲染层暴露；同列入 DTO 白名单。
 
 ## 比对口径
 
 - 逐字段 / 逐键深比较：字段或键缺失、类型不符、结构不一致均记为差异，任何差异即失败。
-- 时间戳字段（`addedAt`、`openedAt`、`createdAt`、`finishedAt`、`appliedAt`、`rolledBackAt`）只校验在场与 ISO 合法，不比对具体值：这些值由写入路径生成，恢复重开最近文档时 `openedAt` 会被刷新，属写路径行为，不是 schema 丢字段。
+- **时间戳两类（裁定②，2026-12-24）**：
+  - 可刷新：`openedAt`。校验在场 + ISO 合法 + 不得倒退（恢复后值不得早于导出时的值）；
+    若值被刷新，还不得早于门禁导出 A 那一刻的真实时刻。实测：restore 重开最近文档时
+    `recentDocs[0].openedAt` 确实被刷新为当前时刻，未被重开的条目保持原值。
+  - 不可刷新：`addedAt`、`createdAt`、`finishedAt`、`appliedAt`、`rolledBackAt`。
+    逐字段完全相等（`null` 与 `null` 相等；`null` 与字符串即失败）。
+- **对外 DTO vs 落盘 schema（裁定③，2026-12-24）**：门禁取 `restore` 返回的会话 DTO，
+  以落盘 `session.json` 为事实来源逐字段比对；白名单之外的字段在 DTO 缺失即报错。
+  白名单（`scripts/gate-schema-compare.cjs` `DTO_ALLOWED_OMISSIONS`）：
+  - `version`：持久化格式标记，仅主进程读盘清洗使用，DTO 不向渲染层暴露。
+  - `folders[].addedAt`：对外只暴露 `{path, lastDoc}`，落盘完整保留，属有意为之。
+- **④ 基线命中裁定口径（裁定①，2026-12-24）**：基线命中在 `fork-baseline.json` 的
+  `schema.rulings` 留有 `legitimate` 记录的，视为已裁定合法、默认不阻断；没有裁定记录的
+  基线命中仍按「待维护者拍板」告警。命中明细仍打印留档。`--strict` 语义不变：连基线命中
+  一并阻断；发版门禁用默认口径，裁定不改变 `--strict` 语义。
+- **② 平台分支阈值（裁定⑥，2026-12-24）**：单 minor 净增 > 5 处告警；默认仅告警
+  （退出码 0），`--strict` 升级为阻断。阈值 5 为当前经验值，2027-06 前后按真实数据复调。
 - 凭据口径：`ai-provider.json` 的 `apiKey` 明文不进导出对象、不进任何产物；门禁只比对 `apiKeySet` 布尔。
 - localStorage 的 JSON 类型值在比对前解析后再深比较；解析失败则退回原始字符串比对。
 

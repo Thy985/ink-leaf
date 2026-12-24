@@ -2,13 +2,16 @@
 // schema 定义与清洗函数、session.json 字段段、渲染层持久化键中，出现「仅为某个转换器
 // 特殊照顾」的字段名 / 注释 / 键名即命中。命中清单与基线 scripts/fork-baseline.json 对照：
 // 基线已存在的记为「现状发现」，新增命中才是本版分叉。
+// 裁定①（2026-12-24）：基线命中若在 baseline.schema.rulings 留有 legitimate 记录，
+// 视为已裁定为合法、不阻断；没有裁定记录的基线命中仍按「待拍板」告警。
+// --strict 语义不变：连基线命中一并阻断（发版门禁用默认口径，裁定不改变 strict 语义）。
 
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { root, SCHEMA_MODULE_FILES, SCHEMA_WORDS, listWebRuntimeFiles, readText } from './gate-fork-common.mjs';
 
-// 默认只把「基线之外的新增命中」判为阻断；基线已存在的命中作为现状发现告警并留档。
-// --strict 连基线命中一并阻断（发版门禁口径，供维护者裁定后启用）。
+// 默认只把「基线之外的新增命中」判为阻断；基线命中按裁定记录分组告警并留档。
+// --strict 连基线命中一并阻断，语义与裁定①无关。
 const strict = process.argv.includes('--strict');
 
 const baselinePath = path.join(root, 'scripts', 'fork-baseline.json');
@@ -78,13 +81,25 @@ function extractFunctionBody(text, name) {
 }
 
 const baselineHits = baseline?.schema?.hits ?? [];
+const rulings = baseline?.schema?.rulings ?? [];
+const ruled = new Map(rulings.map((entry) => [entry.match, entry]));
 const known = new Set(baselineHits.map((h) => `${h.file}:${h.line}:${h.word}`));
-const newHits = hits.filter((h) => !known.has(`${h.file}:${h.line}:${h.word}`));
-const knownHits = hits.filter((h) => known.has(`${h.file}:${h.line}:${h.word}`));
+const matchKey = (h) => `${h.file}:${h.line}:${h.word}`;
+const newHits = hits.filter((h) => !known.has(matchKey(h)));
+const knownHits = hits.filter((h) => known.has(matchKey(h)));
+const ruledLegit = knownHits.filter((h) => ruled.get(matchKey(h))?.legitimate === true);
+const unruled = knownHits.filter((h) => ruled.get(matchKey(h))?.legitimate !== true);
 
-if (knownHits.length) {
-  console.warn(`基线已存在的命中（现状发现，待维护者拍板口径，未加白名单）：${knownHits.length} 处`);
-  for (const hit of knownHits) {
+if (ruledLegit.length) {
+  console.warn(`基线已存在的命中（已裁定为合法，不阻断）：${ruledLegit.length} 处`);
+  for (const hit of ruledLegit) {
+    console.warn(`  ${hit.file}:${hit.line} [${hit.word}] ${hit.key ?? hit.snippet}`);
+  }
+}
+
+if (unruled.length) {
+  console.warn(`基线已存在但尚未裁定的命中（待维护者拍板）：${unruled.length} 处`);
+  for (const hit of unruled) {
     console.warn(`  ${hit.file}:${hit.line} [${hit.word}] ${hit.key ?? hit.snippet}`);
   }
 }

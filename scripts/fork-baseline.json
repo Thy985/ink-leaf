@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "分叉预警基线（1.0 规范 11.2）。计数口径见 scripts/gate-fork-common.mjs；阈值 ② 为单 minor 净增 > 5 处告警。",
+  "description": "分叉预警基线（1.0 规范 11.2）。计数口径见 scripts/gate-fork-common.mjs。阈值 ②：单 minor 净增 > 5 处告警；默认仅告警（退出码 0），--strict 升级为阻断。阈值 5 为当前经验值，2027-06 前后按真实数据复调。",
   "baseCommit": "d7d1c2926a3d56ecd5b2467bfe26ab7a0df05c10",
   "generatedAt": "2026-12-24T19:45:00+08:00",
   "threshold": {
@@ -66,6 +66,15 @@
         "word": "pdf",
         "key": "inkstone.pdf.export.v1",
         "note": "渲染层 PDF 导出选项偏好键。是否属于④「为转换器特殊照顾的 schema 字段」待维护者拍板；本版未自行加白名单。"
+      }
+    ],
+    "rulings": [
+      {
+        "match": "web/app.js:3393:pdf",
+        "legitimate": true,
+        "decidedAt": "2026-12-24",
+        "reason": "该键 inkstone.pdf.export.v1 是用户可见的导出偏好（纸张 / 页边距 / 页眉页脚 / 书签等导出选项），不影响文档结构；规范 11.2④ 防的是「为格式让步而改文档结构」，不是禁一切与格式相关的设置。",
+        "reviewNote": "将来复核按此口径重判：仅当该键被用于修改文档结构或转换器输入时，才重新计入④命中。"
       }
     ]
   }
