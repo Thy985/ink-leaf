@@ -54,3 +54,7 @@ android/app/src/main/assets/www/
 
 # Generated DOCX editor bundle (desktop build only)
 desktop/docx-editor-assets/
+
+# 0.17 语料快照（由 scripts/build-corpus.mjs 生成）
+tests/corpus/corpus.json
+android/app/src/debug/assets/gate/
