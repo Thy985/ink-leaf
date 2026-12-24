@@ -128,7 +128,7 @@ ES Module 在 `file://` 下被 CORS 拦。Electron 端与 Web 端加载**同一�
 - 恢复 = 新建空目录（`INKSTONE_USER_DATA` 指向它），用同一套写入路径把导出写回；随后重新导出。
 - 比对 = 逐字段深比较，输出差异清单（路径、期望、实际）；**任何差异即失败**。
 - 若恢复后的清洗函数丢字段（说明 schema 不能完整往返），**如实报红并给出字段路径**，不得靠放宽比对或加白名单把它抹平。
-- 渲染层 `localStorage`（草稿、文件夹面板状态等）纳入范围的方式：优先在 Electron 里跑一次导出/恢复；若本版内成本过高，**必须如实标记为「未覆盖」并写进证据包与待拍板清单**，不许悄悄略过。
+- 渲染层 `localStorage` 纳入范围的方式：**已纳入**——在 Electron 离屏窗口里导出全部键 → 全新 profile 写回 → reload 让应用按启动路径重读 → 逐键深比较，并补一条可用性检查（无 pageerror、主题/皮肤被读回 DOM）。`sessionStorage` 是会话级、退出即失，没有跨退出恢复语义，只枚举不比对；`recovery.json`（未保存正文草稿）由编辑器流水线下次会话重建，不属结构化 schema 往返范围。
 
 **红线**：本 WP 只读 schema、绝不改 schema（AGENTS.md：持久化 schema 属红线，碰到停手上报）。若发现必须改 schema 才能通过门禁 → 停手，报告。
 
@@ -147,7 +147,7 @@ ES Module 在 `file://` 下被 CORS 拦。Electron 端与 Web 端加载**同一�
 
 CI 没有 Android 设备。因此：
 
-- **CI 阻断**：Web ↔ Electron 一致性（两条都在 Linux/Windows runner 可跑）、schema 门禁、分叉预警 ①②④。
+- **CI 阻断**：语料校验（份数/覆盖/sha256/PII）、schema 门禁（主进程面 + 渲染层 localStorage）、分叉预警 ①②④、Web ↔ Electron 一致性、就地编辑 diff 断言。分两个作业：纯 Node 的静态门禁跑 ubuntu，需要 Electron 离屏窗口或 Playwright Chromium 的门禁跑 windows-latest（本仓库只有 Windows 桌面回归证明过 Electron 侧能跑）。
 - **发版前本地门禁（不在 CI）**：Android 真机一致性。证据（命令、输出、时间戳、设备序列号）写进证据包。
 - 若维护者希望 Android 也进 CI，需要一台自托管 runner——本版不做，作为待拍板项。
 
@@ -188,7 +188,10 @@ CI 没有 Android 设备。因此：
 | 9 | 证据包不全绿时的 beta 规则 | 已定（1.0 规范 13.9），本版照办 | 已定 |
 | 新 | 分叉预警 ② 的阈值 | 单 minor 净增 > 5 处告警 | **默认已执行**，请确认阈值 |
 | 新 | Android 一致性是否进 CI | 本版为发版前本地真机门禁，不进 CI | **默认已执行**，请确认 |
-| 新 | 渲染层 localStorage 是否纳入 schema 门禁 | 优先纳入；成本过高则如实标记未覆盖 | 视 WP-D 结果 |
+| 新 | 渲染层 localStorage 是否纳入 schema 门禁 | **已纳入**（14 个键往返 + 可用性检查）；`sessionStorage` 与 `recovery.json` 不纳入，理由见 4.4 | 已执行 |
+| 新 | 会话公共 DTO 剥离 `addedAt`（观察） | 落盘 `session.json` 里仍有 `addedAt`，但主进程对外 DTO（`publicFolders()`）只回 `{path, lastDoc}`。门禁以落盘文件为准，不受影响；**未改代码** | **待维护者裁定**是否算对外契约丢字段 |
+| 新 | 分叉预警 ④ 的现状命中 | `web/app.js` 的 `inkstone.pdf.export.v1`（PDF 导出选项偏好键）在基线里已存在；脚本默认只阻断基线之外新增，`--strict` 可连基线一并阻断 | **待维护者裁定**它是否算「为转换器特殊照顾的字段」 |
+| 新 | schema 门禁的时间戳口径 | 启动/写入路径生成的时间戳（`addedAt`/`openedAt` 等）只校验在场与 ISO 合法，不比对具体值——恢复重开最近文档会刷新 `openedAt`，属写路径行为 | **待维护者确认**口径是否够严 |
 
 ## 8. 验收（版本级）
 

@@ -1,8 +1,10 @@
 name: Gates
 
-# 0.17 地基版门禁（1.0 规范 5.1 / 11.2）：schema 发布门禁、分叉预警 ①②④、
-# Web↔Electron 三端块结构一致性、就地编辑 diff 断言。
+# 0.17 地基版门禁（1.0 规范 5.1 / 11.2）：语料校验、schema 发布门禁（主进程面 + 渲染层 localStorage）、
+# 分叉预警 ①②④、Web↔Electron 三端块结构一致性、就地编辑 diff 断言。
 # 与 ci.yml 互不覆盖：本文件只加门禁步骤，既有单元 / 桌面回归仍走 ci.yml。
+# 静态门禁跑 ubuntu；需要起 Electron 离屏窗口或 Playwright Chromium 的门禁跑 windows-latest
+# （Electron 侧在本仓库只有 ci.yml 的 Windows 桌面回归证明过能跑，Linux 无图形会话要 xvfb 且系统库没保证）。
 
 on:
   push:
@@ -19,11 +21,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  gates:
-    # 选 windows-latest：Electron 侧门禁在本仓库只有 Windows 桌面回归（ci.yml 的 desktop 作业）
-    # 证明过能跑；Linux 无图形会话要 xvfb，且 Electron 的系统库在 runner 上没有保证。
-    name: 地基门禁 (windows-latest)
-    runs-on: windows-latest
+  static:
+    name: 静态门禁（语料 / schema 主进程面 / 分叉 ①②④，ubuntu-latest）
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -33,16 +33,12 @@ jobs:
 
       - run: npm ci
 
-      # 语料快照是生成物（不入库）：门禁必须先由清单生成，再校验它。
-      # 这一步同时就是语料自身的门禁——200 份、覆盖达标、sha256 对得上、无 PII 残留。
+      # 3.1：200 份语料自身就是门禁项——份数、覆盖下限、sha256、PII 残留，生成快照时一并校验。
       - name: 生成并校验语料快照
         run: node scripts/build-corpus.mjs
 
-      - name: 安装 Chromium
-        run: npx playwright install chromium
-
-      # 5.1 第①条：全量持久化数据导出 → 空环境恢复 → 逐字段比对。
-      - name: schema 发布门禁
+      # 5.1 第①条：主进程持久化数据导出 → 空环境恢复 → 逐字段比对。
+      - name: schema 发布门禁（主进程面）
         run: node scripts/gate-schema.mjs
 
       # 11.2 第①条：转换器外围不得自带 Markdown 解析 / 块结构判定（阻断）。
@@ -56,6 +52,28 @@ jobs:
       # 11.2 第④条：schema 不得出现为转换器特殊照顾的字段 / 键名（基线之外新增即阻断）。
       - name: 分叉预警④ schema 转换器字段
         run: node scripts/gate-fork-schema.mjs
+
+  desktop:
+    name: 桌面门禁（渲染层 localStorage / 一致性 / 就地编辑，windows-latest）
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm run build:web
+      - run: npx playwright install chromium
+
+      # 语料快照是生成物（不入库），两个作业各自检出，必须各自生成。
+      - name: 生成语料快照
+        run: node scripts/build-corpus.mjs
+
+      # 5.1 第①条：渲染层 localStorage 导出 → 全新 profile 写回 → 逐键深比较 + 可用性检查。
+      - name: schema 发布门禁（渲染层 localStorage）
+        run: node scripts/gate-schema-localstorage.mjs
 
       # 3.1 / 5.1 第②条 + 11.2 第③条：Web ↔ Electron 块结构一致性。
       # Android 真机不进 CI（无设备，设计 4.6）：真机一致性是发版前的本地门禁，证据入证据包。
