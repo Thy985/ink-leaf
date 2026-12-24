@@ -1,0 +1,54 @@
+name: Gates
+
+# 0.17 地基版门禁（1.0 规范 5.1 / 11.2）：schema 发布门禁、分叉预警 ①②④、Web↔Electron 一致性。
+# 与 ci.yml 互不覆盖：本文件只加门禁步骤，既有单元 / 桌面回归仍走 ci.yml。
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gates-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gates:
+    name: 地基门禁 (ubuntu-latest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      # 5.1 第①条：全量持久化数据导出 → 空环境恢复 → 逐字段比对。
+      - name: schema 发布门禁
+        run: node scripts/gate-schema.mjs
+
+      # 11.2 第①条：转换器外围不得自带 Markdown 解析 / 块结构判定（阻断）。
+      - name: 分叉预警① 转换器越界
+        run: node scripts/gate-fork-converters.mjs
+
+      # 11.2 第②条：平台条件分支净增超阈值告警（脚本默认仅告警，--strict 才阻断）。
+      - name: 分叉预警② 平台分支计数
+        run: node scripts/gate-fork-platform.mjs
+
+      # 11.2 第④条：schema 不得出现为转换器特殊照顾的字段 / 键名（基线之外新增即阻断）。
+      - name: 分叉预警④ schema 转换器字段
+        run: node scripts/gate-fork-schema.mjs
+
+      # 3.1 / 5.1 第②条：Web ↔ Electron 三端块结构一致性。
+      # 注意：本步骤依赖 WP-B 产出的 scripts/gate-consistency.mjs（集成到集成分支后才存在）；
+      # 不加 continue-on-error——脚本缺失或失败都应让 CI 显式变红，不许静默跳过。
+      # Android 真机不进 CI（无设备，设计 4.6）：一致性在本机真机上作为发版前本地门禁跑。
+      - name: Web↔Electron 一致性
+        run: node scripts/gate-consistency.mjs --skip-android
