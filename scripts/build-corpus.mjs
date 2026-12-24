@@ -44,6 +44,24 @@ const LICENSES = new Set([
   'Unlicense', 'public-domain',
 ]);
 
+// 2026-12-24 维护者裁定：本版许可范围维持 MIT / Apache-2.0 / CC0-1.0 三种。
+// 上面是结构上认识的 SPDX 清单，本集合才是默认门禁口径——扩范围要先经维护者确认，
+// 再显式加 --allow-other-licenses（开发期自测用，门禁不认）。
+const RULED_LICENSES = new Set(['MIT', 'Apache-2.0', 'CC0-1.0']);
+const allowOtherLicenses = args.includes('--allow-other-licenses');
+
+// retrievedAt 必须是真实存在的日历日，且不得晚于今天：抓取日期是来源可复核的一部分，
+// 写成未来日期或 2026-02-30 这类不存在的日期，等于把来源信息变成噪声。
+function isRealDate(value) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(value ?? ''));
+  if (!m) return false;
+  const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
+  const dt = new Date(Date.UTC(y, mo - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === mo - 1 && dt.getUTCDate() === d;
+}
+const now = new Date();
+const todayStr = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+
 // 保留域：文档里用来举例的假地址不算个人信息。
 const RESERVED_DOMAINS = /(?:^|\.)(?:example\.(?:com|org|net)|example|localhost|invalid|test)$/i;
 
@@ -101,6 +119,11 @@ const seenIds = new Set();
 const seenFiles = new Set();
 const snapshot = [];
 const categoryCount = new Map();
+const originCount = new Map();
+const licenseCount = new Map();
+const sourceKindCount = new Map();
+let publicMixed = 0;
+let networkMixed = 0;
 let totalBytes = 0;
 
 for (const entry of entries) {
@@ -137,15 +160,39 @@ for (const entry of entries) {
 
   if (entry.origin !== 'public' && entry.origin !== 'synthetic') fail(id, 'origin 只能是 public 或 synthetic');
   if (!LICENSES.has(entry.license)) fail(id, `许可 ${entry.license} 不在允许清单内`);
-  if (entry.origin === 'public' && !/^https?:\/\//.test(String(entry.sourceUrl ?? ''))) fail(id, '公开语料必须给 sourceUrl');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(String(entry.retrievedAt ?? ''))) fail(id, 'retrievedAt 必须是 YYYY-MM-DD');
+  else if (!RULED_LICENSES.has(entry.license) && !allowOtherLicenses) {
+    fail(id, `许可 ${entry.license} 超出本版裁定范围（MIT / Apache-2.0 / CC0-1.0）；扩范围需维护者确认后显式加 --allow-other-licenses`);
+  }
+  if (entry.origin === 'public') {
+    // 来源可复核：公开件必须给 https 来源 URL（http 会被中间人改写，不算可复核来源）。
+    if (!/^https:\/\//.test(String(entry.sourceUrl ?? ''))) fail(id, '公开语料必须给 https 的 sourceUrl');
+    // 来源种类必须显式声明：dependency-tree = 取自锁定依赖树里的上游文档；network = 从网络抓取。
+    // 不声明就只能靠 source 文案里有没有版本号去猜，来源复核会变成人肉活。
+    if (entry.sourceKind !== 'dependency-tree' && entry.sourceKind !== 'network') {
+      fail(id, '公开语料必须声明 sourceKind（dependency-tree 或 network）');
+    } else {
+      sourceKindCount.set(entry.sourceKind, (sourceKindCount.get(entry.sourceKind) ?? 0) + 1);
+    }
+  } else {
+    if (String(entry.sourceUrl ?? '').trim() !== '') fail(id, '合成语料的 sourceUrl 必须留空，不得冒充公开来源');
+    if (entry.sourceKind !== undefined) fail(id, '合成语料不得声明 sourceKind');
+  }
+  if (!isRealDate(entry.retrievedAt)) fail(id, 'retrievedAt 必须是真实存在的 YYYY-MM-DD 日期');
+  else if (String(entry.retrievedAt) > todayStr) fail(id, `retrievedAt（${entry.retrievedAt}）晚于今天（${todayStr}），抓取日期不能是未来`);
   if (!String(entry.source ?? '').trim()) fail(id, 'source 不能为空');
+
+  originCount.set(entry.origin, (originCount.get(entry.origin) ?? 0) + 1);
+  licenseCount.set(entry.license, (licenseCount.get(entry.license) ?? 0) + 1);
 
   const categories = Array.isArray(entry.categories) ? entry.categories : [];
   if (!categories.length) fail(id, 'categories 至少一项');
   for (const c of categories) {
     if (!CATEGORIES.has(c)) fail(id, `未知分类 ${c}`);
     else categoryCount.set(c, (categoryCount.get(c) ?? 0) + 1);
+  }
+  if (entry.origin === 'public' && categories.includes('mixed-cjk-latin')) {
+    publicMixed += 1;
+    if (entry.sourceKind === 'network') networkMixed += 1;
   }
 
   const redactionMarks = (text.match(/<REDACTED-[A-Z]+>/g) ?? []).length;
@@ -177,4 +224,10 @@ await mkdir(path.dirname(outPath), { recursive: true });
 await writeFile(outPath, JSON.stringify({ version: 1, count: snapshot.length, entries: snapshot }), 'utf8');
 console.log(`语料快照已生成：${snapshot.length} 份，${totalBytes} 字节 → ${outPath}`);
 console.log(`覆盖：${[...categoryCount.entries()].sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}=${v}`).join(' ')}`);
+// 来源与许可小结：随证据包一起留档，供发布记录直接引用（不必再手工数一遍清单）。
+console.log(`来源：${[...originCount.entries()].map(([k, v]) => `${k}=${v}`).join(' ')}（公开件 sourceUrl 全部 https、retrievedAt 全部不晚于 ${todayStr}）`);
+console.log(`公开件来源种类：${[...sourceKindCount.entries()].map(([k, v]) => `${k}=${v}`).join(' ')}`);
+console.log(`许可：${[...licenseCount.entries()].sort((a, b) => b[1] - a[1]).map(([k, v]) => `${k}=${v}`).join(' ')}`);
+console.log(`公开件中 mixed-cjk-latin=${publicMixed} 份，其中网络抓取的真实中英混排文档=${networkMixed} 份（覆盖缺口见 tests/corpus/README.md 第 7 节）`);
 if (allowPartial) console.log('注意：--allow-partial 产物不具门禁效力。');
+if (allowOtherLicenses) console.log('注意：--allow-other-licenses 产物超出本版裁定许可范围，不具门禁效力。');
