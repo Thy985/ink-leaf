@@ -85,3 +85,18 @@ BUILD SUCCESSFUL in 2s
 
 android.json 记录设备：USFBB23621200619
 android.json 条数：200
+
+--- 修正后复跑（含真机） ---
+
+- 时间：2026-12-24 20:47:31 +08:00
+- 命令：`node scripts/gate-consistency.mjs`
+- 退出码：0
+- 设备：USFBB23621200619；android.json 条数：200；logcat INKLEAF-PROBE 行数：201
+
+输出尾部：
+
+```
+32 actionable tasks: 32 up-to-date
+[consistency] 语料 200 份；各端条数：{"web":200,"electron":200,"android":200}
+[consistency] 跨端一致：digest / blocks / types 全部相同。
+```

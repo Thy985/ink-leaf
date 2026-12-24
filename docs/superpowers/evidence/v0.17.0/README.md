@@ -28,6 +28,15 @@
 - **本版未跑的门禁**：`npm run test:desktop` 与 `tests/web/*.py` 全量套件——本版没有改动 `web/` 共享层与 Electron 应用行为（唯一触及生产代码的是 Android `MainActivity` 的调试门控入口），按 AGENTS.md 的门禁分级不属必跑。**如维护者希望补跑，请在合并前告知。**
 - **未纳入 schema 往返的范围**：`sessionStorage`（会话级、退出即失）、`recovery.json`（未保存正文草稿，由编辑器流水线下次会话重建）。理由见设计 4.4。
 
+## 证据生成后的两处修正（本地结论不变）
+
+证据包生成之后，PR 的 CI 暴露了两个「本地跑绿、只有干净检出 / Windows 检出才红」的问题，均已修正：
+
+1. Windows 检出（`core.autocrlf=true`）把 LF 语料转成 CRLF，sha256 失配 → 新增 `.gitattributes`（`tests/corpus/** -text`）。修正后本地 `node scripts/build-corpus.mjs` 复跑退出码 0。
+2. `scripts/gate-consistency.mjs` 用 `createRequire(目录)` 解析依赖，干净检出里找不到 `playwright` / `electron` → 改为以 `ROOT/package.json` 为基准。修正后本地 `--skip-android` 复跑通过（Web 200 / Electron 200 一致），CI 的 Web↔Electron 作业也转绿。
+
+两处都只影响依赖与行尾的解析口径，不改变探针、摘要定义或语料内容。修正后已**连真机整条重跑一遍**（`05-consistency-three-ends.txt` 末尾的「修正后复跑」段：Web 200 / Electron 200 / Android 200，退出码 0）。
+
 ## 待维护者拍板（与本证据包相关）
 
 1. 分叉预警 ④ 的基线命中 `inkstone.pdf.export.v1` 是否算「为转换器特殊照顾的字段」。
