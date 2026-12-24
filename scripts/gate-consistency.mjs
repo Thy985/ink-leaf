@@ -15,7 +15,9 @@ import {
   serveGate, loadCorpus, readResultJson, compare, runProcess,
 } from '../tests/gate/consistency/lib.mjs';
 
-const require = createRequire(ROOT);
+// 必须以仓库内的文件路径为基准：createRequire(目录) 会从该目录的**父级**开始找 node_modules，
+// 在干净检出（CI）里会解析不到 playwright / electron——本地因为上层目录恰好有 node_modules 才没暴露。
+const require = createRequire(path.join(ROOT, 'package.json'));
 
 function parseArgs(argv) {
   const opts = {
