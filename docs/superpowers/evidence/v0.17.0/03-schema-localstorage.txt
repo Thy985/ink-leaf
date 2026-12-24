@@ -1,0 +1,11 @@
+# schema 发布门禁（渲染层 localStorage）：导出 → 全新 profile 写回 → 逐键比对
+
+- 命令：`node scripts/gate-schema-localstorage.mjs`
+- 时间：2026-12-24 20:17:04 +08:00
+- 退出码：0
+- 结论：渲染层持久化键往返一致，恢复后应用可正常读回
+
+--- 输出 ---
+
+localStorage 往返比对通过：fixture 14 个键在全新 profile 写回后逐键一致，reload 后无渲染异常。
+可用性检查：theme=dark skin=xuan；sessionStorage 键（会话级，不跨退出保留，未纳入往返）：inkstone.viewMode

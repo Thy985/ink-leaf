@@ -1,0 +1,11 @@
+# 语料：200 份入库校验与快照生成
+
+- 命令：`node scripts/build-corpus.mjs`
+- 时间：2026-12-24 20:16:53 +08:00
+- 退出码：0
+- 结论：200 份语料通过份数、覆盖下限、sha256、行尾与 PII 扫描校验
+
+--- 输出 ---
+
+语料快照已生成：200 份，810204 字节 → D:\Projects\Active\ink-leaf\.worktrees\feat-v017-foundation\tests\corpus\corpus.json
+覆盖：heading=170 blank-heavy=105 code-fence=100 inline-marks=98 image=94 mixed-cjk-latin=90 unicode=77 quote=70 wikilink=53 long-paragraph=51 autolink=45 html-block=44 entity-escape=38 code-indented=36 hr=33 table-align=31 linkdef=31 table-edge=30 footnote=28 list-nested=27 heading-setext=25 emphasis-nesting=22 math-inline=20 frontmatter=18 table-large=12 list-task=12 math-block=10 deep-nesting=4 crlf=2

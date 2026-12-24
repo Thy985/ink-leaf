@@ -1,0 +1,31 @@
+# 就地编辑 diff 断言（1.0 规范 3.1 第二条）
+
+- 命令：`node scripts/gate-inplace-diff.mjs`
+- 时间：2026-12-24 20:17:50 +08:00
+- 退出码：0
+- 结论：全部用例通过，无幽灵重排
+
+--- 输出 ---
+
+PASS  表格-数据格改字（table-cell）
+PASS  表格-表头格改字（table-cell-header）
+PASS  表格-下方插行（table-row-insert）
+PASS  表格-删除行（table-row-delete）
+PASS  表格-右侧插列（table-col-insert）
+PASS  表格-删除列（table-col-delete）
+PASS  表格-列对齐切换（table-align-cycle）
+PASS  表格-末行 Enter 补空行（table-enter-row）
+PASS  代码块-正文改字（code-block）
+PASS  代码块-换行缩进新增一行（code-block-new-line）
+PASS  公式块-正文改字（$$）（math-block）
+PASS  公式块-定界符保留（\[\]）（math-block-bracket）
+PASS  HTML 块-源码子模式替换文本（html-block-source）
+PASS  段落-强调/行内代码/链接同行行尾输入（inline-atoms-paragraph）
+PASS  强调原子-粗体内键入（inline-emphasis-inside）
+PASS  标题-改字（heading-edit）
+PASS  零编辑-段落进入再退出（zero-edit-paragraph）
+PASS  零编辑-表格点格再失焦（zero-edit-table）
+PASS  零编辑-HTML 打开源码子模式再 Esc（zero-edit-html）
+PASS  零编辑-代码块点击进入再失焦（zero-edit-code）
+
+20/20 用例通过
