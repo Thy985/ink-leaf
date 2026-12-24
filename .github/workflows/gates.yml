@@ -1,0 +1,95 @@
+name: Gates
+
+# 0.17 地基版门禁（1.0 规范 5.1 / 11.2）：语料校验、schema 发布门禁（主进程面 + 渲染层 localStorage）、
+# 分叉预警 ①②④、Web↔Electron 三端块结构一致性、就地编辑 diff 断言。
+# 与 ci.yml 互不覆盖：本文件只加门禁步骤，既有单元 / 桌面回归仍走 ci.yml。
+# 静态门禁跑 ubuntu；需要起 Electron 离屏窗口或 Playwright Chromium 的门禁跑 windows-latest
+# （Electron 侧在本仓库只有 ci.yml 的 Windows 桌面回归证明过能跑，Linux 无图形会话要 xvfb 且系统库没保证）。
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gates-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  static:
+    name: 静态门禁（语料 / schema 主进程面 / 分叉 ①②④，ubuntu-latest）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      # 3.1：200 份语料自身就是门禁项——份数、覆盖下限、sha256、PII 残留，生成快照时一并校验。
+      - name: 生成并校验语料快照
+        run: node scripts/build-corpus.mjs
+
+      # 5.1 第①条：主进程持久化数据导出 → 空环境恢复 → 逐字段比对。
+      - name: schema 发布门禁（主进程面）
+        run: node scripts/gate-schema.mjs
+
+      # 11.2 第①条：转换器外围不得自带 Markdown 解析 / 块结构判定（阻断）。
+      - name: 分叉预警① 转换器越界
+        run: node scripts/gate-fork-converters.mjs
+
+      # 11.2 第②条：平台条件分支净增超阈值告警（脚本默认仅告警，--strict 才阻断）。
+      - name: 分叉预警② 平台分支计数
+        run: node scripts/gate-fork-platform.mjs
+
+      # 11.2 第④条：schema 不得出现为转换器特殊照顾的字段 / 键名（基线之外新增即阻断）。
+      - name: 分叉预警④ schema 转换器字段
+        run: node scripts/gate-fork-schema.mjs
+
+  desktop:
+    name: 桌面门禁（渲染层 localStorage / 一致性 / 就地编辑，windows-latest）
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm run build:web
+      - run: npx playwright install chromium
+
+      # 语料快照是生成物（不入库），两个作业各自检出，必须各自生成。
+      - name: 生成语料快照
+        run: node scripts/build-corpus.mjs
+
+      # 5.1 第①条：渲染层 localStorage 导出 → 全新 profile 写回 → 逐键深比较 + 可用性检查。
+      - name: schema 发布门禁（渲染层 localStorage）
+        run: node scripts/gate-schema-localstorage.mjs
+
+      # 3.1 / 5.1 第②条 + 11.2 第③条：Web ↔ Electron 块结构一致性。
+      # Android 真机不进 CI（无设备，设计 4.6）：真机一致性是发版前的本地门禁，证据入证据包。
+      # 不加 continue-on-error——脚本缺失或失败都应让 CI 显式变红，不许静默跳过。
+      - name: Web↔Electron 一致性
+        run: node scripts/gate-consistency.mjs --skip-android
+
+      # 3.1 / 5.1 第③条：就地编辑后源码 diff 只含预期行。
+      - name: 就地编辑 diff 断言
+        run: node scripts/gate-inplace-diff.mjs
+
+      - name: 归档门禁结果
+        uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: gates-test-results
+          path: test-results/
+          if-no-files-found: ignore
+          retention-days: 14

@@ -1,0 +1,11 @@
+# schema 发布门禁（主进程面）：导出 → 空环境恢复 → 逐字段比对
+
+- 命令：`node scripts/gate-schema.mjs`
+- 时间：2026-12-24 21:22:31 +08:00
+- 退出码：0
+- 结论：session / tasks / changesets / provider 四组字段往返一致；时间戳分两类（可刷新不得倒退、不可刷新完全相等）；对外 DTO 仅白名单字段可省略；apiKey 明文不进入任何产物
+
+--- 输出 ---
+
+schema 往返比对通过：session / tasks / changesets / provider 四组字段在空环境恢复后逐字段一致。
+覆盖记录：tasks=2 changesets=2 provider.apiKeySet=true

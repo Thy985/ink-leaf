@@ -1,0 +1,5 @@
+# 0.17 语料是字节级 fixture：sha256、字节数与行尾都是契约的一部分
+# （tests/corpus/README.md 第 2 节），任何平台检出都必须逐字节一致——
+# 包括显式声明为 CRLF 的那几份样本。因此整目录关闭行尾转换，
+# 否则 Windows 检出（core.autocrlf=true）会把 LF 语料变成 CRLF，门禁直接红。
+tests/corpus/** -text

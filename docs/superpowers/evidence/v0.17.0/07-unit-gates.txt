@@ -1,0 +1,51 @@
+# 机器门：npm run check + npm test
+
+- 命令：`npm run check; npm test`
+- 时间：2026-12-24 21:24:12 +08:00
+- 退出码：0
+- 结论：语法检查与单元测试全绿
+
+--- 输出 ---
+
+（输出已裁剪：只保留最后 40 行，共 2872 行）
+
+  ...
+# Subtest: mathParts accepts indentation and trailing whitespace like parseBlocks and preserves round-trip
+ok 463 - mathParts accepts indentation and trailing whitespace like parseBlocks and preserves round-trip
+  ---
+  duration_ms: 0.4406
+  type: 'test'
+  ...
+# Subtest: renderInline keeps escaped dollars literal instead of starting inline math
+ok 464 - renderInline keeps escaped dollars literal instead of starting inline math
+  ---
+  duration_ms: 0.3271
+  type: 'test'
+  ...
+# Subtest: renderInline hides HTML comments as syntax markers in ordinary blocks
+ok 465 - renderInline hides HTML comments as syntax markers in ordinary blocks
+  ---
+  duration_ms: 0.9267
+  type: 'test'
+  ...
+# Subtest: renderInline supports CommonMark angle-bracket URL and email autolinks
+ok 466 - renderInline supports CommonMark angle-bracket URL and email autolinks
+  ---
+  duration_ms: 0.9155
+  type: 'test'
+  ...
+# Subtest: renderInline leaves unsafe angle-bracket URLs literal
+ok 467 - renderInline leaves unsafe angle-bracket URLs literal
+  ---
+  duration_ms: 0.6484
+  type: 'test'
+  ...
+1..467
+# tests 475
+# suites 0
+# pass 475
+# fail 0
+# cancelled 0
+# skipped 0
+# todo 0
+# duration_ms 30646.6905

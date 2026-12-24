@@ -18,6 +18,8 @@ import android.view.Window;
 import android.view.WindowInsets;
 import android.view.inputmethod.InputMethodManager;
 import android.content.Context;
+import android.content.pm.ApplicationInfo;
+import android.util.Log;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
 import android.webkit.WebView;
@@ -45,7 +47,10 @@ import org.json.JSONObject;
 public final class MainActivity extends Activity {
     private static final String ORIGIN = "https://appassets.androidplatform.net";
     private static final String START = ORIGIN + "/assets/www/index.html";
+    // 0.17 一致性门禁探针入口：仅调试构建 + intent extra 双条件下可达（见 onCreate / isTrusted）。
+    private static final String PROBE_START = ORIGIN + "/assets/gate/probe.html";
     private static final int OPEN = 41, EXPORT = 42, CHOOSE_FILE = 43, MAX_BYTES = 2 * 1024 * 1024;
+    private boolean probeMode;
     private WebView webView;
     private View rootView;
     private ExecutorService io;
@@ -57,6 +62,10 @@ public final class MainActivity extends Activity {
         WindowCompat.setDecorFitsSystemWindows(getWindow(), false);
         getWindow().setSoftInputMode(android.view.WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         io = Executors.newSingleThreadExecutor();
+        // 探针入口双条件：调试构建（FLAG_DEBUGGABLE 仅 debug 变体为 true）且启动 intent 带 inkleaf_probe。
+        // 不满足时 probeMode 恒为 false，起始 URL、isTrusted、桥接判定全部走原有分支。
+        probeMode = (getApplicationInfo().flags & ApplicationInfo.FLAG_DEBUGGABLE) != 0
+                && getIntent() != null && getIntent().getBooleanExtra("inkleaf_probe", false);
         FrameLayout root = new FrameLayout(this);
         rootView = root;
         webView = new WebView(this);
@@ -79,7 +88,7 @@ public final class MainActivity extends Activity {
             return;
         }
         configureWebView();
-        webView.loadUrl(START);
+        webView.loadUrl(probeMode ? PROBE_START : START);
     }
 
     private void configureWebView() {
@@ -94,6 +103,11 @@ public final class MainActivity extends Activity {
         s.setSupportMultipleWindows(false);
         s.setBlockNetworkLoads(true);
         webView.setWebChromeClient(new WebChromeClient() {
+            // 仅探针模式把页面 console 转发到 logcat（tag INKLEAF-PROBE）；正常模式不改动原有回调。
+            @Override public boolean onConsoleMessage(android.webkit.ConsoleMessage consoleMessage) {
+                if (probeMode) Log.i("INKLEAF-PROBE", consoleMessage.message() + " | line " + consoleMessage.lineNumber() + " | " + consoleMessage.sourceId());
+                return super.onConsoleMessage(consoleMessage);
+            }
             @Override public boolean onJsConfirm(WebView view, String url, String message, JsResult result) {
                 if (!isTrusted(Uri.parse(url))) { result.cancel(); return true; }
                 new AlertDialog.Builder(MainActivity.this).setTitle("墨页")
@@ -146,10 +160,11 @@ public final class MainActivity extends Activity {
     }
 
     private boolean isTrusted(Uri u) {
-        return u != null && ORIGIN.equals(u.getScheme() + "://" + u.getAuthority())
-                && "/assets/www/index.html".equals(u.getPath());
+        if (u == null || !ORIGIN.equals(u.getScheme() + "://" + u.getAuthority())) return false;
+        if (probeMode) return "/assets/gate/probe.html".equals(u.getPath());
+        return "/assets/www/index.html".equals(u.getPath());
     }
-    private boolean bridgeAllowed() { return webView != null && isTrusted(Uri.parse(webView.getUrl())); }
+    private boolean bridgeAllowed() { return !probeMode && webView != null && isTrusted(Uri.parse(webView.getUrl())); }
 
     private void handleMessage(String raw) {
         if (!bridgeAllowed() || raw == null || raw.length() > 14 * 1024 * 1024) return;

@@ -1,0 +1,22 @@
+# 分叉预警 ①②④（1.0 规范 11.2）
+
+- 命令：`node scripts/gate-fork-converters.mjs; node scripts/gate-fork-platform.mjs; node scripts/gate-fork-schema.mjs`
+- 时间：2026-12-24 21:22:44 +08:00
+- 退出码：0
+- 结论：① 无转换器越界；② 平台分支净增 0（阈值 5，告警口径）；④ 基线命中已裁定为合法、不阻断，基线之外无新增
+
+--- 输出 ---
+
+分叉预警① 通过：转换器外围文件未发现解析器导入或块结构判定调用。
+平台条件分支现状：total=68 baseline=68 净增=0 阈值=5
+按标记：window.desktop=49 isAndroid=12 isMobile=0 navigator.userAgent=2 navigator.platform=1 window.InkLeafAndroid=4 pointer: coarse=0
+  web/ai.js: 40
+  web/app.js: 12
+  web/liquid-glass.js: 5
+  web/mobile.js: 5
+  web/search.js: 4
+  web/editor-extras.js: 2
+分叉预警② 通过：平台条件分支净增未超阈值。
+基线已存在的命中（已裁定为合法，不阻断）：1 处
+  web/app.js:3393 [pdf] inkstone.pdf.export.v1
+分叉预警④ 通过：未发现基线之外的新增转换器 schema 字段 / 键名。

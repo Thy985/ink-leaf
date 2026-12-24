@@ -1,0 +1,16 @@
+# 证据包环境
+
+- 生成时间：2026-12-24 21:24:13 +08:00
+- 分支：feat/v017-foundation
+- 基线：origin/main @ 13ea060
+- 提交：707591b
+- Node：v22.23.2
+- npm：10.9.8
+- Electron：44.9.2
+- Playwright：1.64.1
+- adb 设备：List of devices attached | USFBB23621200619       device product:DBR-W00 model:DBR_W00 device:HWDBR transport_id:1 | 
+- 设备型号 / 系统：DBR-W00 / Android 12
+- JDK：openjdk version "21.0.2" 2024-01-16 | OpenJDK Runtime Environment (build 21.0.2+13-58) | OpenJDK 64-Bit Server VM (build 21.0.2+13-58, mixed mode, sharing)
+
+Android 真机一致性不在 CI（无设备，且本版裁定不配自托管 runner）：三端一致性由维护者本机真机实跑，CI 口径为 
+ode scripts/gate-consistency.mjs --skip-android。

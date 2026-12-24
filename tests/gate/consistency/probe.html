@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>v0.17 consistency probe</title>
+</head>
+<body>
+  <!-- 0.17 地基门禁探针：不进 web/（避免被 sync-android 打进正式包、踩 build-site 白名单）。
+       同一探针在三处宿主运行：Web(127.0.0.1) / Electron(http URL) / Android(assets appassets)。
+       解析与摘要代码只存在于 probe.js 一份；宿主差异只体现在资源基路径上。 -->
+  <script type="module">
+    const isAndroid = /appassets\.androidplatform\.net/.test(location.origin);
+    const gateBase = isAndroid ? '/assets/gate' : '/gate';
+    await import(gateBase + '/probe.js');
+  </script>
+</body>
+</html>
