@@ -17,6 +17,7 @@ tests/corpus/
 
 - 编码 UTF-8，**禁止 BOM**（BOM 剥离属加载层口径，不进语料，见设计 6.1）。
 - 行尾默认 LF；少数 CRLF 样本必须在清单里声明 `"lineEnding": "crlf"`，且文件确实含 CRLF。声明与实际不符即构建失败。
+- 语料是**字节级 fixture**：`sha256` 与 `bytes` 都是契约的一部分。仓库根的 `.gitattributes` 用 `tests/corpus/** -text` 关掉了行尾转换——否则 Windows 检出（`core.autocrlf=true`）会把 LF 语料变成 CRLF，门禁直接红。**新增语料不要绕过这条规则。**
 - 单份 ≤ 64 KiB，全库 ≤ 6 MiB。
 - 必须能被 `web/model.js` 的 `parseBlocks` 解析出 ≥ 1 个非 `blank` 块。
 - 文件名与 `id` 同名：`md/001-commonmark-emphasis.md` ↔ `id: "001-commonmark-emphasis"`；`id` 形如 `^[0-9]{3}-[a-z0-9-]+$`，全库唯一。
