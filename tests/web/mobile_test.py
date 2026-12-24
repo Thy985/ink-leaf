@@ -79,6 +79,36 @@ def settle_layout(page):
     _time.sleep(0.050)
 
 
+def wait_format_toolbar_settled(page, width, expected_buttons, timeout=10.0):
+    """Wait until fitToolbar() has applied the width tier for ``width``.
+
+    fitToolbar() runs from a ResizeObserver -> requestAnimationFrame pass (web/app.js),
+    so settle_layout()'s fixed sleep is not a synchronization point: on a loaded runner
+    the rAF pass can land after it, leaving .format-tools in the previous tier (320px
+    viewport with a 528px row). Poll the app's own layout decision instead of the sleep,
+    and report the last observed state if the tier never lands.
+    """
+    deadline = time.monotonic() + timeout
+    state = {}
+    while time.monotonic() < deadline:
+        state = page.evaluate("""() => {
+            const tools = document.querySelector('.format-tools');
+            return {
+                inner: innerWidth,
+                scrollWidth: tools.scrollWidth,
+                clientWidth: tools.clientWidth,
+                buttons: document.querySelectorAll(
+                    '.format-tools > .toolbar-group:not([hidden]) > button').length,
+            };
+        }""")
+        if state["inner"] == width and state["buttons"] == expected_buttons:
+            return state
+        time.sleep(0.02)
+    raise AssertionError(
+        f"format-tools 未在 {timeout}s 内按 {width}px 完成分档（期望 {expected_buttons} 个按钮）: {state}"
+    )
+
+
 def assert_no_body_overflow(page):
     dimensions = page.evaluate("""() => ({
         bodyWidth: document.body.scrollWidth,
@@ -150,7 +180,7 @@ def run():
             assert editor_box and editor_box["y"] <= 190, (width, height, editor_box)
             assert_no_body_overflow(page)
         page.set_viewport_size({"width": 320, "height": 844})
-        settle_layout(page)
+        wait_format_toolbar_settled(page, 320, 2)
         format_tools = page.locator(".format-tools")
         scroll_metrics = format_tools.evaluate("""el => {
             const before = {scrollWidth: el.scrollWidth, clientWidth: el.clientWidth};
