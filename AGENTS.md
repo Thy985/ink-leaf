@@ -58,7 +58,7 @@ Python 网页回归（`tests/web/*.py`）：先 `python3 -m pip install -r tests
 
 **开发/测试凭据与用户配置分离**。Agent 与脚本用的测试云 API 读 `.env` 中的 `INKSTONE_AI_BASE_URL` / `INKSTONE_AI_MODEL` / `INKSTONE_AI_API_KEY`（模板见 `.env.example`，`.env` 已 gitignore）；这是独立的一套，不回写、不复用 `ai-provider.json`。测试 Key 应在服务商处限额度、可单独吊销。需要完整隔离的测试实例时，设 `INKSTONE_USER_DATA` 指向独立目录——它会同时重定向 provider 配置与 `session.json`。
 
-**版本与发布**。版本号只在 `package.json` 的 `version`；发布标签必须 `v<version>`（如 v0.13.2）。Release 资产必须以 `-Setup.exe` 结尾，否则应用内「检查更新」无法匹配。README 顶部按版本维护修复/功能记录，与 tag 同步。
+**版本与发布**。版本号只在 `package.json` 的 `version`；发布标签必须 `v<version>`（如 v0.13.2）。Release 资产必须以 `-Setup.exe` 结尾，否则应用内「检查更新」无法匹配。版本更新记录归档于 `docs/CHANGELOG.md`，面向用户的说明见 GitHub Releases；README 只做展示与分发，不维护版本明细。
 
 ## 代码风格
 
