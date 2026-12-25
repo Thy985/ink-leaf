@@ -44,7 +44,8 @@
     "markdown-it": "14.3.3",
     "playwright": "1.64.1",
     "vite": "7.2.4",
-    "vue": "3.5.13"
+    "vue": "3.5.13",
+    "wrangler": "4.176.0"
   },
   "build": {
     "appId": "app.inkstone.editor",
