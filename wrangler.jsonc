@@ -3,5 +3,7 @@
   "name": "ink-leaf",
   "compatibility_date": "2026-12-16",
   "observability": { "enabled": true },
-  "assets": { "directory": "web" }
+  "assets": { "directory": "web" },
+  "previews": {},
+  "preview_urls": true
 }
